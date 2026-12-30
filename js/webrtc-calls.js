@@ -1,0 +1,775 @@
+/* ==========================================================================
+   NEXT-LEVEL WEBRTC VOICE & VIDEO CALLING ENGINE (js/webrtc-calls.js)
+   Features:
+   - Zero-delay Firebase RTDB WebRTC signaling + multi-peer mesh (Add Participant)
+   - Live Video Filters (Normal, Vivid, Warm, Cool, Dramatic, Noir)
+   - Voice Isolation / Noise Cancellation vs Normal toggle (Web Audio bandpass + WebRTC NS)
+   - Minimize Voice Call -> top Liquid Glass bar (Name + HH:MM:SS above Chats/Status)
+   - Minimize Video Call -> draggable floating PiP that can tuck off-screen & restore
+   - Calls History tab (All / Missed) + Incoming Call Ring overlay
+   ========================================================================== */
+(() => {
+  const ICE_SERVERS = {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun2.l.google.com:19302" },
+    ],
+  };
+
+  let activeCallId = null;
+  let activeCallType = "voice"; // "voice" | "video"
+  let activePeerInfo = { uid: "", name: "Call", dp: "./assets/lumina-logo.png" };
+  let localRawStream = null;
+  let localProcessedStream = null;
+  let audioCtx = null;
+  let noiseCancellationOn = true;
+  let isMuted = false;
+  let isSpeaker = true;
+  let isCameraOff = false;
+  let currentFilter = "vf-normal";
+  let callStartTime = 0;
+  let timerInterval = null;
+  let isMinimized = false;
+  let peers = {}; // peerUid -> RTCPeerConnection
+  let signalUnsubs = [];
+  let incomingCallData = null;
+  let ringtoneOsc = null;
+  let ringtoneCtx = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function getMyUid() {
+    return window.LuminaFirebase?.auth?.currentUser?.uid || window.LuminaFirebase?.getProfile?.()?.uid || "";
+  }
+  function getMyProfile() {
+    return window.LuminaFirebase?.getProfile?.() || { uid: getMyUid(), name: "User", dp: "./assets/lumina-logo.png" };
+  }
+  function getDb() {
+    return window.LuminaFirebase?.db || null;
+  }
+  function getBackendBase() {
+    return (window.LuminaApp?.getIntegrations?.()?.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/+$/, "");
+  }
+
+  function formatDuration(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(h)}:${pad(m)}:${pad(s)}`;
+  }
+
+  function playRingtone(loop = true) {
+    stopRingtone();
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      ringtoneCtx = new AC();
+      const beep = () => {
+        if (!ringtoneCtx) return;
+        const osc = ringtoneCtx.createOscillator();
+        const gain = ringtoneCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(520, ringtoneCtx.currentTime);
+        osc.frequency.setValueAtTime(660, ringtoneCtx.currentTime + 0.18);
+        gain.gain.setValueAtTime(0.08, ringtoneCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ringtoneCtx.currentTime + 0.45);
+        osc.connect(gain);
+        gain.connect(ringtoneCtx.destination);
+        osc.start();
+        osc.stop(ringtoneCtx.currentTime + 0.46);
+      };
+      beep();
+      if (loop) ringtoneOsc = setInterval(beep, 1800);
+    } catch (_) {}
+  }
+
+  function stopRingtone() {
+    if (ringtoneOsc) { clearInterval(ringtoneOsc); ringtoneOsc = null; }
+    if (ringtoneCtx) { try { ringtoneCtx.close(); } catch (_) {} ringtoneCtx = null; }
+  }
+
+  // ---- Audio Voice-Isolation Pipeline (Noise Cancellation vs Normal) ----
+  async function buildLocalStream(type, useNoiseCancel) {
+    const constraints = {
+      audio: {
+        noiseSuppression: !!useNoiseCancel,
+        echoCancellation: true,
+        autoGainControl: !!useNoiseCancel,
+      },
+      video: type === "video" ? { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } : false,
+    };
+    const raw = await navigator.mediaDevices.getUserMedia(constraints);
+    localRawStream = raw;
+
+    if (!useNoiseCancel) {
+      localProcessedStream = raw;
+      return raw;
+    }
+
+    // Apply Web Audio API human-voice bandpass isolation (280Hz - 3400Hz) + dynamic compressor
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (audioCtx) { try { audioCtx.close(); } catch (_) {} }
+      audioCtx = new AC();
+      const src = audioCtx.createMediaStreamSource(raw);
+      const highpass = audioCtx.createBiquadFilter();
+      highpass.type = "highpass";
+      highpass.frequency.value = 280; // Cuts fans, AC hum, wind
+
+      const lowpass = audioCtx.createBiquadFilter();
+      lowpass.type = "lowpass";
+      lowpass.frequency.value = 3400; // Focuses on human voice clarity
+
+      const comp = audioCtx.createDynamicsCompressor();
+      comp.threshold.value = -26;
+      comp.knee.value = 18;
+      comp.ratio.value = 6;
+      comp.attack.value = 0.005;
+      comp.release.value = 0.15;
+
+      const dest = audioCtx.createMediaStreamDestination();
+      src.connect(highpass);
+      highpass.connect(lowpass);
+      lowpass.connect(comp);
+      comp.connect(dest);
+
+      const tracks = [...dest.stream.getAudioTracks(), ...raw.getVideoTracks()];
+      localProcessedStream = new MediaStream(tracks);
+      return localProcessedStream;
+    } catch (_) {
+      localProcessedStream = raw;
+      return raw;
+    }
+  }
+
+  async function setNoiseCancellationMode(enableNC) {
+    noiseCancellationOn = !!enableNC;
+    const btn = $("nl-call-nc-btn");
+    const label = $("nl-call-nc-label");
+    if (btn) btn.classList.toggle("active-nc", noiseCancellationOn);
+    if (label) label.textContent = noiseCancellationOn ? "Noise Cancellation" : "Normal";
+
+    if (!localRawStream) return;
+    try {
+      const oldAudioTracks = localProcessedStream ? localProcessedStream.getAudioTracks() : [];
+      const rawAudioTrack = localRawStream.getAudioTracks()[0];
+      if (rawAudioTrack && rawAudioTrack.applyConstraints) {
+        await rawAudioTrack.applyConstraints({
+          noiseSuppression: noiseCancellationOn,
+          echoCancellation: true,
+          autoGainControl: noiseCancellationOn,
+        }).catch(() => {});
+      }
+      // Rebuild Web Audio chain seamlessly and replace audio track in all peers
+      const newStream = await buildLocalStream(activeCallType, noiseCancellationOn);
+      const newAudioTrack = newStream.getAudioTracks()[0];
+      if (newAudioTrack) {
+        newAudioTrack.enabled = !isMuted;
+        Object.values(peers).forEach((pc) => {
+          const sender = pc.getSenders().find((s) => s.track && s.track.kind === "audio");
+          if (sender) sender.replaceTrack(newAudioTrack).catch(() => {});
+        });
+      }
+      oldAudioTracks.forEach((t) => { if (t !== newAudioTrack && t !== rawAudioTrack) t.stop(); });
+      window.LuminaToast?.(noiseCancellationOn ? "Noise Cancellation ON (Voice Focus)" : "Normal Audio Mode");
+    } catch (_) {}
+  }
+
+  function applyVideoFilter(filterClass) {
+    currentFilter = filterClass || "vf-normal";
+    const localVid = $("nl-call-local-video");
+    const pipVid = $("nl-pip-video");
+    [localVid, pipVid].forEach((v) => {
+      if (!v) return;
+      v.classList.remove("vf-normal", "vf-vivid", "vf-warm", "vf-cool", "vf-dramatic", "vf-noir");
+      v.classList.add(currentFilter);
+    });
+    document.querySelectorAll(".nl-filter-chip").forEach((c) => {
+      c.classList.toggle("active", c.dataset.vfilter === currentFilter);
+    });
+  }
+
+  function createPeerConnection(peerUid) {
+    const db = getDb();
+    const myUid = getMyUid();
+    if (peers[peerUid]) {
+      try { peers[peerUid].close(); } catch (_) {}
+    }
+    const pc = new RTCPeerConnection(ICE_SERVERS);
+    peers[peerUid] = pc;
+
+    const streamToSend = localProcessedStream || localRawStream;
+    if (streamToSend) {
+      streamToSend.getTracks().forEach((track) => pc.addTrack(track, streamToSend));
+    }
+
+    pc.ontrack = (ev) => {
+      const remoteStream = ev.streams[0];
+      if (!remoteStream) return;
+      stopRingtone();
+      startCallTimer();
+      let el = document.getElementById(`remote-media-${peerUid}`);
+      if (!el) {
+        if (activeCallType === "video") {
+          el = document.createElement("video");
+          el.autoplay = true;
+          el.playsInline = true;
+          $("nl-call-remote-grid")?.appendChild(el);
+        } else {
+          el = document.createElement("audio");
+          el.autoplay = true;
+          document.body.appendChild(el);
+        }
+        el.id = `remote-media-${peerUid}`;
+      }
+      el.srcObject = remoteStream;
+      if (activeCallType === "video") {
+        const pip = $("nl-pip-video");
+        if (pip) pip.srcObject = remoteStream;
+      }
+      const statusEl = $("nl-call-status-text");
+      if (statusEl) statusEl.textContent = "Connected";
+    };
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate && db && activeCallId) {
+        db.ref(`calls/${activeCallId}/candidates/${peerUid}/${myUid}`).push(ev.candidate.toJSON());
+      }
+    };
+
+    return pc;
+  }
+
+  function startCallTimer() {
+    if (timerInterval) return;
+    callStartTime = Date.now();
+    timerInterval = setInterval(() => {
+      const txt = formatDuration(Date.now() - callStartTime);
+      const st = $("nl-call-timer");
+      const barTimer = $("avcb-timer");
+      if (st) st.textContent = txt;
+      if (barTimer) barTimer.textContent = txt;
+    }, 1000);
+  }
+
+  function recordCallHistory(peerInfo, type, status, durationSec = 0) {
+    const db = getDb();
+    const myUid = getMyUid();
+    if (!db || !myUid) return;
+    db.ref(`callHistory/${myUid}`).push({
+      peerUid: peerInfo.uid || "",
+      peerName: peerInfo.name || "Unknown",
+      peerDp: peerInfo.dp || "./assets/lumina-logo.png",
+      callType: type,
+      status, // "outgoing" | "incoming" | "missed"
+      durationSec,
+      ts: Date.now(),
+    }).catch(() => {});
+  }
+
+  function showCallOverlay(type, peerInfo, statusLabel = "Calling...") {
+    activeCallType = type;
+    activePeerInfo = peerInfo;
+    isMinimized = false;
+
+    const ov = $("nl-call-overlay");
+    if (ov) ov.classList.remove("hidden");
+    $("active-voice-call-bar")?.classList.add("hidden");
+    document.body.classList.remove("has-active-voice-bar");
+    $("nl-floating-video-pip")?.classList.add("hidden");
+
+    if ($("nl-call-peer-name")) $("nl-call-peer-name").textContent = peerInfo.name || "User";
+    if ($("nl-call-peer-dp")) $("nl-call-peer-dp").src = peerInfo.dp || "./assets/lumina-logo.png";
+    if ($("nl-call-status-text")) $("nl-call-status-text").textContent = statusLabel;
+    if ($("nl-call-timer")) $("nl-call-timer").textContent = "00:00:00";
+
+    const isVideo = type === "video";
+    $("nl-call-video-stage")?.classList.toggle("hidden", !isVideo);
+    $("nl-video-filters-bar")?.classList.toggle("hidden", !isVideo);
+    $("nl-call-cam-btn")?.classList.toggle("hidden", !isVideo);
+    $("nl-call-center-info")?.classList.toggle("hidden", isVideo);
+  }
+
+  async function startCall(targetUser, type = "voice") {
+    const db = getDb();
+    const myUid = getMyUid();
+    const me = getMyProfile();
+    if (!db || !myUid || !targetUser?.uid) {
+      window.LuminaToast?.("Cannot start call right now.");
+      return;
+    }
+
+    activeCallId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    showCallOverlay(type, targetUser, "Ringing...");
+    playRingtone(true);
+
+    try {
+      const stream = await buildLocalStream(type, noiseCancellationOn);
+      if (type === "video" && $("nl-call-local-video")) {
+        $("nl-call-local-video").srcObject = stream;
+        applyVideoFilter(currentFilter);
+      }
+
+      const pc = createPeerConnection(targetUser.uid);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      await db.ref(`calls/${activeCallId}`).set({
+        callId: activeCallId,
+        type,
+        callerId: myUid,
+        callerName: me.name || "User",
+        callerDp: me.dp || "./assets/lumina-logo.png",
+        status: "ringing",
+        createdAt: Date.now(),
+        participants: { [myUid]: true, [targetUser.uid]: "ringing" },
+      });
+      await db.ref(`calls/${activeCallId}/offers/${targetUser.uid}/${myUid}`).set({
+        type: offer.type,
+        sdp: offer.sdp,
+      });
+      await db.ref(`userCalls/${targetUser.uid}`).set({
+        callId: activeCallId,
+        type,
+        callerId: myUid,
+        callerName: me.name || "User",
+        callerDp: me.dp || "./assets/lumina-logo.png",
+        ts: Date.now(),
+      });
+
+      // Trigger high-priority backend push notification to ring target's phone
+      fetch(`${getBackendBase()}/api/v1/notify/call`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callId: activeCallId,
+          targetUid: targetUser.uid,
+          callerId: myUid,
+          callerName: me.name || "User",
+          callerDp: me.dp || "",
+          callType: type,
+        }),
+      }).catch(() => {});
+
+      attachCallSignalingListeners(activeCallId);
+      recordCallHistory(targetUser, type, "outgoing", 0);
+    } catch (err) {
+      window.LuminaToast?.(`Call failed: ${err?.message || "Microphone/Camera permission required"}`);
+      endCall();
+    }
+  }
+
+  async function inviteParticipantToActiveCall(targetUser) {
+    const db = getDb();
+    const myUid = getMyUid();
+    const me = getMyProfile();
+    if (!activeCallId || !db || !targetUser?.uid) return;
+    try {
+      const pc = createPeerConnection(targetUser.uid);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await db.ref(`calls/${activeCallId}/participants/${targetUser.uid}`).set("ringing");
+      await db.ref(`calls/${activeCallId}/offers/${targetUser.uid}/${myUid}`).set({
+        type: offer.type,
+        sdp: offer.sdp,
+      });
+      await db.ref(`userCalls/${targetUser.uid}`).set({
+        callId: activeCallId,
+        type: activeCallType,
+        callerId: myUid,
+        callerName: `${me.name || "User"} (+Group Call)`,
+        callerDp: me.dp || "./assets/lumina-logo.png",
+        ts: Date.now(),
+      });
+      fetch(`${getBackendBase()}/api/v1/notify/call`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          callId: activeCallId,
+          targetUid: targetUser.uid,
+          callerId: myUid,
+          callerName: me.name || "User",
+          callerDp: me.dp || "",
+          callType: activeCallType,
+        }),
+      }).catch(() => {});
+      window.LuminaToast?.(`Ringing ${targetUser.name} to join call...`);
+      $("nl-add-call-participant-modal")?.classList.add("hidden");
+    } catch (err) {
+      window.LuminaToast?.("Could not add participant.");
+    }
+  }
+
+  function attachCallSignalingListeners(callId) {
+    const db = getDb();
+    const myUid = getMyUid();
+    if (!db || !callId || !myUid) return;
+
+    // Listen for answers sent to me
+    const ansRef = db.ref(`calls/${callId}/answers/${myUid}`);
+    const ansCb = ansRef.on("child_added", async (snap) => {
+      const peerUid = snap.key;
+      const ans = snap.val();
+      const pc = peers[peerUid];
+      if (pc && ans?.sdp && !pc.currentRemoteDescription) {
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(ans));
+        } catch (_) {}
+      }
+    });
+    signalUnsubs.push(() => ansRef.off("child_added", ansCb));
+
+    // Listen for ICE candidates sent to me
+    const candRef = db.ref(`calls/${callId}/candidates/${myUid}`);
+    const candCb = candRef.on("child_added", (peerSnap) => {
+      const peerUid = peerSnap.key;
+      const innerRef = db.ref(`calls/${callId}/candidates/${myUid}/${peerUid}`);
+      const innerCb = innerRef.on("child_added", async (cSnap) => {
+        const c = cSnap.val();
+        const pc = peers[peerUid];
+        if (pc && c) {
+          try { await pc.addIceCandidate(new RTCIceCandidate(c)); } catch (_) {}
+        }
+      });
+      signalUnsubs.push(() => innerRef.off("child_added", innerCb));
+    });
+    signalUnsubs.push(() => candRef.off("child_added", candCb));
+
+    // Listen for call end
+    const statusRef = db.ref(`calls/${callId}/status`);
+    const statusCb = statusRef.on("value", (snap) => {
+      if (snap.val() === "ended") {
+        cleanupCallLocally();
+      }
+    });
+    signalUnsubs.push(() => statusRef.off("value", statusCb));
+  }
+
+  async function acceptIncomingCall() {
+    if (!incomingCallData) return;
+    const data = incomingCallData;
+    incomingCallData = null;
+    stopRingtone();
+    $("nl-incoming-call-modal")?.classList.add("hidden");
+
+    const db = getDb();
+    const myUid = getMyUid();
+    activeCallId = data.callId;
+    showCallOverlay(data.type || "voice", {
+      uid: data.callerId,
+      name: data.callerName,
+      dp: data.callerDp,
+    }, "Connecting...");
+
+    try {
+      const stream = await buildLocalStream(data.type || "voice", noiseCancellationOn);
+      if (data.type === "video" && $("nl-call-local-video")) {
+        $("nl-call-local-video").srcObject = stream;
+        applyVideoFilter(currentFilter);
+      }
+
+      const offerSnap = await db.ref(`calls/${activeCallId}/offers/${myUid}/${data.callerId}`).once("value");
+      const offer = offerSnap.val();
+      if (offer?.sdp) {
+        const pc = createPeerConnection(data.callerId);
+        await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await db.ref(`calls/${activeCallId}/answers/${data.callerId}/${myUid}`).set({
+          type: answer.type,
+          sdp: answer.sdp,
+        });
+      }
+
+      await db.ref(`calls/${activeCallId}/participants/${myUid}`).set("connected");
+      await db.ref(`calls/${activeCallId}/status`).set("active");
+      await db.ref(`userCalls/${myUid}`).remove().catch(() => {});
+      attachCallSignalingListeners(activeCallId);
+      recordCallHistory({ uid: data.callerId, name: data.callerName, dp: data.callerDp }, data.type || "voice", "incoming", 0);
+    } catch (err) {
+      window.LuminaToast?.("Could not answer call: check mic/camera permissions.");
+      endCall();
+    }
+  }
+
+  function declineIncomingCall() {
+    const db = getDb();
+    const myUid = getMyUid();
+    stopRingtone();
+    $("nl-incoming-call-modal")?.classList.add("hidden");
+    if (incomingCallData && db) {
+      recordCallHistory(
+        { uid: incomingCallData.callerId, name: incomingCallData.callerName, dp: incomingCallData.callerDp },
+        incomingCallData.type || "voice",
+        "missed",
+        0
+      );
+      db.ref(`userCalls/${myUid}`).remove().catch(() => {});
+    }
+    incomingCallData = null;
+  }
+
+  function minimizeCall() {
+    if (!activeCallId) return;
+    isMinimized = true;
+    $("nl-call-overlay")?.classList.add("hidden");
+    if (activeCallType === "voice") {
+      if ($("avcb-name")) $("avcb-name").textContent = activePeerInfo.name || "Voice Call";
+      if ($("avcb-timer")) $("avcb-timer").textContent = callStartTime ? formatDuration(Date.now() - callStartTime) : "00:00:00";
+      $("active-voice-call-bar")?.classList.remove("hidden");
+      document.body.classList.add("has-active-voice-bar");
+    } else {
+      const pip = $("nl-floating-video-pip");
+      if (pip) {
+        pip.classList.remove("hidden", "tucked-right");
+      }
+    }
+  }
+
+  function restoreCallFromMinimize() {
+    if (!activeCallId) return;
+    isMinimized = false;
+    $("active-voice-call-bar")?.classList.add("hidden");
+    document.body.classList.remove("has-active-voice-bar");
+    $("nl-floating-video-pip")?.classList.add("hidden");
+    $("nl-call-overlay")?.classList.remove("hidden");
+  }
+
+  function cleanupCallLocally() {
+    stopRingtone();
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+    callStartTime = 0;
+    signalUnsubs.forEach((fn) => { try { fn(); } catch (_) {} });
+    signalUnsubs = [];
+    Object.values(peers).forEach((pc) => { try { pc.close(); } catch (_) {} });
+    peers = {};
+    if (localRawStream) { localRawStream.getTracks().forEach((t) => t.stop()); localRawStream = null; }
+    if (localProcessedStream) { localProcessedStream.getTracks().forEach((t) => t.stop()); localProcessedStream = null; }
+    if (audioCtx) { try { audioCtx.close(); } catch (_) {} audioCtx = null; }
+    const grid = $("nl-call-remote-grid");
+    if (grid) grid.innerHTML = "";
+    document.querySelectorAll("audio[id^='remote-media-']").forEach((a) => a.remove());
+    $("nl-call-overlay")?.classList.add("hidden");
+    $("active-voice-call-bar")?.classList.add("hidden");
+    document.body.classList.remove("has-active-voice-bar");
+    $("nl-floating-video-pip")?.classList.add("hidden");
+    activeCallId = null;
+    isMinimized = false;
+  }
+
+  function endCall() {
+    const db = getDb();
+    if (activeCallId && db) {
+      db.ref(`calls/${activeCallId}/status`).set("ended").catch(() => {});
+    }
+    cleanupCallLocally();
+  }
+
+  // ---- Draggable & Edge-Tuckable Floating Video PiP ----
+  function initDraggablePiP() {
+    const pip = $("nl-floating-video-pip");
+    const tuckBtn = $("nl-pip-tuck-handle");
+    const expandBtn = $("nl-pip-expand-btn");
+    if (!pip || pip.dataset.dragBound) return;
+    pip.dataset.dragBound = "1";
+
+    let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+    const onStart = (e) => {
+      if (e.target.closest("button")) return;
+      dragging = true;
+      const pt = e.touches ? e.touches[0] : e;
+      const rect = pip.getBoundingClientRect();
+      startX = pt.clientX;
+      startY = pt.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      pip.style.right = "auto";
+    };
+    const onMove = (e) => {
+      if (!dragging) return;
+      const pt = e.touches ? e.touches[0] : e;
+      const nx = Math.max(4, Math.min(window.innerWidth - 40, origLeft + (pt.clientX - startX)));
+      const ny = Math.max(50, Math.min(window.innerHeight - 100, origTop + (pt.clientY - startY)));
+      pip.style.left = `${nx}px`;
+      pip.style.top = `${ny}px`;
+    };
+    const onEnd = () => {
+      if (!dragging) return;
+      dragging = false;
+      const rect = pip.getBoundingClientRect();
+      if (rect.right > window.innerWidth - 18) {
+        pip.style.left = "auto";
+        pip.style.right = "12px";
+        pip.classList.add("tucked-right");
+      }
+    };
+    pip.addEventListener("mousedown", onStart);
+    pip.addEventListener("touchstart", onStart, { passive: true });
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("touchmove", onMove, { passive: true });
+    window.addEventListener("mouseup", onEnd);
+    window.addEventListener("touchend", onEnd);
+
+    tuckBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pip.classList.toggle("tucked-right");
+    });
+    expandBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      restoreCallFromMinimize();
+    });
+  }
+
+  // ---- Calls History View ----
+  let callHistoryFilter = "all";
+  let callHistoryItems = [];
+
+  function renderCallsHistory() {
+    const listEl = $("nl-calls-list");
+    if (!listEl) return;
+    const filtered = callHistoryFilter === "missed"
+      ? callHistoryItems.filter((c) => c.status === "missed")
+      : callHistoryItems;
+
+    if (!filtered.length) {
+      listEl.innerHTML = `<div style="text-align:center;padding:48px 18px;color:#94a3b8;">
+        <i class="fa-solid fa-phone-volume" style="font-size:2.4rem;color:var(--accent);margin-bottom:12px;opacity:0.8;"></i>
+        <p style="font-weight:700;color:#e2e8f0;margin:0 0 6px;">${callHistoryFilter === "missed" ? "No missed calls" : "No recent calls yet"}</p>
+        <p style="font-size:0.82rem;margin:0;">Your voice and video calls will appear here.</p>
+      </div>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered.map((c) => {
+      const d = new Date(c.ts || Date.now());
+      const timeStr = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const icon = c.callType === "video" ? "fa-video" : "fa-phone";
+      const color = c.status === "missed" ? "#f87171" : "#34d399";
+      return `<div class="tg-settings-item" style="border-radius:16px;margin-bottom:8px;background:rgba(18,26,44,0.58);border:1px solid rgba(255,255,255,0.1);">
+        <img src="${c.peerDp || "./assets/lumina-logo.png"}" style="width:42px;height:42px;border-radius:50%;object-fit:cover;" />
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:700;color:#f8fafc;">${c.peerName || "User"}</div>
+          <div style="font-size:0.76rem;color:${color};"><i class="fa-solid ${icon}"></i> ${c.status} • ${timeStr}</div>
+        </div>
+        <button class="icon-btn" onclick="window.LuminaCalls.startCall({uid:'${c.peerUid}',name:'${String(c.peerName || "").replace(/'/g, "")}',dp:'${c.peerDp || ""}'}, '${c.callType || "voice"}')">
+          <i class="fa-solid ${icon}" style="color:var(--accent);"></i>
+        </button>
+      </div>`;
+    }).join("");
+  }
+
+  function bindUI() {
+    initDraggablePiP();
+
+    $("nl-call-minimize-btn")?.addEventListener("click", minimizeCall);
+    $("active-voice-call-bar")?.addEventListener("click", restoreCallFromMinimize);
+    $("nl-call-end-btn")?.addEventListener("click", endCall);
+    $("nl-call-nc-btn")?.addEventListener("click", () => setNoiseCancellationMode(!noiseCancellationOn));
+
+    $("nl-call-mute-btn")?.addEventListener("click", () => {
+      isMuted = !isMuted;
+      [localRawStream, localProcessedStream].forEach((s) => s?.getAudioTracks().forEach((t) => { t.enabled = !isMuted; }));
+      $("nl-call-mute-btn")?.classList.toggle("active", isMuted);
+    });
+
+    $("nl-call-cam-btn")?.addEventListener("click", () => {
+      isCameraOff = !isCameraOff;
+      [localRawStream, localProcessedStream].forEach((s) => s?.getVideoTracks().forEach((t) => { t.enabled = !isCameraOff; }));
+      $("nl-call-cam-btn")?.classList.toggle("active", isCameraOff);
+    });
+
+    $("nl-call-add-person-btn")?.addEventListener("click", () => {
+      $("nl-add-call-participant-modal")?.classList.remove("hidden");
+    });
+    $("close-add-call-participant")?.addEventListener("click", () => {
+      $("nl-add-call-participant-modal")?.classList.add("hidden");
+    });
+    $("nl-add-call-search-btn")?.addEventListener("click", async () => {
+      const q = ($("nl-add-call-username")?.value || "").trim().toLowerCase().replace(/^@/, "");
+      const resBox = $("nl-add-call-results");
+      if (!q || !resBox) return;
+      const db = getDb();
+      if (!db) return;
+      resBox.innerHTML = `<p class="muted" style="font-size:0.8rem;">Searching...</p>`;
+      const snap = await db.ref("users").once("value");
+      const users = snap.val() || {};
+      const hits = Object.entries(users).filter(([uid, u]) => {
+        if (uid === getMyUid() || !u) return false;
+        const uname = String(u.username || "").toLowerCase().replace(/^@/, "");
+        const phone = String(u.phone || "").replace(/\D/g, "");
+        return uname === q || (phone && phone.endsWith(q.replace(/\D/g, "")));
+      });
+      if (!hits.length) {
+        resBox.innerHTML = `<p class="muted" style="font-size:0.82rem;">No user found for "${q}".</p>`;
+        return;
+      }
+      resBox.innerHTML = hits.map(([uid, u]) => `
+        <div class="tg-settings-item" style="border-radius:14px;background:rgba(255,255,255,0.06);margin-top:6px;">
+          <img src="${u.dp || "./assets/lumina-logo.png"}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;" />
+          <div style="flex:1;"><strong>${u.name || "User"}</strong><div class="muted" style="font-size:0.75rem;">@${u.username || ""}</div></div>
+          <button class="btn-primary sm" onclick="window.LuminaCalls.inviteParticipant({uid:'${uid}',name:'${String(u.name || "").replace(/'/g, "")}',dp:'${u.dp || ""}'})">Ring &amp; Add</button>
+        </div>
+      `).join("");
+    });
+
+    document.querySelectorAll(".nl-filter-chip").forEach((chip) => {
+      chip.addEventListener("click", () => applyVideoFilter(chip.dataset.vfilter));
+    });
+
+    $("nl-accept-call-btn")?.addEventListener("click", acceptIncomingCall);
+    $("nl-decline-call-btn")?.addEventListener("click", declineIncomingCall);
+
+    document.querySelectorAll("[data-call-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        callHistoryFilter = btn.dataset.callFilter;
+        document.querySelectorAll("[data-call-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderCallsHistory();
+      });
+    });
+  }
+
+  function initForUser(uid) {
+    const db = getDb();
+    if (!db || !uid) return;
+    // Listen for incoming calls
+    db.ref(`userCalls/${uid}`).on("value", (snap) => {
+      const val = snap.val();
+      if (!val || !val.callId || val.callId === activeCallId) return;
+      if (Date.now() - Number(val.ts || 0) > 45000) return;
+      incomingCallData = val;
+      if ($("nl-inc-caller-name")) $("nl-inc-caller-name").textContent = val.callerName || "Incoming Call";
+      if ($("nl-inc-caller-dp")) $("nl-inc-caller-dp").src = val.callerDp || "./assets/lumina-logo.png";
+      if ($("nl-inc-call-type")) $("nl-inc-call-type").textContent = val.type === "video" ? "Incoming Video Call..." : "Incoming Voice Call...";
+      $("nl-incoming-call-modal")?.classList.remove("hidden");
+      playRingtone(true);
+    });
+
+    // Listen for call history
+    db.ref(`callHistory/${uid}`).limitToLast(40).on("value", (snap) => {
+      const raw = snap.val() || {};
+      callHistoryItems = Object.values(raw).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      renderCallsHistory();
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    bindUI();
+    window.LuminaFirebase?.onReady?.((user) => {
+      if (user?.uid) initForUser(user.uid);
+    });
+  });
+
+  window.LuminaCalls = {
+    startCall,
+    inviteParticipant: inviteParticipantToActiveCall,
+    endCall,
+    minimizeCall,
+    restoreCall: restoreCallFromMinimize,
+    setNoiseCancellationMode,
+    applyVideoFilter,
+    renderCallsHistory,
+  };
+})();

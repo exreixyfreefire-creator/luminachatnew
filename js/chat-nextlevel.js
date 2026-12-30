@@ -1,0 +1,1011 @@
+/* ==========================================================================
+   NEXT-LEVEL CHAT ENGINE UPGRADES (js/chat-nextlevel.js)
+   Implements:
+   1. Telegram-style Media Picker + Quality Selector (360p, 480p, 720p, Original)
+   2. 1 GB Video limit (Trim prompt) + Unlimited GB Documents
+   3. In-chat Telegram circular SVG upload progress ring + live MB + cancel
+   4. Exact Last Seen formatting ("last seen at 10.13 AM")
+   5. Animated Connecting... / Updating... / Chats / Status header
+   6. 5-line auto-expanding Liquid Glass composer
+   7. Per-chat & Chat-list Wallpapers + Opacity sliders
+   8. Saved Messages (Self-chat)
+   9. Privacy-first contacts (username search + clickable blue phone numbers in chat)
+   10. Rich Contact Profile Modal (Media / Voices / Links / Groups / Starred)
+   11. Starred Messages + Up to 10 Pinned Messages (24h/3d/7d/30d/Forever + Remove Oldest)
+   12. Granular Privacy & Security (Everyone / My Contacts / Never Share With) + WhatsApp-style Blocking
+   13. Multi-select Delete (dimmed trash icon if Delete for Everyone includes other's message)
+   14. Unread Chats count badge (not message count) + Instant Double-Tick (✓✓) delivery
+   15. Admin-only @all mention in Groups/Channels
+   ========================================================================== */
+(() => {
+  const MAX_VIDEO_BYTES = 1024 * 1024 * 1024; // 1 GB strict video limit
+  const $ = (id) => document.getElementById(id);
+
+  let selectedMediaQuality = "original";
+  let pendingMediaTarget = "chat"; // "chat" | "status" | "dp" | "cover" | "wallpaper" | "list-wallpaper"
+  let pendingMediaFiles = [];
+  let activeUploadXhrs = {};
+
+  // Multi-select delete state
+  let multiSelectMode = null; // null | "everyone" | "me"
+  let selectedMsgIds = new Set();
+  let selectedMsgMeta = {}; // msgId -> { senderId }
+
+  // Pin state
+  let pendingPinMsg = null;
+
+  // Connection & sync dot animation
+  let syncState = navigator.onLine ? "updating" : "connecting"; // "connecting" | "updating" | "ready"
+  let dotCount = 1;
+
+  function getDb() { return window.LuminaFirebase?.db || null; }
+  function getMyUid() { return window.LuminaFirebase?.auth?.currentUser?.uid || window.LuminaFirebase?.getProfile?.()?.uid || ""; }
+  function getMyProfile() { return window.LuminaFirebase?.getProfile?.() || {}; }
+  function getBackendBase() {
+    return (window.LuminaApp?.getIntegrations?.()?.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/+$/, "");
+  }
+
+  // ---- 1. EXACT LAST SEEN FORMATTER ("last seen at 10.13 AM") ----
+  function formatExactLastSeen(ts) {
+    if (!ts) return "last seen recently";
+    const d = new Date(Number(ts));
+    if (isNaN(d.getTime())) return "last seen recently";
+    let h = d.getHours();
+    const m = String(d.getMinutes()).padStart(2, "0");
+    const ampm = h >= 12 ? "PM" : "AM";
+    h = h % 12;
+    if (h === 0) h = 12;
+    const timePart = `${h}.${m} ${ampm}`;
+    const now = new Date();
+    const isToday = d.toDateString() === now.toDateString();
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    const isYest = d.toDateString() === yest.toDateString();
+    if (isToday) return `last seen at ${timePart}`;
+    if (isYest) return `last seen yesterday at ${timePart}`;
+    const mon = d.toLocaleString("en-US", { month: "short" });
+    return `last seen ${mon} ${d.getDate()} at ${timePart}`;
+  }
+  window.LuminaFormatExactLastSeen = formatExactLastSeen;
+
+  // ---- 2. ANIMATED CONNECTION / SYNC HEADER ----
+  function getCurrentHeaderTitle() {
+    const activeSec = document.querySelector(".app-view.active")?.id || "view-messages";
+    if (activeSec === "view-status") return "Status";
+    if (activeSec === "view-calls") return "Calls";
+    if (activeSec === "view-settings") return "Settings";
+    return "Chats";
+  }
+
+  function renderSyncHeader() {
+    const titleEl = $("nl-top-sync-title");
+    const spinEl = $("nl-top-sync-spinner");
+    const statusHeaderEl = $("wa-updates-title");
+    const dots = ".".repeat(dotCount);
+
+    let text = getCurrentHeaderTitle();
+    let spinning = false;
+    if (syncState === "connecting") {
+      text = `Connecting${dots}`;
+      spinning = true;
+    } else if (syncState === "updating") {
+      text = `Updating${dots}`;
+      spinning = true;
+    }
+
+    if (titleEl) titleEl.textContent = text;
+    if (spinEl) spinEl.classList.toggle("hidden", !spinning);
+    if (statusHeaderEl && document.getElementById("view-status")?.classList.contains("active")) {
+      statusHeaderEl.textContent = syncState === "ready" ? "Status" : text;
+    }
+  }
+
+  function initSyncMonitor() {
+    setInterval(() => {
+      if (syncState !== "ready") {
+        dotCount = (dotCount % 3) + 1;
+        renderSyncHeader();
+      }
+    }, 480);
+
+    window.addEventListener("offline", () => {
+      syncState = "connecting";
+      renderSyncHeader();
+    });
+    window.addEventListener("online", () => {
+      syncState = "updating";
+      renderSyncHeader();
+      setTimeout(() => { syncState = "ready"; renderSyncHeader(); }, 1400);
+    });
+
+    window.LuminaFirebase?.onReady?.(() => {
+      const db = getDb();
+      if (!db) {
+        syncState = "ready";
+        renderSyncHeader();
+        return;
+      }
+      db.ref(".info/connected").on("value", (snap) => {
+        if (snap.val() === true) {
+          syncState = "updating";
+          renderSyncHeader();
+          setTimeout(() => { syncState = "ready"; renderSyncHeader(); }, 1200);
+        } else {
+          syncState = "connecting";
+          renderSyncHeader();
+        }
+      });
+    });
+  }
+
+  // ---- 3. 5-LINE AUTO-GROWING LIQUID GLASS COMPOSER ----
+  function initComposerEnhancements() {
+    const input = $("chat-message-input");
+    const sendBtn = $("chat-send-btn");
+    if (!input) return;
+    const syncStateUI = () => {
+      input.style.height = "auto";
+      const nextH = Math.min(112, Math.max(24, input.scrollHeight)); // max ~5 lines, then scroll
+      input.style.height = `${nextH}px`;
+      const isEmpty = !input.value.trim();
+      if (sendBtn) sendBtn.classList.toggle("is-empty-glass", isEmpty);
+    };
+    input.addEventListener("input", syncStateUI);
+    syncStateUI();
+  }
+
+  // ---- 4. TELEGRAM-STYLE MEDIA PICKER & QUALITY SELECTOR ----
+  function openTelegramMediaPicker(target = "chat") {
+    pendingMediaTarget = target;
+    $("nl-media-picker-sheet")?.classList.remove("hidden");
+  }
+  window.LuminaOpenMediaPicker = openTelegramMediaPicker;
+
+  function formatMB(bytes) {
+    const mb = bytes / (1024 * 1024);
+    if (mb < 1) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${mb.toFixed(1)} MB`;
+  }
+
+  function showQualityModalForFiles(files) {
+    if (!files || !files.length) return;
+    pendingMediaFiles = Array.from(files);
+    const first = pendingMediaFiles[0];
+    const isVideo = first.type.startsWith("video/");
+    const isImage = first.type.startsWith("image/");
+
+    // Enforce 1 GB Video limit
+    if (isVideo && first.size > MAX_VIDEO_BYTES) {
+      window.LuminaToast?.("Video exceeds 1 GB limit! Please trim the video to send.");
+      // Trigger existing video trim modal if available, otherwise alert cleanly
+      const trimModal = $("media-caption-modal");
+      if (trimModal) trimModal.classList.remove("hidden");
+      return;
+    }
+
+    // Documents have UNLIMITED GB — upload directly without video/image quality compression
+    if (!isVideo && !isImage && pendingMediaTarget === "chat") {
+      uploadAndSendWithProgressRing(first, "original", "");
+      return;
+    }
+
+    // For DP / Cover / Wallpaper -> route directly to cropper or wallpaper apply
+    if (pendingMediaTarget === "dp" || pendingMediaTarget === "cover") {
+      const targetInput = pendingMediaTarget === "dp" ? $("settings-dp-file") : $("settings-cover-file");
+      if (targetInput) {
+        const dt = new DataTransfer();
+        dt.items.add(first);
+        targetInput.files = dt.files;
+        targetInput.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      return;
+    }
+    if (pendingMediaTarget === "wallpaper" || pendingMediaTarget === "list-wallpaper") {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (pendingMediaTarget === "list-wallpaper") {
+          setChatListWallpaper(reader.result);
+        } else {
+          const roomId = window.LuminaChat?.getActiveRoomId?.() || "global";
+          setChatWallpaper(roomId, reader.result);
+        }
+      };
+      reader.readAsDataURL(first);
+      return;
+    }
+
+    // Show Quality Selector Modal (360p, 480p, 720p, Original) for Chat & Status photos/videos
+    const modal = $("nl-quality-modal");
+    const previewWrap = $("nl-quality-preview");
+    const metaEl = $("nl-quality-meta");
+    if (!modal || !previewWrap) return;
+
+    const objUrl = URL.createObjectURL(first);
+    previewWrap.innerHTML = isVideo
+      ? `<video src="${objUrl}" controls muted playsinline style="width:100%;max-height:240px;border-radius:14px;background:#000;"></video>`
+      : `<img src="${objUrl}" style="width:100%;max-height:240px;object-fit:contain;border-radius:14px;background:#000;" />`;
+    if (metaEl) metaEl.textContent = `${first.name} • ${formatMB(first.size)}`;
+    selectedMediaQuality = "original";
+    document.querySelectorAll(".nl-quality-pill").forEach((p) => {
+      p.classList.toggle("active", p.dataset.quality === "original");
+    });
+    modal.classList.remove("hidden");
+  }
+
+  // ---- 5. IN-CHAT TELEGRAM CIRCULAR SVG PROGRESS RING + LIVE MB UPLOAD ----
+  async function compressImageClientSide(file, quality) {
+    if (quality === "original" || !file.type.startsWith("image/")) return file;
+    const maxDim = quality === "360p" ? 480 : quality === "480p" ? 640 : 1280;
+    const jpegQ = quality === "360p" ? 0.65 : quality === "480p" ? 0.75 : 0.86;
+    return new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        let { width, height } = img;
+        if (Math.max(width, height) > maxDim) {
+          const ratio = maxDim / Math.max(width, height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+        canvas.toBlob((blob) => {
+          resolve(blob ? new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }) : file);
+        }, "image/jpeg", jpegQ);
+      };
+      img.onerror = () => resolve(file);
+      img.src = url;
+    });
+  }
+
+  async function uploadAndSendWithProgressRing(rawFile, quality, caption) {
+    const file = await compressImageClientSide(rawFile, quality);
+    const listEl = $("chat-messages-list");
+    const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const isVideo = file.type.startsWith("video/");
+    const isImage = file.type.startsWith("image/");
+    const previewUrl = (isImage || isVideo) ? URL.createObjectURL(file) : "";
+    const circumference = 2 * Math.PI * 22;
+
+    // Insert optimistic Telegram-style progress bubble right into the chat!
+    let tempRow = null;
+    if (listEl) {
+      tempRow = document.createElement("div");
+      tempRow.className = "msg-row mine";
+      tempRow.id = `nl-up-row-${uploadId}`;
+      tempRow.innerHTML = `
+        <div class="msg-bubble mine" style="padding:5px;">
+          <div class="nl-upload-bubble-wrap">
+            ${isVideo ? `<video src="${previewUrl}" muted playsinline></video>` : isImage ? `<img src="${previewUrl}" />` : `<div style="padding:28px 18px;color:#e2e8f0;font-weight:600;"><i class="fa-solid fa-file"></i> ${file.name}</div>`}
+            <div class="nl-upload-mb-pill" id="nl-up-mb-${uploadId}">0.0 MB / ${formatMB(file.size)}</div>
+            <button type="button" class="nl-upload-ring-btn" id="nl-up-cancel-${uploadId}" title="Cancel upload">
+              <svg class="nl-upload-ring-svg" viewBox="0 0 54 54">
+                <circle class="track" cx="27" cy="27" r="22"></circle>
+                <circle class="prog" id="nl-up-arc-${uploadId}" cx="27" cy="27" r="22" stroke-dasharray="${circumference}" stroke-dashoffset="${circumference}"></circle>
+              </svg>
+              <i class="fa-solid fa-xmark" style="position:relative;z-index:2;font-size:1.1rem;"></i>
+            </button>
+          </div>
+          ${caption ? `<div style="padding:6px 8px 2px;font-size:0.88rem;">${caption}</div>` : ""}
+        </div>`;
+      listEl.appendChild(tempRow);
+      const scroller = $("chat-messages-scroll");
+      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("folder", "chat_media");
+    formData.append("mode", isVideo ? "video_quality" : "raw");
+    formData.append("quality", quality || "original");
+
+    const xhr = new XMLHttpRequest();
+    activeUploadXhrs[uploadId] = xhr;
+
+    $(`nl-up-cancel-${uploadId}`)?.addEventListener("click", () => {
+      xhr.abort();
+      tempRow?.remove();
+      delete activeUploadXhrs[uploadId];
+      window.LuminaToast?.("Upload cancelled.");
+    });
+
+    xhr.upload.onprogress = (ev) => {
+      if (!ev.lengthComputable) return;
+      const pct = Math.min(1, ev.loaded / ev.total);
+      const mbEl = $(`nl-up-mb-${uploadId}`);
+      const arcEl = $(`nl-up-arc-${uploadId}`);
+      if (mbEl) mbEl.textContent = `${formatMB(ev.loaded)} / ${formatMB(ev.total)}`;
+      if (arcEl) arcEl.style.strokeDashoffset = String(circumference * (1 - pct));
+    };
+
+    xhr.onload = async () => {
+      delete activeUploadXhrs[uploadId];
+      tempRow?.remove();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const data = JSON.parse(xhr.responseText);
+          const db = getDb();
+          const roomId = window.LuminaChat?.getActiveRoomId?.();
+          const me = getMyProfile();
+          if (db && roomId && data.url) {
+            const msgPayload = {
+              senderId: getMyUid(),
+              senderName: me.name || "User",
+              senderDp: me.dp || "",
+              text: caption || "",
+              attachmentUrl: data.url,
+              attachmentName: data.name || file.name,
+              attachmentType: isVideo ? "video" : isImage ? "image" : "file",
+              quality,
+              ts: firebase.database.ServerValue.TIMESTAMP,
+            };
+            await db.ref(`messages/${roomId}`).push(msgPayload);
+          }
+        } catch (e) {
+          window.LuminaToast?.("Upload completed, failed to save message.");
+        }
+      } else {
+        window.LuminaToast?.(`Upload failed (${xhr.status})`);
+      }
+    };
+    xhr.onerror = () => {
+      delete activeUploadXhrs[uploadId];
+      tempRow?.remove();
+      window.LuminaToast?.("Network error while uploading media.");
+    };
+
+    xhr.open("POST", `${getBackendBase()}/api/v1/upload/media`, true);
+    xhr.send(formData);
+  }
+
+  // ---- 6. PER-CHAT & CHAT-LIST WALLPAPERS + OPACITY ----
+  function getWpStore() {
+    try { return JSON.parse(localStorage.getItem("nl_wallpapers_v2") || "{}"); } catch { return {}; }
+  }
+  function saveWpStore(obj) {
+    try { localStorage.setItem("nl_wallpapers_v2", JSON.stringify(obj)); } catch {}
+  }
+
+  function applyWallpaperToPane(paneEl, bgUrl, opacityVal) {
+    if (!paneEl) return;
+    let layer = paneEl.querySelector(":scope > .nl-wallpaper-bg");
+    if (!layer) {
+      layer = document.createElement("div");
+      layer.className = "nl-wallpaper-bg";
+      paneEl.prepend(layer);
+    }
+    layer.style.backgroundImage = bgUrl ? `url("${bgUrl}")` : "none";
+    layer.style.opacity = String(opacityVal ?? 0.35);
+  }
+
+  function setChatWallpaper(roomId, dataUrl, opacity) {
+    const store = getWpStore();
+    const cur = store[roomId] || { url: "", opacity: 0.35 };
+    store[roomId] = {
+      url: dataUrl !== undefined ? dataUrl : cur.url,
+      opacity: opacity !== undefined ? opacity : cur.opacity,
+    };
+    saveWpStore(store);
+    applyWallpaperToPane($("chat-room-pane"), store[roomId].url, store[roomId].opacity);
+  }
+
+  function setChatListWallpaper(dataUrl, opacity) {
+    const store = getWpStore();
+    const cur = store.__chat_list__ || { url: "", opacity: 0.3 };
+    store.__chat_list__ = {
+      url: dataUrl !== undefined ? dataUrl : cur.url,
+      opacity: opacity !== undefined ? opacity : cur.opacity,
+    };
+    saveWpStore(store);
+    applyWallpaperToPane($("chat-sidebar"), store.__chat_list__.url, store.__chat_list__.opacity);
+  }
+
+  // ---- 7. SAVED MESSAGES (SELF-CHAT) ----
+  async function openSavedMessages() {
+    const db = getDb();
+    const uid = getMyUid();
+    const me = getMyProfile();
+    if (!db || !uid) return;
+    const roomId = `self_${uid}`;
+    await db.ref(`rooms/${roomId}`).update({
+      id: roomId,
+      name: "Saved Messages",
+      type: "self",
+      dp: me.dp || "./assets/lumina-logo.png",
+      members: { [uid]: true },
+      updatedAt: Date.now(),
+    });
+    window.LuminaApp?.switchView?.("messages");
+    window.LuminaChat?.openRoom?.(roomId);
+  }
+  window.LuminaOpenSavedMessages = openSavedMessages;
+
+  // ---- 8. CLICKABLE BLUE PHONE NUMBERS -> PROFILE LOOKUP ----
+  function linkifyPhoneNumbersInNode(root) {
+    if (!root) return;
+    const phoneRe = /(\+?94[\s-]?\d{2}[\s-]?\d{3}[\s-]?\d{4}|\b07\d[\s-]?\d{3}[\s-]?\d{4}\b)/g;
+    root.querySelectorAll(".msg-text, .bubble-text").forEach((el) => {
+      if (el.dataset.nlPhoneLinked) return;
+      el.dataset.nlPhoneLinked = "1";
+      // Highlight @all mentions cleanly too
+      let html = el.innerHTML;
+      html = html.replace(/@all\b/gi, '<span class="nl-mention-all">@all</span>');
+      html = html.replace(phoneRe, (match) => {
+        const clean = match.replace(/[^\d+]/g, "");
+        return `<a href="javascript:void(0)" class="nl-phone-link" data-nl-phone="${clean}">${match}</a>`;
+      });
+      el.innerHTML = html;
+    });
+  }
+
+  async function lookupAndOpenProfileByPhone(rawPhone) {
+    const db = getDb();
+    if (!db) return;
+    const digits = rawPhone.replace(/\D/g, "").slice(-9);
+    window.LuminaToast?.(`Searching user ${rawPhone}...`);
+    const snap = await db.ref("users").once("value");
+    const users = snap.val() || {};
+    const hit = Object.entries(users).find(([, u]) => {
+      const p = String(u?.phone || "").replace(/\D/g, "").slice(-9);
+      return p && p === digits;
+    });
+    if (!hit) {
+      window.LuminaToast?.("No registered user found with this phone number.");
+      return;
+    }
+    const [uid, userObj] = hit;
+    openRichContactProfile({ uid, ...userObj });
+  }
+
+  // ---- 9. RICH CONTACT PROFILE MODAL (Media / Voices / Links / Groups / Starred) ----
+  async function openRichContactProfile(userObj, roomId = null) {
+    const modal = $("nl-rich-profile-modal");
+    if (!modal || !userObj) return;
+    const db = getDb();
+    const myUid = getMyUid();
+
+    // Respect user's Privacy Settings (Everyone / My Contacts / Never Share With + Blocked)
+    const privacy = userObj.privacy || {};
+    const isBlockedByTarget = !!(userObj.blockedUsers && userObj.blockedUsers[myUid]);
+    const canSee = (field) => {
+      if (userObj.uid === myUid) return true;
+      if (isBlockedByTarget) return false;
+      const rule = privacy[field] || { scope: "everyone", neverShareWith: {} };
+      if (rule.neverShareWith && rule.neverShareWith[myUid]) return false;
+      return true;
+    };
+
+    if ($("nl-rp-dp")) $("nl-rp-dp").src = canSee("profilePhoto") ? (userObj.dp || "./assets/lumina-logo.png") : "./assets/lumina-logo.png";
+    if ($("nl-rp-name")) $("nl-rp-name").textContent = userObj.name || "User";
+    if ($("nl-rp-lastseen")) {
+      $("nl-rp-lastseen").textContent = canSee("lastSeen")
+        ? (userObj.online ? "Online" : formatExactLastSeen(userObj.lastSeen))
+        : "";
+    }
+    if ($("nl-rp-phone")) $("nl-rp-phone").textContent = userObj.hidePhone ? "Hidden" : (userObj.phone || "Not set");
+    if ($("nl-rp-username")) $("nl-rp-username").textContent = userObj.username ? `@${userObj.username.replace(/^@/, "")}` : "";
+    if ($("nl-rp-bio")) $("nl-rp-bio").textContent = canSee("bio") ? (userObj.bio || "No bio yet") : "Hidden by privacy settings";
+
+    $("nl-rp-call-btn").onclick = () => { modal.classList.add("hidden"); window.LuminaCalls?.startCall(userObj, "voice"); };
+    $("nl-rp-video-btn").onclick = () => { modal.classList.add("hidden"); window.LuminaCalls?.startCall(userObj, "video"); };
+    $("nl-rp-block-btn").onclick = () => toggleBlockUser(userObj, roomId);
+
+    // Load shared tabs data from room messages
+    const targetRoomId = roomId || window.LuminaChat?.getActiveRoomId?.();
+    let msgs = [];
+    if (db && targetRoomId) {
+      const mSnap = await db.ref(`messages/${targetRoomId}`).limitToLast(250).once("value");
+      msgs = Object.entries(mSnap.val() || {}).map(([id, m]) => ({ id, ...m })).reverse();
+    }
+    const starredMap = (db && myUid) ? ((await db.ref(`users/${myUid}/starredMessages/${targetRoomId || "all"}`).once("value")).val() || {}) : {};
+    const commonGroups = [];
+    if (db && userObj.uid) {
+      const rSnap = await db.ref("rooms").once("value");
+      Object.entries(rSnap.val() || {}).forEach(([rid, r]) => {
+        if (r?.type === "group" && r.members?.[myUid] && r.members?.[userObj.uid]) {
+          commonGroups.push({ id: rid, name: r.name || "Group", dp: r.dp || "./assets/lumina-logo.png" });
+        }
+      });
+    }
+
+    const renderTab = (tab) => {
+      document.querySelectorAll(".nl-profile-tab").forEach((t) => t.classList.toggle("active", t.dataset.rptab === tab));
+      const stage = $("nl-rp-tab-content");
+      if (!stage) return;
+      if (tab === "media") {
+        const items = msgs.filter((m) => m.attachmentUrl && (m.attachmentType === "image" || m.attachmentType === "video"));
+        stage.innerHTML = items.length
+          ? `<div class="nl-profile-media-grid">${items.map((m) => m.attachmentType === "video"
+              ? `<video src="${m.attachmentUrl}" muted playsinline onclick="window.open('${m.attachmentUrl}','_blank')"></video>`
+              : `<img src="${m.attachmentUrl}" onclick="window.LuminaLightbox?.open?.('${m.attachmentUrl}')" />`).join("")}</div>`
+          : `<p class="muted" style="text-align:center;padding:18px;font-size:0.82rem;">No shared media yet.</p>`;
+      } else if (tab === "voices") {
+        const items = msgs.filter((m) => m.attachmentUrl && (m.attachmentType === "voice" || m.attachmentType === "audio"));
+        stage.innerHTML = items.length
+          ? items.map((m) => `<div style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.08);"><audio controls src="${m.attachmentUrl}" style="width:100%;height:34px;"></audio></div>`).join("")
+          : `<p class="muted" style="text-align:center;padding:18px;font-size:0.82rem;">No shared voice messages.</p>`;
+      } else if (tab === "links") {
+        const urlRe = /https?:\/\/[^\s]+/gi;
+        const links = [];
+        msgs.forEach((m) => { (String(m.text || "").match(urlRe) || []).forEach((u) => links.push(u)); });
+        stage.innerHTML = links.length
+          ? links.map((u) => `<a href="${u}" target="_blank" rel="noopener" style="display:block;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.05);margin-bottom:6px;color:#38bdf8;font-size:0.82rem;word-break:break-all;">${u}</a>`).join("")
+          : `<p class="muted" style="text-align:center;padding:18px;font-size:0.82rem;">No shared links.</p>`;
+      } else if (tab === "groups") {
+        stage.innerHTML = commonGroups.length
+          ? commonGroups.map((g) => `<div class="tg-settings-item" style="padding:8px 4px;"><img src="${g.dp}" style="width:34px;height:34px;border-radius:50%;object-fit:cover;" /><span>${g.name}</span></div>`).join("")
+          : `<p class="muted" style="text-align:center;padding:18px;font-size:0.82rem;">No groups in common.</p>`;
+      } else if (tab === "starred") {
+        const items = Object.values(starredMap);
+        stage.innerHTML = items.length
+          ? items.map((s) => `<div style="padding:9px 11px;border-radius:12px;background:rgba(255,255,255,0.06);margin-bottom:6px;font-size:0.84rem;"><i class="fa-solid fa-star" style="color:#fbbf24;margin-right:6px;"></i>${s.text || "Media message"}</div>`).join("")
+          : `<p class="muted" style="text-align:center;padding:18px;font-size:0.82rem;">No starred messages in this chat.</p>`;
+      }
+    };
+
+    document.querySelectorAll(".nl-profile-tab").forEach((t) => {
+      t.onclick = () => renderTab(t.dataset.rptab);
+    });
+    renderTab("media");
+    modal.classList.remove("hidden");
+  }
+  window.LuminaOpenRichProfile = openRichContactProfile;
+
+  // ---- 10. WHATSAPP-STYLE BLOCKING & UNBLOCKING ----
+  async function toggleBlockUser(targetUser, roomId) {
+    const db = getDb();
+    const myUid = getMyUid();
+    if (!db || !myUid || !targetUser?.uid) return;
+    const ref = db.ref(`users/${myUid}/blockedUsers/${targetUser.uid}`);
+    const snap = await ref.once("value");
+    const isBlocked = !!snap.val();
+    const activeRoom = roomId || window.LuminaChat?.getActiveRoomId?.();
+
+    if (isBlocked) {
+      await ref.remove();
+      window.LuminaToast?.(`${targetUser.name} unblocked.`);
+      if (activeRoom) {
+        insertSystemNoticePill(`${targetUser.name} Unblocked!`, false);
+        await db.ref(`messages/${activeRoom}`).push({
+          type: "system",
+          systemOnlyFor: myUid,
+          text: `${targetUser.name} Unblocked!`,
+          ts: firebase.database.ServerValue.TIMESTAMP,
+        });
+      }
+    } else {
+      await ref.set({ uid: targetUser.uid, name: targetUser.name || "User", dp: targetUser.dp || "", ts: Date.now() });
+      window.LuminaToast?.(`${targetUser.name} blocked.`);
+      if (activeRoom) {
+        insertSystemNoticePill(`${targetUser.name} blocked! Tap to Unblock`, true, () => toggleBlockUser(targetUser, activeRoom));
+      }
+    }
+  }
+
+  function insertSystemNoticePill(text, clickable = false, onClick = null) {
+    const list = $("chat-messages-list");
+    if (!list) return;
+    const row = document.createElement("div");
+    row.className = "nl-system-pill-row";
+    row.innerHTML = `<span class="nl-system-pill ${clickable ? "clickable" : ""}">${text}</span>`;
+    if (clickable && onClick) row.querySelector(".nl-system-pill").onclick = onClick;
+    list.appendChild(row);
+  }
+
+  // ---- 11. STARRED MESSAGES & 10-PIN SYSTEM (5 DURATIONS + REMOVE OLDEST) ----
+  async function toggleStarMessage(roomId, msgObj) {
+    const db = getDb();
+    const myUid = getMyUid();
+    if (!db || !myUid || !roomId || !msgObj?.id) return;
+    const ref = db.ref(`users/${myUid}/starredMessages/${roomId}/${msgObj.id}`);
+    const snap = await ref.once("value");
+    if (snap.val()) {
+      await ref.remove();
+      window.LuminaToast?.("Removed from Starred Messages");
+    } else {
+      await ref.set({
+        id: msgObj.id,
+        text: msgObj.text || msgObj.attachmentName || "Media",
+        senderName: msgObj.senderName || "",
+        ts: Date.now(),
+      });
+      window.LuminaToast?.("⭐ Saved to Starred Messages");
+    }
+  }
+
+  function openPinDurationModal(roomId, msgObj) {
+    pendingPinMsg = { roomId, msgObj };
+    $("nl-pin-duration-modal")?.classList.remove("hidden");
+  }
+
+  async function commitPinWithDuration(hoursOrForever) {
+    if (!pendingPinMsg) return;
+    const { roomId, msgObj } = pendingPinMsg;
+    const db = getDb();
+    if (!db) return;
+
+    $("nl-pin-duration-modal")?.classList.add("hidden");
+    const pinsRef = db.ref(`rooms/${roomId}/pinnedMessages`);
+    const snap = await pinsRef.once("value");
+    const now = Date.now();
+    const rawPins = snap.val() || {};
+    // Prune expired pins first
+    const activePins = [];
+    for (const [k, v] of Object.entries(rawPins)) {
+      if (v.expiresAt && v.expiresAt < now) {
+        pinsRef.child(k).remove().catch(() => {});
+      } else {
+        activePins.push({ key: k, ...v });
+      }
+    }
+    activePins.sort((a, b) => (a.pinnedAt || 0) - (b.pinnedAt || 0));
+
+    const doPin = async (removeOldestKey = null) => {
+      if (removeOldestKey) await pinsRef.child(removeOldestKey).remove();
+      const expiresAt = hoursOrForever === "forever" ? null : now + Number(hoursOrForever) * 3600 * 1000;
+      await pinsRef.child(msgObj.id).set({
+        msgId: msgObj.id,
+        text: (msgObj.text || msgObj.attachmentName || "Pinned message").slice(0, 140),
+        pinnedAt: now,
+        expiresAt,
+      });
+      window.LuminaToast?.("📌 Message pinned!");
+      pendingPinMsg = null;
+    };
+
+    if (activePins.length >= 10) {
+      // Show "Remove Oldest pinned message?" popup (Cancel / OK)
+      const ov = $("nl-pin-overflow-modal");
+      if (ov) {
+        ov.classList.remove("hidden");
+        $("nl-pin-overflow-ok").onclick = async () => {
+          ov.classList.add("hidden");
+          await doPin(activePins[0].key);
+        };
+        $("nl-pin-overflow-cancel").onclick = () => {
+          ov.classList.add("hidden");
+          pendingPinMsg = null;
+        };
+      }
+    } else {
+      await doPin(null);
+    }
+  }
+
+  // ---- 12. MULTI-SELECT MESSAGE DELETION ----
+  function enterMultiSelectDelete(mode, initialMsgId, initialSenderId) {
+    multiSelectMode = mode; // "everyone" | "me"
+    selectedMsgIds = new Set();
+    selectedMsgMeta = {};
+    if (initialMsgId) {
+      selectedMsgIds.add(initialMsgId);
+      selectedMsgMeta[initialMsgId] = { senderId: initialSenderId };
+    }
+    $("nl-multiselect-bar")?.classList.remove("hidden");
+    document.querySelectorAll("#chat-messages-list .msg-row").forEach((row) => {
+      row.classList.add("nl-selectable");
+      const mid = row.dataset.msgId || row.id;
+      if (mid && selectedMsgIds.has(mid)) row.classList.add("nl-selected");
+    });
+    updateMultiSelectHeaderState();
+  }
+
+  function exitMultiSelectDelete() {
+    multiSelectMode = null;
+    selectedMsgIds.clear();
+    selectedMsgMeta = {};
+    $("nl-multiselect-bar")?.classList.add("hidden");
+    document.querySelectorAll("#chat-messages-list .msg-row").forEach((row) => {
+      row.classList.remove("nl-selectable", "nl-selected");
+    });
+  }
+
+  function updateMultiSelectHeaderState() {
+    const countEl = $("nl-ms-count");
+    const delBtn = $("nl-ms-delete-btn");
+    if (countEl) countEl.textContent = `${selectedMsgIds.size} selected (${multiSelectMode === "everyone" ? "Everyone" : "Only Me"})`;
+
+    const myUid = getMyUid();
+    let hasOthersMsg = false;
+    selectedMsgIds.forEach((id) => {
+      const sender = selectedMsgMeta[id]?.senderId;
+      if (sender && sender !== myUid) hasOthersMsg = true;
+    });
+
+    // If Delete for Everyone includes another person's message -> dim & disable trash button!
+    const cannotDelete = selectedMsgIds.size === 0 || (multiSelectMode === "everyone" && hasOthersMsg);
+    if (delBtn) {
+      delBtn.disabled = cannotDelete;
+      delBtn.classList.toggle("disabled", cannotDelete);
+      delBtn.title = (multiSelectMode === "everyone" && hasOthersMsg)
+        ? "Cannot delete other users' messages for everyone"
+        : "Delete selected messages";
+    }
+  }
+
+  async function executeMultiSelectDelete() {
+    const db = getDb();
+    const myUid = getMyUid();
+    const roomId = window.LuminaChat?.getActiveRoomId?.();
+    if (!db || !roomId || !selectedMsgIds.size) return;
+
+    for (const mid of selectedMsgIds) {
+      if (multiSelectMode === "everyone") {
+        await db.ref(`messages/${roomId}/${mid}`).remove().catch(() => {});
+      } else {
+        await db.ref(`messages/${roomId}/${mid}/deletedFor/${myUid}`).set(true).catch(() => {});
+      }
+    }
+    window.LuminaToast?.(`Deleted ${selectedMsgIds.size} message(s).`);
+    exitMultiSelectDelete();
+  }
+
+  // ---- 13. INSTANT DOUBLE-TICK DELIVERY (✓✓) & UNREAD CHATS COUNT ----
+  function initInstantDeliveryAndUnreadChats(uid) {
+    const db = getDb();
+    if (!db || !uid) return;
+
+    // Watch all rooms user is in -> immediately ack delivery (✓✓) whenever online!
+    db.ref("rooms").on("value", (snap) => {
+      const rooms = snap.val() || {};
+      let unreadChatsCount = 0;
+
+      Object.entries(rooms).forEach(([rid, r]) => {
+        if (!r?.members?.[uid]) return;
+        const lastRead = Number(r.lastRead?.[uid] || 0);
+        const lastMsgTs = Number(r.lastMessageTs || 0);
+        if (lastMsgTs > lastRead && r.lastSenderId && r.lastSenderId !== uid) {
+          unreadChatsCount += 1;
+        }
+        // Instant double-tick delivery ack on latest message if not blocked
+        if (r.lastMessageId && r.lastSenderId && r.lastSenderId !== uid) {
+          db.ref(`users/${uid}/blockedUsers/${r.lastSenderId}`).once("value").then((bSnap) => {
+            if (!bSnap.val()) {
+              db.ref(`messages/${rid}/${r.lastMessageId}/deliveredBy/${uid}`).set(
+                firebase.database.ServerValue.TIMESTAMP
+              ).catch(() => {});
+            }
+          });
+        }
+      });
+
+      // Update BOTH bottom-nav Chats badge AND Back-button external badge with UNREAD CHATS COUNT (not message count!)
+      const navBadge = $("nav-unread-badge");
+      const backBadge = $("chat-back-unread-chats");
+      [navBadge, backBadge].forEach((b) => {
+        if (!b) return;
+        b.textContent = String(unreadChatsCount);
+        b.classList.toggle("hidden", unreadChatsCount <= 0);
+      });
+    });
+  }
+
+  // ---- 14. PRIVACY & SECURITY SETTINGS MODAL ----
+  async function openPrivacySettingsModal() {
+    const modal = $("nl-privacy-modal");
+    if (!modal) return;
+    const db = getDb();
+    const myUid = getMyUid();
+    if (db && myUid) {
+      const snap = await db.ref(`users/${myUid}`).once("value");
+      const u = snap.val() || {};
+      const p = u.privacy || {};
+      ["lastSeen", "profilePhoto", "coverPhoto", "bio"].forEach((field) => {
+        const sel = $(`nl-priv-${field}`);
+        if (sel) sel.value = p[field]?.scope || "everyone";
+      });
+      const blockedListEl = $("nl-blocked-users-list");
+      const blocked = u.blockedUsers || {};
+      if (blockedListEl) {
+        const entries = Object.values(blocked);
+        blockedListEl.innerHTML = entries.length
+          ? entries.map((b) => `<div class="tg-settings-item" style="padding:9px 4px;">
+              <img src="${b.dp || "./assets/lumina-logo.png"}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;" />
+              <span style="flex:1;">${b.name || b.uid}</span>
+              <button class="btn-glass sm" onclick="window.LuminaNextLevel.unblockFromList('${b.uid}','${String(b.name || "").replace(/'/g, "")}')">Unblock</button>
+            </div>`).join("")
+          : `<p class="muted" style="font-size:0.8rem;">No blocked users.</p>`;
+      }
+    }
+    modal.classList.remove("hidden");
+  }
+
+  async function savePrivacySettings() {
+    const db = getDb();
+    const myUid = getMyUid();
+    if (!db || !myUid) return;
+    const updates = {};
+    ["lastSeen", "profilePhoto", "coverPhoto", "bio"].forEach((field) => {
+      const scope = $(`nl-priv-${field}`)?.value || "everyone";
+      const neverInput = ($(`nl-priv-never-${field}`)?.value || "").trim();
+      const neverMap = {};
+      neverInput.split(",").map((s) => s.trim()).filter(Boolean).forEach((id) => { neverMap[id] = true; });
+      updates[`privacy/${field}`] = { scope, neverShareWith: neverMap };
+    });
+    await db.ref(`users/${myUid}`).update(updates);
+    window.LuminaToast?.("Privacy & Security settings saved!");
+    $("nl-privacy-modal")?.classList.add("hidden");
+  }
+
+  // ---- WIRE ALL EVENTS ----
+  function bindAll() {
+    initSyncMonitor();
+    initComposerEnhancements();
+
+    // Restore chat-list wallpaper on boot
+    const wpStore = getWpStore();
+    if (wpStore.__chat_list__?.url) {
+      applyWallpaperToPane($("chat-sidebar"), wpStore.__chat_list__.url, wpStore.__chat_list__.opacity);
+    }
+
+    // Intercept Chat Attach button to open Telegram-style Media Picker
+    $("chat-attach-btn")?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      openTelegramMediaPicker("chat");
+    }, true);
+
+    // Telegram Media Picker Sheet buttons
+    $("nl-pick-gallery-btn")?.addEventListener("click", () => {
+      $("nl-media-picker-sheet")?.classList.add("hidden");
+      const inp = $("nl-hidden-gallery-input");
+      if (inp) { inp.value = ""; inp.click(); }
+    });
+    $("nl-pick-camera-btn")?.addEventListener("click", () => {
+      $("nl-media-picker-sheet")?.classList.add("hidden");
+      const inp = $("nl-hidden-camera-input");
+      if (inp) { inp.value = ""; inp.click(); }
+    });
+    $("nl-pick-files-btn")?.addEventListener("click", () => {
+      $("nl-media-picker-sheet")?.classList.add("hidden");
+      const inp = $("nl-hidden-files-input");
+      if (inp) { inp.value = ""; inp.click(); }
+    });
+    $("nl-close-media-sheet")?.addEventListener("click", () => $("nl-media-picker-sheet")?.classList.add("hidden"));
+
+    ["nl-hidden-gallery-input", "nl-hidden-camera-input", "nl-hidden-files-input"].forEach((id) => {
+      $(id)?.addEventListener("change", (e) => {
+        if (e.target.files?.length) showQualityModalForFiles(e.target.files);
+      });
+    });
+
+    // Quality Selector Modal buttons
+    document.querySelectorAll(".nl-quality-pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        selectedMediaQuality = pill.dataset.quality;
+        document.querySelectorAll(".nl-quality-pill").forEach((p) => p.classList.toggle("active", p === pill));
+      });
+    });
+    $("nl-quality-cancel")?.addEventListener("click", () => {
+      $("nl-quality-modal")?.classList.add("hidden");
+      pendingMediaFiles = [];
+    });
+    $("nl-quality-send")?.addEventListener("click", () => {
+      const cap = ($("nl-quality-caption")?.value || "").trim();
+      $("nl-quality-modal")?.classList.add("hidden");
+      if ($("nl-quality-caption")) $("nl-quality-caption").value = "";
+      pendingMediaFiles.forEach((f) => uploadAndSendWithProgressRing(f, selectedMediaQuality, cap));
+      pendingMediaFiles = [];
+    });
+
+    // Chat Wallpaper + Opacity Modal
+    $("chat-wallpaper-btn")?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      $("nl-wallpaper-modal")?.classList.remove("hidden");
+    }, true);
+    $("close-nl-wallpaper-modal")?.addEventListener("click", () => $("nl-wallpaper-modal")?.classList.add("hidden"));
+    $("nl-wp-pick-chat-btn")?.addEventListener("click", () => {
+      $("nl-wallpaper-modal")?.classList.add("hidden");
+      openTelegramMediaPicker("wallpaper");
+    });
+    $("nl-wp-pick-list-btn")?.addEventListener("click", () => {
+      $("nl-wallpaper-modal")?.classList.add("hidden");
+      openTelegramMediaPicker("list-wallpaper");
+    });
+    $("nl-wp-chat-opacity")?.addEventListener("input", (e) => {
+      const v = Number(e.target.value) / 100;
+      const roomId = window.LuminaChat?.getActiveRoomId?.() || "global";
+      setChatWallpaper(roomId, undefined, v);
+    });
+    $("nl-wp-list-opacity")?.addEventListener("input", (e) => {
+      const v = Number(e.target.value) / 100;
+      setChatListWallpaper(undefined, v);
+    });
+
+    // Chat Room Header Voice & Video Call buttons
+    $("nl-header-voice-call-btn")?.addEventListener("click", () => {
+      const peer = window.LuminaChat?.getActivePeerUser?.() || {
+        uid: window.LuminaChat?.getActivePeerUid?.() || "",
+        name: $("active-room-name")?.textContent || "User",
+        dp: $("active-room-dp")?.src || "./assets/lumina-logo.png",
+      };
+      window.LuminaCalls?.startCall(peer, "voice");
+    });
+    $("nl-header-video-call-btn")?.addEventListener("click", () => {
+      const peer = window.LuminaChat?.getActivePeerUser?.() || {
+        uid: window.LuminaChat?.getActivePeerUid?.() || "",
+        name: $("active-room-name")?.textContent || "User",
+        dp: $("active-room-dp")?.src || "./assets/lumina-logo.png",
+      };
+      window.LuminaCalls?.startCall(peer, "video");
+    });
+
+    // Pin Duration Options
+    document.querySelectorAll("[data-pin-dur]").forEach((btn) => {
+      btn.addEventListener("click", () => commitPinWithDuration(btn.dataset.pinDur));
+    });
+    $("close-nl-pin-modal")?.addEventListener("click", () => $("nl-pin-duration-modal")?.classList.add("hidden"));
+
+    // Multi-Select Delete Bar
+    $("nl-ms-cancel-btn")?.addEventListener("click", exitMultiSelectDelete);
+    $("nl-ms-delete-btn")?.addEventListener("click", executeMultiSelectDelete);
+
+    // Click handler inside messages list for Phone links & Multi-select checkboxes
+    $("chat-messages-list")?.addEventListener("click", (e) => {
+      const phoneLink = e.target.closest(".nl-phone-link");
+      if (phoneLink) {
+        e.preventDefault();
+        lookupAndOpenProfileByPhone(phoneLink.dataset.nlPhone);
+        return;
+      }
+      if (multiSelectMode) {
+        const row = e.target.closest(".msg-row");
+        if (!row) return;
+        const mid = row.dataset.msgId || row.id;
+        if (!mid) return;
+        if (selectedMsgIds.has(mid)) {
+          selectedMsgIds.delete(mid);
+          row.classList.remove("nl-selected");
+        } else {
+          selectedMsgIds.add(mid);
+          selectedMsgMeta[mid] = { senderId: row.dataset.senderId || (row.classList.contains("mine") ? getMyUid() : "other") };
+          row.classList.add("nl-selected");
+        }
+        updateMultiSelectHeaderState();
+      }
+    });
+
+    // Observe messages list to auto-linkify phone numbers & @all
+    const msgList = $("chat-messages-list");
+    if (msgList) {
+      new MutationObserver(() => linkifyPhoneNumbersInNode(msgList)).observe(msgList, { childList: true, subtree: true });
+    }
+
+    // Settings Organized Shortcuts
+    $("tg-set-saved-msgs")?.addEventListener("click", openSavedMessages);
+    $("tg-set-recent-calls")?.addEventListener("click", () => window.LuminaApp?.switchView?.("calls"));
+    $("tg-set-appearance")?.addEventListener("click", () => $("nl-wallpaper-modal")?.classList.remove("hidden"));
+    $("tg-set-privacy")?.addEventListener("click", openPrivacySettingsModal);
+    $("close-nl-privacy-modal")?.addEventListener("click", () => $("nl-privacy-modal")?.classList.add("hidden"));
+    $("nl-save-privacy-btn")?.addEventListener("click", savePrivacySettings);
+    $("close-nl-rich-profile")?.addEventListener("click", () => $("nl-rich-profile-modal")?.classList.add("hidden"));
+
+    // Hook into Firebase ready for instant delivery & unread chats
+    window.LuminaFirebase?.onReady?.((user) => {
+      if (user?.uid) initInstantDeliveryAndUnreadChats(user.uid);
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", bindAll);
+
+  window.LuminaNextLevel = {
+    openTelegramMediaPicker,
+    formatExactLastSeen,
+    openSavedMessages,
+    openRichContactProfile,
+    toggleStarMessage,
+    openPinDurationModal,
+    enterMultiSelectDelete,
+    exitMultiSelectDelete,
+    toggleBlockUser,
+    renderSyncHeader,
+    unblockFromList: async (uid, name) => {
+      await toggleBlockUser({ uid, name }, null);
+      openPrivacySettingsModal();
+    },
+  };
+})();

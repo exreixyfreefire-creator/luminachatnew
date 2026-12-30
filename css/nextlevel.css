@@ -1,0 +1,894 @@
+/* ==========================================================================
+   NEXT-LEVEL LIQUID GLASS CHAT + AI + CALLS UI (v2.0)
+   Telegram-parity Liquid Glass styling, media progress rings, WebRTC PiP,
+   multi-select deletion, rich profiles, & organized Settings.
+   ========================================================================== */
+
+/* Hide floating Lumina AI FAB everywhere — AI now lives cleanly next to Settings in bottom nav */
+#lai-fab-wrap,
+#lai-fab-btn,
+.lai-fab-wrap {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Global Liquid Glass feel */
+.lg-pill,
+.lg-capsule,
+.lg-circle,
+.lg-card {
+  background: rgba(20, 28, 46, 0.56);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* ---- 1. ACTIVE VOICE CALL BAR (Above Chats / Status Header) ---- */
+.active-voice-call-bar {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  height: 36px;
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.92), rgba(5, 150, 105, 0.94));
+  backdrop-filter: blur(18px);
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 18px rgba(16, 185, 129, 0.35);
+  transition: transform 0.25s ease;
+}
+.active-voice-call-bar.hidden { display: none !important; }
+.active-voice-call-bar .avcb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff;
+  animation: lgPulse 1.3s infinite;
+}
+body.has-active-voice-bar #app-shell {
+  padding-top: 36px;
+}
+
+@keyframes lgPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+
+/* ---- 2. ANIMATED CONNECTION / SYNC HEADER ---- */
+.nl-sync-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 1.18rem;
+  letter-spacing: -0.02em;
+  color: var(--text-primary, #f8fafc);
+}
+.nl-sync-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgba(56, 189, 248, 0.25);
+  border-top-color: var(--accent, #0a84ff);
+  border-radius: 50%;
+  animation: nlSpin 0.8s linear infinite;
+}
+.nl-sync-spinner.hidden { display: none !important; }
+@keyframes nlSpin { to { transform: rotate(360deg); } }
+
+/* ---- 3. TELEGRAM-STYLE LIQUID GLASS CHAT ROOM HEADER ---- */
+.chat-room-header.nl-tg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px !important;
+  background: transparent !important;
+  border-bottom: none !important;
+  backdrop-filter: none !important;
+  position: relative;
+  z-index: 20;
+}
+.nl-back-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.nl-back-circle {
+  width: 40px;
+  height: 40px;
+  border-radius: 50% !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 28, 46, 0.62) !important;
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #fff;
+  cursor: pointer;
+}
+.nl-back-unread-badge {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent, #0a84ff);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(10, 132, 255, 0.45);
+  pointer-events: none;
+}
+.nl-back-unread-badge.hidden { display: none !important; }
+
+.nl-header-pill {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px 5px 6px;
+  border-radius: 999px;
+  background: rgba(20, 28, 46, 0.62);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  overflow: hidden;
+}
+.nl-header-pill .room-avatar {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.nl-header-pill .room-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.nl-header-pill #active-room-name {
+  font-size: 0.92rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+.nl-header-pill #active-room-sub {
+  font-size: 0.72rem;
+  color: rgba(203, 213, 225, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nl-call-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 5px;
+  border-radius: 999px;
+  background: rgba(20, 28, 46, 0.62);
+  backdrop-filter: blur(24px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
+}
+.nl-call-capsule .icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
+  color: #e2e8f0;
+  font-size: 0.9rem;
+}
+.nl-call-capsule .icon-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--accent, #38bdf8);
+}
+
+/* ---- 4. MULTI-SELECT DELETE TOP BAR ---- */
+.nl-multiselect-bar {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: rgba(15, 23, 42, 0.92);
+  backdrop-filter: blur(24px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+.nl-multiselect-bar.hidden { display: none !important; }
+.nl-ms-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+.nl-ms-delete-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.22);
+  color: #f87171;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: opacity 0.2s ease, transform 0.15s ease;
+}
+.nl-ms-delete-btn.disabled,
+.nl-ms-delete-btn:disabled {
+  opacity: 0.28 !important;
+  filter: grayscale(0.8);
+  cursor: not-allowed !important;
+  background: rgba(100, 116, 139, 0.18) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+  color: #94a3b8 !important;
+}
+.msg-row.nl-selectable {
+  cursor: pointer;
+  position: relative;
+  padding-left: 34px !important;
+  transition: background 0.15s ease;
+}
+.msg-row.nl-selectable::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  background: rgba(15, 23, 42, 0.5);
+}
+.msg-row.nl-selected {
+  background: rgba(10, 132, 255, 0.16) !important;
+  border-radius: 12px;
+}
+.msg-row.nl-selected::before {
+  background: var(--accent, #0a84ff);
+  border-color: var(--accent, #0a84ff);
+  box-shadow: inset 0 0 0 3px rgba(15, 23, 42, 0.85);
+}
+
+/* ---- 5. STRETCHED LIQUID GLASS COMPOSER (5-Line Auto-Expand) ---- */
+.chat-composer.nl-composer {
+  display: flex !important;
+  align-items: flex-end !important;
+  gap: 6px !important;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)) 10px !important;
+  background: transparent !important;
+  border-top: none !important;
+}
+.nl-composer-left-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(20, 28, 46, 0.58);
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+}
+.nl-composer-left-tools .icon-btn {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 50%;
+  font-size: 0.95rem;
+}
+.nl-composer .composer-input-wrap {
+  flex: 1 !important;
+  min-width: 0;
+  border-radius: 22px !important;
+  padding: 6px 14px !important;
+  background: rgba(22, 32, 54, 0.62) !important;
+  backdrop-filter: blur(26px) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(190%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.15) !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.nl-composer .composer-input-wrap:focus-within {
+  border-color: rgba(56, 189, 248, 0.55) !important;
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.16), 0 8px 26px rgba(0, 0, 0, 0.34) !important;
+}
+.nl-composer #chat-message-input {
+  width: 100%;
+  min-height: 24px;
+  max-height: 112px !important; /* 5 lines max, then smooth scroll */
+  line-height: 21px;
+  overflow-y: auto !important;
+  resize: none;
+  background: transparent;
+  border: none;
+  color: #f8fafc;
+  font-size: 0.94rem;
+}
+.nl-composer #chat-send-btn.is-empty-glass {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.32), rgba(99, 102, 241, 0.38)) !important;
+  backdrop-filter: blur(22px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+}
+
+/* ---- 6. PER-CHAT & CHAT-LIST WALLPAPER LAYERS WITH OPACITY ---- */
+.chat-sidebar,
+.chat-room-pane {
+  position: relative;
+}
+.nl-wallpaper-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+.chat-sidebar > *:not(.nl-wallpaper-bg),
+.chat-room-pane > *:not(.nl-wallpaper-bg) {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- 7. TELEGRAM-STYLE IN-CHAT UPLOAD PROGRESS BUBBLE ---- */
+.nl-upload-bubble-wrap {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  max-width: 260px;
+  background: #0b1120;
+}
+.nl-upload-bubble-wrap img,
+.nl-upload-bubble-wrap video {
+  display: block;
+  width: 100%;
+  max-height: 290px;
+  object-fit: cover;
+  filter: brightness(0.68);
+}
+.nl-upload-mb-pill {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.nl-upload-ring-btn {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #fff;
+}
+.nl-upload-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 54px;
+  height: 54px;
+  transform: rotate(-90deg);
+}
+.nl-upload-ring-svg circle.track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 3;
+}
+.nl-upload-ring-svg circle.prog {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.15s linear;
+}
+
+/* ---- 8. TELEGRAM-STYLE MEDIA PICKER SHEET & QUALITY SELECTOR ---- */
+.nl-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.nl-sheet-backdrop.hidden { display: none !important; }
+.nl-tg-sheet {
+  width: 100%;
+  max-width: 520px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(30px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 26px 26px 0 0;
+  padding: 16px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -16px 50px rgba(0, 0, 0, 0.55);
+}
+.nl-sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  margin: 0 auto 14px;
+}
+.nl-media-source-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.nl-media-src-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 10px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+  font-weight: 600;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.nl-media-src-btn i {
+  font-size: 1.35rem;
+  color: var(--accent, #38bdf8);
+}
+.nl-quality-pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 14px;
+}
+.nl-quality-pill {
+  flex: 1;
+  min-width: 68px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-weight: 700;
+  font-size: 0.8rem;
+  cursor: pointer;
+  text-align: center;
+}
+.nl-quality-pill.active {
+  background: var(--accent, #0a84ff);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(10, 132, 255, 0.4);
+}
+
+/* ---- 9. CLICKABLE BLUE PHONE LINKS & @ALL MENTION ---- */
+.nl-phone-link {
+  color: #38bdf8 !important;
+  text-decoration: underline;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nl-mention-all {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.24);
+  color: #fbbf24;
+  font-weight: 800;
+}
+
+/* ---- 10. WHATSAPP-STYLE SYSTEM NOTICE PILLS (Block / Unblock) ---- */
+.nl-system-pill-row {
+  display: flex;
+  justify-content: center;
+  margin: 10px 0;
+}
+.nl-system-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.72);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.nl-system-pill.clickable {
+  cursor: pointer;
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.35);
+}
+.nl-system-pill.clickable:hover {
+  background: rgba(251, 191, 36, 0.16);
+}
+
+/* ---- 11. TELEGRAM-STYLE ORGANIZED SETTINGS ---- */
+.tg-settings-group {
+  background: rgba(18, 26, 44, 0.62);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 20px;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.tg-settings-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 15px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.tg-settings-item:last-child { border-bottom: none; }
+.tg-settings-item:hover { background: rgba(255, 255, 255, 0.05); }
+.tg-icon-sq {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 0.9rem;
+  flex-shrink: 0;
+}
+.tg-item-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #94a3b8;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+/* ---- 12. CONTACT PROFILE 5-TAB SHARED MEDIA ---- */
+.nl-profile-actions-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin: 14px 0;
+}
+.nl-profile-act-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.07);
+  color: #e2e8f0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nl-profile-act-btn i { font-size: 1rem; color: var(--accent, #38bdf8); }
+.nl-profile-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  margin: 12px 0;
+  overflow-x: auto;
+}
+.nl-profile-tab {
+  flex: 1;
+  white-space: nowrap;
+  padding: 7px 10px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.nl-profile-tab.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.nl-profile-media-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.nl-profile-media-grid img,
+.nl-profile-media-grid video {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+/* ---- 13. WEBRTC FULL-SCREEN CALL OVERLAY + DRAGGABLE VIDEO PIP ---- */
+.nl-call-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: radial-gradient(circle at top, #13223d, #050811 75%);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(28px + env(safe-area-inset-bottom, 0px));
+  color: #fff;
+}
+.nl-call-overlay.hidden { display: none !important; }
+.nl-call-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 5;
+}
+.nl-call-top-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nl-call-btn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.nl-call-btn-pill.active-nc {
+  background: rgba(16, 185, 129, 0.34);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #6ee7b7;
+}
+.nl-call-video-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: #040710;
+}
+.nl-call-remote-grid {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 2px;
+}
+.nl-call-remote-grid video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.nl-call-local-pip {
+  position: absolute;
+  top: 78px;
+  right: 14px;
+  width: 112px;
+  height: 160px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  z-index: 6;
+  background: #0f172a;
+}
+.nl-call-local-pip video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.nl-call-center-info {
+  position: relative;
+  z-index: 4;
+  text-align: center;
+  margin: auto 0;
+}
+.nl-call-avatar {
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  margin-bottom: 14px;
+}
+.nl-video-filters-bar {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  justify-content: center;
+  padding: 6px 0 12px;
+}
+.nl-video-filters-bar.hidden { display: none !important; }
+.nl-filter-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e2e8f0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.nl-filter-chip.active {
+  background: var(--accent, #0a84ff);
+  color: #fff;
+  border-color: transparent;
+}
+.nl-call-controls {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.nl-call-ctrl-btn {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(20px);
+  color: #fff;
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+.nl-call-ctrl-btn.active {
+  background: #fff;
+  color: #0f172a;
+}
+.nl-call-ctrl-btn.end-call {
+  background: #ef4444;
+  border-color: transparent;
+  width: 60px;
+  height: 60px;
+}
+
+/* Minimized Floating Video PiP (Draggable + Edge-Tuckable) */
+.nl-floating-video-pip {
+  position: fixed;
+  top: 90px;
+  right: 12px;
+  width: 128px;
+  height: 186px;
+  border-radius: 20px;
+  overflow: hidden;
+  z-index: 1900;
+  background: #0b1120;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6);
+  touch-action: none;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), width 0.25s ease;
+}
+.nl-floating-video-pip.hidden { display: none !important; }
+.nl-floating-video-pip.tucked-right {
+  transform: translateX(110px) !important;
+}
+.nl-floating-video-pip video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.nl-pip-tuck-handle {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 54px;
+  border-radius: 0 12px 12px 0;
+  background: rgba(10, 132, 255, 0.88);
+  color: #fff;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 5;
+}
+.nl-pip-expand-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.58);
+  color: #fff;
+  cursor: pointer;
+  z-index: 5;
+}
+
+/* Video Filter Presets */
+.vf-normal { filter: none; }
+.vf-vivid { filter: contrast(1.18) saturate(1.42) brightness(1.04); }
+.vf-warm { filter: sepia(0.22) saturate(1.28) brightness(1.04); }
+.vf-cool { filter: hue-rotate(-14deg) saturate(1.15) brightness(1.03); }
+.vf-dramatic { filter: contrast(1.32) saturate(0.82) brightness(0.95); }
+.vf-noir { filter: grayscale(1) contrast(1.35) brightness(1.02); }
+
+/* 5-Tab Bottom Navigation Bar Spacing */
+.liquid-glass-nav {
+  display: grid !important;
+  grid-template-columns: repeat(5, 1fr) !important;
+  padding: 6px 6px !important;
+}
+.liquid-glass-nav .nav-item {
+  padding: 7px 2px !important;
+  font-size: 0.68rem !important;
+}
+.liquid-glass-nav .nav-item i {
+  font-size: 1.05rem !important;
+}

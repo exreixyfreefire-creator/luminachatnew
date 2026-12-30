@@ -1,0 +1,3031 @@
+/* ============================================================
+   LUMINA EDU LK v2.3 — MAIN APPLICATION CONTROLLER
+   - Clean Paper Section Names + "Watch Discussion via YouTube" button
+   - 1-Click 3-Account Switcher (Google select_account & Email) + Clean Reset
+   - Instant real-time Firebase sync for Classes & Config
+   - New User Onboarding, Splash Screen, Apple-style Back, Global Refresh
+   ============================================================ */
+
+window.LuminaToast = (message) => {
+  const container = document.getElementById("toast-container");
+  if (!container) return;
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+};
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+window.LuminaConfirmReplaceMedia = () => {
+  return new Promise((resolve) => {
+    const modal = document.getElementById("save-confirm-modal");
+    const yesBtn = document.getElementById("save-confirm-yes");
+    const noBtn = document.getElementById("save-confirm-no");
+    if (!modal || !yesBtn || !noBtn) return resolve(true);
+    const cleanup = (ans) => {
+      modal.classList.add("hidden");
+      yesBtn.onclick = null;
+      noBtn.onclick = null;
+      resolve(ans);
+    };
+    yesBtn.onclick = () => cleanup(true);
+    noBtn.onclick = () => cleanup(false);
+    modal.classList.remove("hidden");
+  });
+};
+
+function getSavedMediaSet() {
+  try { return new Set(JSON.parse(localStorage.getItem("lumina_saved_media_urls") || "[]")); }
+  catch { return new Set(); }
+}
+function markMediaUrlSaved(url) {
+  if (!url) return;
+  const set = getSavedMediaSet();
+  set.add(url);
+  try { localStorage.setItem("lumina_saved_media_urls", JSON.stringify(Array.from(set).slice(-300))); } catch {}
+}
+
+window.LuminaDirectSave = async (url, filename = "lumina_media", kind = "File", silent = false, opts = {}) => {
+  if (!url) return false;
+  const labelMap = {
+    image: "Image saved successfully",
+    video: "Video saved successfully",
+    album: "Album saved successfully",
+    music: "Music saved successfully",
+    audio: "Music saved successfully",
+    file: "File saved successfully"
+  };
+  const toastMsg = labelMap[(kind || "file").toLowerCase()] || "File saved successfully";
+
+  if (!opts.skipDupCheck && getSavedMediaSet().has(url)) {
+    const ok = await window.LuminaConfirmReplaceMedia();
+    if (!ok) return false;
+  }
+
+  try {
+    let blob = null;
+    if (url.startsWith("data:") || url.startsWith("blob:")) {
+      const r = await fetch(url);
+      blob = await r.blob();
+    } else {
+      const r = await fetch(url, { mode: "cors" });
+      if (!r.ok) throw new Error("fetch_failed");
+      blob = await r.blob();
+    }
+
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isMediaForGallery = kind === "image" || kind === "video" || kind === "album";
+    if (isIOS && isMediaForGallery && !opts.forceDownload && navigator.share && navigator.canShare) {
+      try {
+        const fileObj = new File([blob], filename || "lumina_media.jpg", { type: blob.type || (kind === "video" ? "video/mp4" : "image/jpeg") });
+        if (navigator.canShare({ files: [fileObj] })) {
+          await navigator.share({ files: [fileObj] });
+          markMediaUrlSaved(url);
+          if (!silent) window.LuminaToast?.(toastMsg);
+          return true;
+        }
+      } catch (shareErr) {
+        if (shareErr && shareErr.name === "AbortError") return false;
+      }
+    }
+
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = filename || "lumina_media";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+    markMediaUrlSaved(url);
+    if (!silent) window.LuminaToast?.(toastMsg);
+    return true;
+  } catch {
+    if (!silent) window.LuminaToast?.("Could not save media. Please check your connection.");
+    return false;
+  }
+};
+
+window.LuminaDirectSaveAlbum = async (items = []) => {
+  if (!items.length) return false;
+  const savedSet = getSavedMediaSet();
+  const hasAnySaved = items.some((it) => it?.url && savedSet.has(it.url));
+  if (hasAnySaved) {
+    const ok = await window.LuminaConfirmReplaceMedia();
+    if (!ok) return false;
+  }
+
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (isIOS && navigator.share && navigator.canShare) {
+    try {
+      const files = [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const r = await fetch(it.url, { mode: "cors" });
+        if (!r.ok) continue;
+        const b = await r.blob();
+        files.push(new File([b], it.name || `Lumina_Album_${i + 1}.jpg`, { type: b.type || "image/jpeg" }));
+      }
+      if (files.length && navigator.canShare({ files })) {
+        await navigator.share({ files });
+        items.forEach((it) => markMediaUrlSaved(it.url));
+        window.LuminaToast?.("Album saved successfully");
+        return true;
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return false;
+    }
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    await window.LuminaDirectSave(it.url, it.name || `Lumina_Album_${i + 1}.jpg`, "album", true, { skipDupCheck: true, forceDownload: true });
+    await new Promise((r) => setTimeout(r, 220));
+  }
+  window.LuminaToast?.("Album saved successfully");
+  return true;
+};
+
+window.LuminaLightbox = (() => {
+  let state = { items: [], index: 0, caption: "", canDeleteEveryone: false, onDeleteMe: null, onDeleteEveryone: null };
+  let bound = false;
+
+  function hideMenu() {
+    document.getElementById("lb-more-menu")?.classList.add("hidden");
+  }
+
+  function stepItem(delta) {
+    if (state.items.length <= 1) return;
+    state.index = (state.index + delta + state.items.length) % state.items.length;
+    render();
+  }
+
+  function bindControls() {
+    if (bound) return;
+    bound = true;
+
+    document.getElementById("lb-more-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      document.getElementById("lb-more-menu")?.classList.toggle("hidden");
+    });
+
+    document.getElementById("media-lightbox")?.addEventListener("click", (e) => {
+      if (!e.target.closest(".lb-more-wrap")) hideMenu();
+    });
+
+    const swipeArea = document.getElementById("lightbox-swipe-area");
+    if (swipeArea) {
+      let sx = 0, sy = 0;
+      swipeArea.addEventListener("touchstart", (e) => {
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+      }, { passive: true });
+      swipeArea.addEventListener("touchend", (e) => {
+        const dx = e.changedTouches[0].clientX - sx;
+        const dyRaw = e.changedTouches[0].clientY - sy;
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dyRaw);
+        if (absY > 65 && absY > absX) {
+          close();
+          return;
+        }
+        if (absX > 45 && absY < 70 && state.items.length > 1) {
+          stepItem(dx < 0 ? 1 : -1);
+        }
+      }, { passive: true });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      const lb = document.getElementById("media-lightbox");
+      if (!lb || lb.classList.contains("hidden")) return;
+      if (e.key === "ArrowRight") stepItem(1);
+      else if (e.key === "ArrowLeft") stepItem(-1);
+    });
+
+    document.getElementById("lb-save-btn")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      hideMenu();
+      const cur = state.items[state.index];
+      if (!cur) return;
+      const isVid = cur.type?.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(cur.name || cur.url || "");
+      await window.LuminaDirectSave(cur.url, cur.name || (isVid ? `Lumina_Video_${Date.now()}.mp4` : `Lumina_Photo_${Date.now()}.jpg`), isVid ? "video" : "image");
+    });
+    document.getElementById("lb-save-all-btn")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      hideMenu();
+      await window.LuminaDirectSaveAlbum(state.items);
+    });
+    document.getElementById("lb-del-me-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideMenu();
+      const cb = state.onDeleteMe;
+      close();
+      cb?.();
+    });
+    document.getElementById("lb-del-all-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideMenu();
+      const cb = state.onDeleteEveryone;
+      close();
+      cb?.();
+    });
+  }
+
+  function render() {
+    hideMenu();
+    const cur = state.items[state.index];
+    if (!cur) return;
+    const isVid = cur.type?.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(cur.name || cur.url || "");
+    const imgEl = document.getElementById("lightbox-img");
+    const vidEl = document.getElementById("lightbox-video");
+    if (isVid) {
+      imgEl?.classList.add("hidden");
+      if (vidEl) {
+        vidEl.classList.remove("hidden");
+        vidEl.pause();
+        vidEl.src = cur.blobUrl || cur.url;
+        if (!cur.blobUrl && cur.url && !cur.url.startsWith("blob:") && !cur.url.startsWith("data:")) {
+          fetch(cur.url).then((r) => r.blob()).then((b) => {
+            const bu = URL.createObjectURL(b);
+            cur.blobUrl = bu;
+            if (!document.getElementById("media-lightbox")?.classList.contains("hidden")) {
+              vidEl.src = bu;
+            }
+          }).catch(() => {});
+        }
+      }
+    } else {
+      if (vidEl) { vidEl.pause(); vidEl.classList.add("hidden"); }
+      if (imgEl) { imgEl.classList.remove("hidden"); imgEl.src = cur.url; }
+    }
+
+    const isAlbum = state.items.length > 1;
+    const counter = document.getElementById("lightbox-counter");
+    if (counter) {
+      counter.textContent = `${state.index + 1} / ${state.items.length}`;
+      counter.classList.toggle("hidden", !isAlbum);
+    }
+    const saveLab = document.getElementById("lb-save-label");
+    if (saveLab) saveLab.textContent = isVid ? "Save Video" : "Save Photo";
+    document.getElementById("lb-save-btn")?.classList.remove("hidden");
+    document.getElementById("lb-save-all-btn")?.classList.toggle("hidden", !isAlbum);
+    document.getElementById("lb-del-me-btn")?.classList.toggle("hidden", !state.onDeleteMe);
+    document.getElementById("lb-del-all-btn")?.classList.toggle("hidden", !(state.canDeleteEveryone && state.onDeleteEveryone));
+    const capEl = document.getElementById("lightbox-caption");
+    if (capEl) {
+      capEl.textContent = state.caption || "";
+      capEl.classList.toggle("hidden", !state.caption);
+    }
+  }
+
+  function open(srcOrOpts) {
+    if (!srcOrOpts) return;
+    bindControls();
+    if (typeof srcOrOpts === "string") {
+      state = { items: [{ url: srcOrOpts, name: "Lumina_Photo.jpg" }], index: 0, caption: "", canDeleteEveryone: false, onDeleteMe: null, onDeleteEveryone: null };
+    } else {
+      state = {
+        items: Array.isArray(srcOrOpts.items) && srcOrOpts.items.length ? srcOrOpts.items : [{ url: srcOrOpts.url, name: srcOrOpts.name || "Lumina_Photo.jpg", type: srcOrOpts.type || "" }],
+        index: Number(srcOrOpts.index) || 0,
+        caption: srcOrOpts.caption || "",
+        canDeleteEveryone: !!srcOrOpts.canDeleteEveryone,
+        onDeleteMe: srcOrOpts.onDeleteMe || null,
+        onDeleteEveryone: srcOrOpts.onDeleteEveryone || null
+      };
+    }
+    render();
+    document.getElementById("media-lightbox").classList.remove("hidden");
+  }
+
+  function close() {
+    hideMenu();
+    const vidEl = document.getElementById("lightbox-video");
+    if (vidEl) vidEl.pause();
+    document.getElementById("media-lightbox")?.classList.add("hidden");
+  }
+
+  return { open, close };
+})();
+
+// Lightweight standalone PDF fallback for PDF attachments sent inside Chat
+window.LuminaPDFViewer = {
+  init: () => {},
+  close: () => {},
+  open: (url) => {
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
+  },
+};
+
+window.LuminaApp = (() => {
+  const DEFAULT_BACKEND_URL = "https://lumina-edu-lk-core.onrender.com";
+  let navState = { year: null, category: null, teacherId: null, paperSubtype: null, lessonId: null };
+  let activeView = "messages";
+  let liveResources = {};
+  let liveLessonTutes = {};
+
+  function normalizePaperSection(sec) {
+    const raw = String(sec.label || "").toLowerCase();
+    const isVideo = sec.kind === "video" || raw.includes("discussion") || raw.includes("video") || raw.includes("youtube");
+
+    if (isVideo) {
+      if (raw.includes("mcq") || raw.includes("cq") || raw.includes("q ")) {
+        return { label: "MCQ DISCUSSION", order: 7, kind: "video" };
+      }
+      if (raw.includes("essay") || raw.includes("ssay") || raw.includes("structured") || raw.includes("y ")) {
+        return { label: "ESSAY DISCUSSION", order: 8, kind: "video" };
+      }
+      return { label: "PAPER DISCUSSION", order: 9, kind: "video" };
+    }
+
+    const isMarking = raw.includes("marking") || raw.includes("scheme") || raw.includes("review") || raw.includes("answer");
+    const isMcq = raw.includes("mcq") || raw.includes("cq") || /\bq\s+(review|marking|paper)/i.test(raw);
+    const isEssay = raw.includes("essay") || raw.includes("ssay") || /\by\s+(marking|paper|review)/i.test(raw);
+
+    if (isMcq && isMarking) return { label: "MCQ MARKINGS", order: 2, kind: "pdf" };
+    if (isMcq) return { label: "MCQ PAPERS", order: 1, kind: "pdf" };
+    if (isEssay && isMarking) return { label: "ESSAY MARKINGS", order: 4, kind: "pdf" };
+    if (isEssay) return { label: "ESSAY PAPERS", order: 3, kind: "pdf" };
+    if (isMarking) return { label: "FULL MARKINGS", order: 6, kind: "pdf" };
+    return { label: "FULL PAPERS", order: 5, kind: "pdf" };
+  }
+
+  function getVisibilityConfig() {
+    return JSON.parse(localStorage.getItem("lumina_visibility") || "{}");
+  }
+  function saveVisibilityConfig(cfg) {
+    localStorage.setItem("lumina_visibility", JSON.stringify(cfg));
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config/visibility").set(cfg).catch(() => {});
+    }
+    renderClassesStage();
+  }
+
+  function getSyllabusForSubject(subjectId, includeHidden = false) {
+    const custom = JSON.parse(localStorage.getItem("lumina_custom_syllabus") || "{}");
+    const defaults = window.LuminaSyllabus.defaultSyllabus[subjectId] || [];
+    const defaultById = Object.fromEntries(defaults.map((d) => [d.id, d]));
+    const rawList = (custom[subjectId] || defaults).slice();
+    const list = rawList.map((item) => {
+      if (item && defaultById[item.id] && !String(item.title || "").includes("—")) {
+        return { ...item, title: defaultById[item.id].title };
+      }
+      return item;
+    }).sort((a, b) => (a.order || 0) - (b.order || 0));
+    return includeHidden ? list : list.filter((l) => !l.hidden);
+  }
+
+  function getUiDesign() {
+    return localStorage.getItem("lumina_user_ui_design") || localStorage.getItem("lumina_ui_design") || "liquid-glass";
+  }
+
+  function syncHomeThemeCircle(id) {
+    const themes = window.LuminaSyllabus.uiThemes || [];
+    const meta = themes.find((t) => t.id === id) || themes[0];
+    const fill = document.getElementById("home-theme-circle-fill");
+    if (fill && meta) fill.style.background = meta.swatch;
+    document.querySelectorAll("#home-theme-popover .theme-dot-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.themeDot === id);
+    });
+  }
+
+  function applyUiDesign(designId, isUserPick = false) {
+    const id = designId || "liquid-glass";
+    if (isUserPick) {
+      localStorage.setItem("lumina_user_ui_design", id);
+    }
+    localStorage.setItem("lumina_ui_design", id);
+    const html = document.documentElement;
+    html.dataset.uiDesign = id;
+    const themeMeta = (window.LuminaSyllabus.uiThemes || []).find((t) => t.id === id);
+    if (themeMeta) {
+      html.dataset.theme = themeMeta.mode === "light" ? "light" : "dark";
+    }
+    syncHomeThemeCircle(id);
+    if (isUserPick) {
+      window.LuminaAI?.clearSavedColorForThemePick?.();
+    } else {
+      window.LuminaAI?.reapplySavedColor?.();
+    }
+  }
+
+  function initHomeThemePicker() {
+    if (window.navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)")?.matches) {
+      document.documentElement.classList.add("ios-standalone");
+    }
+    const btn = document.getElementById("home-theme-circle-btn");
+    const pop = document.getElementById("home-theme-popover");
+    if (!btn || !pop) return;
+    const themes = window.LuminaSyllabus.uiThemes || [];
+    const currentId = getUiDesign();
+    pop.innerHTML = themes.map((t) => `
+      <button type="button" class="theme-dot-btn ${t.id === currentId ? "active" : ""}" data-theme-dot="${t.id}" title="${t.name}" aria-label="${t.name}" style="background:${t.swatch};"></button>
+    `).join("");
+    syncHomeThemeCircle(currentId);
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pop.classList.toggle("hidden");
+    });
+    pop.querySelectorAll(".theme-dot-btn").forEach((dot) => {
+      dot.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const picked = dot.dataset.themeDot;
+        applyUiDesign(picked, true);
+        pop.classList.add("hidden");
+      });
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#home-theme-picker")) pop.classList.add("hidden");
+    });
+  }
+
+  function applyUiColor(colorId) {
+    const colors = window.LuminaSyllabus.uiColors || [];
+    const meta = colors.find((c) => c.id === colorId);
+    if (!meta) return;
+    localStorage.setItem("lumina_ui_color", meta.id);
+    document.documentElement.style.setProperty("--accent", meta.accent);
+    document.documentElement.style.setProperty("--accent-2", meta.accent2);
+  }
+
+  function saveUiColor(colorId) {
+    applyUiColor(colorId);
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config/uiColor").set(colorId).catch(() => {});
+    }
+  }
+
+  function saveUiDesign(designId) {
+    applyUiDesign(designId);
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config/uiDesign").set(designId).catch(() => {});
+    }
+  }
+
+  const LEGACY_CARD_MAP = {
+    "poster-vivid": "vivid-glass-poster",
+    "blueprint-grid": "blueprint-studio",
+    "neo-brutal": "liquid-prism",
+    "split-banner": "obsidian-ribbon",
+    "neon-cyber": "cyber-holo",
+    "aurora-mesh": "aurora-silk",
+    "editorial-mag": "editorial-luxe",
+    "neumorph-soft": "sculpted-orb",
+    "diagonal-slash": "diagonal-glass",
+    "hologram-foil": "prism-foil"
+  };
+
+  function normalizeCardDesignId(id) {
+    if (!id) return "classic";
+    return LEGACY_CARD_MAP[id] || id;
+  }
+
+  function getUserCardStorageKey() {
+    const uid = window.LuminaFirebase?.auth?.currentUser?.uid || "guest";
+    return `lumina_user_card_design_${uid}`;
+  }
+
+  function readUserCardPref() {
+    try {
+      const raw = localStorage.getItem(getUserCardStorageKey());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.id) return { id: normalizeCardDesignId(parsed.id), updatedAt: Number(parsed.updatedAt || 0) };
+    } catch {}
+    return null;
+  }
+
+  function readAdminCardPref() {
+    try {
+      const raw = localStorage.getItem("lumina_admin_card_design_meta");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.id) return { id: normalizeCardDesignId(parsed.id), updatedAt: Number(parsed.updatedAt || 0) };
+      }
+    } catch {}
+    return { id: normalizeCardDesignId(localStorage.getItem("lumina_card_design") || "classic"), updatedAt: 0 };
+  }
+
+  function getCardGraphicDesign() {
+    const userPref = readUserCardPref();
+    const adminPref = readAdminCardPref();
+    if (userPref && userPref.updatedAt >= adminPref.updatedAt) return userPref.id;
+    return adminPref.id || "classic";
+  }
+
+  function applyCardGraphicDesign(designId, isUserPick = false) {
+    const id = normalizeCardDesignId(designId || "classic");
+    if (isUserPick) {
+      applyUserCardGraphicDesign(id);
+      return;
+    }
+    localStorage.setItem("lumina_card_design", id);
+    document.documentElement.dataset.cardDesign = id;
+    renderSettingsCardDesignPicker();
+  }
+
+  function applyUserCardGraphicDesign(designId, opts = {}) {
+    const uid = window.LuminaFirebase?.auth?.currentUser?.uid || null;
+    const key = getUserCardStorageKey();
+    if (!designId) {
+      try { localStorage.removeItem(key); localStorage.removeItem("lumina_user_card_design"); } catch {}
+      if (!opts.skipFirebase && uid && window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+        window.LuminaFirebase.db.ref(`users/${uid}/cardGraphicDesign`).remove().catch(() => {});
+      }
+      const fallback = readAdminCardPref().id || "classic";
+      document.documentElement.dataset.cardDesign = fallback;
+      renderSettingsCardDesignPicker();
+      return fallback;
+    }
+    const id = normalizeCardDesignId(designId);
+    const payload = { id, updatedAt: Number(opts.updatedAt || Date.now()) };
+    try { localStorage.setItem(key, JSON.stringify(payload)); } catch {}
+    document.documentElement.dataset.cardDesign = id;
+    renderSettingsCardDesignPicker();
+    if (!opts.skipFirebase && uid && window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+      window.LuminaFirebase.db.ref(`users/${uid}/cardGraphicDesign`).set(payload).catch(() => {});
+    }
+    return id;
+  }
+
+  function saveCardGraphicDesign(designId) {
+    const id = normalizeCardDesignId(designId || "classic");
+    const payload = { id, updatedAt: Date.now() };
+    try {
+      localStorage.setItem("lumina_card_design", id);
+      localStorage.setItem("lumina_admin_card_design_meta", JSON.stringify(payload));
+      localStorage.removeItem(getUserCardStorageKey());
+      localStorage.removeItem("lumina_user_card_design");
+    } catch {}
+    document.documentElement.dataset.cardDesign = id;
+    renderSettingsCardDesignPicker();
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config").update({
+        cardGraphicDesign: id,
+        cardGraphicDesignMeta: payload
+      }).catch(() => {});
+    }
+  }
+
+  function renderSettingsCardDesignPicker() { /* removed in standalone Chat+AI mode */ }
+
+  function getSubjectGraphicSvg(kind) {
+    if (kind === "physics") {
+      return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <ellipse cx="64" cy="60" rx="44" ry="18" transform="rotate(30 64 60)"/>
+        <ellipse cx="64" cy="60" rx="44" ry="18" transform="rotate(-30 64 60)"/>
+        <ellipse cx="64" cy="60" rx="44" ry="18" transform="rotate(90 64 60)"/>
+        <circle cx="64" cy="60" r="8" fill="currentColor" stroke="none"/>
+        <path d="M122 34 C132 14, 146 14, 152 34 C158 54, 170 54, 176 34"/>
+        <path d="M124 88 L142 62 L152 80 L172 56"/>
+      </svg>`;
+    }
+    if (kind === "chemistry") {
+      return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M48 20 H76 M54 20 V48 L30 92 C27 98 31 104 38 104 H86 C93 104 97 98 94 92 L70 48 V20"/>
+        <path d="M40 76 H84" stroke-dasharray="6 6"/>
+        <circle cx="54" cy="88" r="3" fill="currentColor" stroke="none"/>
+        <circle cx="68" cy="92" r="2.5" fill="currentColor" stroke="none"/>
+        <polygon points="140,22 164,36 164,62 140,76 116,62 116,36"/>
+        <circle cx="140" cy="49" r="11"/>
+        <line x1="118" y1="92" x2="152" y2="92"/>
+        <circle cx="114" cy="92" r="4" fill="currentColor" stroke="none"/>
+        <circle cx="158" cy="92" r="7"/>
+      </svg>`;
+    }
+    if (kind === "biology") {
+      return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M42 18 C82 36, 82 54, 42 72 C24 80, 24 98, 42 106"/>
+        <path d="M84 18 C44 36, 44 54, 84 72 C102 80, 102 98, 84 106"/>
+        <line x1="52" y1="32" x2="74" y2="32"/>
+        <line x1="54" y1="54" x2="72" y2="54"/>
+        <line x1="46" y1="86" x2="80" y2="86"/>
+        <path d="M118 98 C118 52, 140 24, 168 18 C166 56, 152 84, 118 98 Z"/>
+        <path d="M118 98 L154 44"/>
+      </svg>`;
+    }
+    if (kind === "combined_maths") {
+      return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M42 22 C30 22, 30 36, 30 60 C30 84, 30 98, 18 98"/>
+        <path d="M92 26 H54 L76 60 L54 94 H92"/>
+        <path d="M112 22 V96 H172"/>
+        <path d="M118 88 Q144 16, 168 88"/>
+      </svg>`;
+    }
+    if (kind === "theory" || kind === "revision" || kind === "rapid_revision" || kind === "papers") {
+      if (kind === "papers") {
+        return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="34" y="18" width="66" height="84" rx="10"/>
+          <line x1="50" y1="40" x2="84" y2="40"/><line x1="50" y1="56" x2="84" y2="56"/><line x1="50" y1="72" x2="72" y2="72"/>
+          <circle cx="136" cy="68" r="24"/><path d="M126 68 L134 76 L148 58"/>
+        </svg>`;
+      }
+      if (kind === "revision" || kind === "rapid_revision") {
+        return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="88,14 40,68 78,68 68,106 122,50 84,50"/>
+          <path d="M134 32 L156 32 M142 54 L166 54 M130 76 L154 76"/>
+        </svg>`;
+      }
+      return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M32 28 C58 20, 82 24, 92 36 V100 C82 88, 58 84, 32 92 Z"/>
+        <path d="M152 28 C126 20, 102 24, 92 36 V100 C102 88, 126 84, 152 92 Z"/>
+      </svg>`;
+    }
+    return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="90,18 158,48 90,78 22,48"/>
+      <path d="M46 60 V88 C46 98, 134 98, 134 88 V60"/>
+      <line x1="158" y1="48" x2="158" y2="86"/>
+    </svg>`;
+  }
+  function saveSyllabusForSubject(subjectId, lessons) {
+    const custom = JSON.parse(localStorage.getItem("lumina_custom_syllabus") || "{}");
+    custom[subjectId] = lessons;
+    localStorage.setItem("lumina_custom_syllabus", JSON.stringify(custom));
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref(`config/syllabus/${subjectId}`).set(lessons).catch(() => {});
+    }
+    renderClassesStage();
+  }
+
+  function getIntegrations() {
+    const saved = JSON.parse(localStorage.getItem("lumina_integrations") || "{}");
+    return { backendUrl: DEFAULT_BACKEND_URL, ...saved, backendUrl: saved.backendUrl || DEFAULT_BACKEND_URL };
+  }
+  function saveIntegrations(cfg) {
+    localStorage.setItem("lumina_integrations", JSON.stringify(cfg));
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config/integrations").set(cfg).catch(() => {});
+    }
+  }
+
+  function getSocialAndDownloadLinks() {
+    const defaults = {
+      android: "#download-android",
+      ios: "#download-ios",
+      windows: "https://apps.microsoft.com/detail/9P0393ZLCZ4G",
+      tiktok: "https://tiktok.com",
+      whatsapp: "https://whatsapp.com",
+      telegram: "https://t.me",
+      instagram: "https://instagram.com",
+      facebook: "https://facebook.com"
+    };
+    return { ...defaults, ...JSON.parse(localStorage.getItem("lumina_links") || "{}") };
+  }
+  function saveSocialAndDownloadLinks(links) {
+    localStorage.setItem("lumina_links", JSON.stringify(links));
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config/links").set(links).catch(() => {});
+    }
+    renderHomeFooterWidgets();
+  }
+
+  function getInfoBoxConfig() {
+    const defaults = {
+      title: "Welcome to Lumina Edu LK",
+      en: "Welcome to Lumina Edu LK! Enjoy our fast built-in PDF viewer, upgraded recording player, and Lumina Note Sharing channel.",
+      si: "නවතම Lumina Edu LK වෙත සාදරයෙන් පිළිගනිමු! වේගවත් PDF Viewer පහසුකම, නවීන Recording Player එක සහ Lumina Note Sharing චැනලය දැන් ඔබට භාවිතා කළ හැක.",
+      ta: "புதிய Lumina Edu LK தளத்திற்கு வரவேற்கிறோம்! வேகமான PDF பார்வையாளர், மேம்படுத்தப்பட்ட வீடியோ பிளேயர் மற்றும் Lumina Note Sharing சேனலை இப்போது பயன்படுத்தலாம்.",
+      enabled: true,
+      version: 2
+    };
+    return { ...defaults, ...JSON.parse(localStorage.getItem("lumina_info_box") || "{}") };
+  }
+  function saveInfoBoxConfig(info) {
+    localStorage.setItem("lumina_info_box", JSON.stringify(info));
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config/infoBox").set(info).catch(() => {});
+    }
+  }
+
+  function openTrilingualInfoBox() {
+    const info = getInfoBoxConfig();
+    document.getElementById("info-box-title").textContent = info.title;
+    document.getElementById("info-text-en").textContent = info.en;
+    document.getElementById("info-text-si").textContent = info.si;
+    document.getElementById("info-text-ta").textContent = info.ta;
+    document.getElementById("trilingual-info-modal").classList.remove("hidden");
+  }
+
+  function openOnboardingModal(profile) {
+    document.getElementById("ob-name").value = profile.name || "";
+    document.getElementById("ob-username").value = profile.username || "";
+    document.getElementById("ob-phone").value = profile.phone || "";
+    if (document.getElementById("ob-hide-phone")) document.getElementById("ob-hide-phone").checked = !!profile.hidePhone;
+    if (document.getElementById("ob-hide-email")) document.getElementById("ob-hide-email").checked = !!profile.hideEmail;
+    document.getElementById("ob-batch-year").value = profile.batchYear || "2027";
+    document.getElementById("onboarding-modal").classList.remove("hidden");
+  }
+
+  function syncAdminButtonVisibility(profile) {
+    const target = profile !== undefined ? profile : window.LuminaFirebase?.profile;
+    const isAdmin = !!window.LuminaFirebase?.isSuperAdmin?.(target);
+    const adminBtn = document.getElementById("admin-quick-btn");
+    if (adminBtn) {
+      adminBtn.classList.toggle("hidden", !isAdmin);
+      adminBtn.setAttribute("aria-hidden", String(!isAdmin));
+    }
+    return isAdmin;
+  }
+
+  function applyProfileToUI(profile) {
+    document.getElementById("top-user-dp").src = profile.dp || "./assets/lumina-logo.png";
+    document.getElementById("settings-dp-preview").src = profile.dp || "./assets/lumina-logo.png";
+    if (profile.cover) document.getElementById("settings-cover-preview").src = profile.cover;
+    document.getElementById("settings-display-name").value = profile.name || "";
+    document.getElementById("settings-username").value = profile.username || "";
+    if (document.getElementById("settings-phone")) document.getElementById("settings-phone").value = profile.phone || "";
+    if (document.getElementById("settings-hide-phone")) document.getElementById("settings-hide-phone").checked = !!profile.hidePhone;
+    if (document.getElementById("settings-hide-email")) document.getElementById("settings-hide-email").checked = !!profile.hideEmail;
+    if (document.getElementById("settings-batch-year") && profile.batchYear) {
+      document.getElementById("settings-batch-year").value = profile.batchYear;
+    }
+    document.getElementById("settings-bio").value = profile.bio || "";
+    syncAdminButtonVisibility(profile);
+    renderAccountSwitcher();
+  }
+
+  function showSwitchSuccessPopup(profile) {
+    const label = profile?.username || profile?.name || profile?.email || "User";
+    document.getElementById("lumina-switch-popup")?.remove();
+    const pop = document.createElement("div");
+    pop.id = "lumina-switch-popup";
+    pop.className = "switch-success-popup";
+    pop.innerHTML = `<i class="fa-solid fa-circle-check"></i> <span>Successfully switched "${escapeHtml(label)}"</span>`;
+    document.body.appendChild(pop);
+    setTimeout(() => {
+      pop.classList.add("fade-out");
+      setTimeout(() => pop.remove(), 200);
+    }, 1000);
+  }
+
+  function onAccountSwitched(profile) {
+    window.LuminaAdmin?.handleAccountChanged?.(profile);
+    applyProfileToUI(profile);
+    window.LuminaChat?.resetForAccount?.(profile);
+    window.LuminaAI?.reloadForAccount?.(profile);
+    renderClassesStage();
+    showSwitchSuccessPopup(profile);
+  }
+
+  function pushNavHistory() {
+    try { history.pushState({ lumina: true, view: activeView, nav: { ...navState } }, ""); } catch {}
+  }
+
+  function updateBackButton() {
+    const btn = document.getElementById("ios-back-btn");
+    if (!btn) return;
+    const isDeepHome = activeView === "home" && !!navState.year;
+    const isOtherView = activeView !== "home";
+    const isChatRoom = window.LuminaChat?.isRoomOpen?.();
+    btn.classList.toggle("hidden", !(isDeepHome || isOtherView || isChatRoom));
+  }
+
+  function handleAppleBack() {
+    if (!document.getElementById("media-lightbox").classList.contains("hidden")) {
+      window.LuminaLightbox.close(); return;
+    }
+    if (!document.getElementById("pdf-viewer-modal").classList.contains("hidden")) {
+      window.LuminaPDFViewer?.close?.(); return;
+    }
+    if (!document.getElementById("video-player-modal").classList.contains("hidden")) {
+      window.LuminaVideoPlayer?.close?.(); return;
+    }
+    const openBackdrop = [
+      "vpn-popup-modal", "room-info-modal", "msg-context-overlay", "chat-preview-overlay",
+      "msg-info-modal", "forward-modal", "user-profile-modal", "status-viewer-modal",
+      "status-composer-modal", "new-chat-modal", "admin-lock-modal", "trilingual-info-modal", "phy-books-modal", "lesson-tutes-modal"
+    ].find((id) => !document.getElementById(id)?.classList.contains("hidden"));
+    if (openBackdrop) {
+      if (openBackdrop === "status-viewer-modal" && window.LuminaChat?.closeStatusViewerClean) {
+        window.LuminaChat.closeStatusViewerClean();
+      } else if (openBackdrop === "msg-info-modal" && window.LuminaChat?.closeMessageInfoModal) {
+        window.LuminaChat.closeMessageInfoModal();
+      } else {
+        document.getElementById(openBackdrop).classList.add("hidden");
+      }
+      return;
+    }
+
+    if (activeView === "messages" && window.LuminaChat?.isRoomOpen?.()) {
+      window.LuminaChat.closeRoom();
+      return;
+    }
+    if (activeView !== "home") {
+      switchView("home");
+      return;
+    }
+    if (navState.lessonId) navState.lessonId = null;
+    else if (navState.paperSubtype) navState.paperSubtype = null;
+    else if (navState.teacherId) navState.teacherId = null;
+    else if (navState.category) navState.category = null;
+    else if (navState.year) navState.year = null;
+    renderClassesStage();
+  }
+
+  function switchView(viewName) {
+    if (viewName === "lumina-ai") {
+      if (typeof window.LuminaAI?.open === "function") {
+        window.LuminaAI.open();
+      } else {
+        window.LuminaToast?.("Lumina AI is loading...");
+      }
+      return;
+    }
+    if (viewName === "home" || viewName === "admin") {
+      viewName = "messages";
+    }
+    document.body.classList.toggle("in-messages-view", viewName === "messages");
+    if (viewName !== "messages") {
+      window.LuminaChat?.closeStatusViewerClean?.();
+      window.LuminaChat?.stopAllChatMedia?.();
+      document.body.classList.remove("in-chat-room");
+    } else if (viewName === "messages" && window.LuminaChat?.isRoomOpen?.()) {
+      document.body.classList.add("in-chat-room");
+    }
+    activeView = viewName;
+    document.querySelectorAll(".app-view").forEach((v) => v.classList.remove("active"));
+    document.getElementById(`view-${viewName}`)?.classList.add("active");
+    document.querySelectorAll(".nav-item").forEach((b) => {
+      b.classList.toggle("active", b.dataset.nav === viewName);
+    });
+    if (viewName === "settings") { renderAccountSwitcher(); }
+    window.LuminaNextLevel?.renderSyncHeader?.();
+    updateBackButton();
+    pushNavHistory();
+  }
+
+  function formatCategoryLabel(catId) {
+    const found = window.LuminaSyllabus?.categories?.find((c) => c.id === catId);
+    if (found?.label) return found.label;
+    return String(catId || "").replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+
+  function renderBreadcrumb() { /* removed in standalone Chat+AI mode */ }
+
+  function renderClassesStage() { /* removed in standalone Chat+AI mode */ }
+
+  async function downloadTuteDirect(url, name) {
+    const safeName = (name || "Lumina_Tute").replace(/[^a-zA-Z0-9 _.-]/g, "").trim() + ".pdf";
+    window.LuminaToast?.(`Downloading ${safeName}...`);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Fetch blocked");
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+    } catch {
+      window.open(url, "_blank", "noopener");
+    }
+  }
+
+  function openLessonTutesModal() { /* removed in standalone Chat+AI mode */ }
+
+  let activePhyBooksKey = "";
+  let activePhyBooksTab = "shadow";
+
+  function renderPhyBooksTab() { /* removed in standalone Chat+AI mode */ }
+
+  function openPhyBooksModal() { /* removed in standalone Chat+AI mode */ }
+
+  function bindGlobalSearch() { /* removed in standalone Chat+AI mode */ }
+
+  function bindResourceTriggers(root) {
+    root.querySelectorAll("[data-open-pdf]").forEach((btn) => {
+      btn.addEventListener("click", () => window.LuminaPDFViewer.open(btn.dataset.openPdf, btn.dataset.resTitle));
+    });
+    root.querySelectorAll("[data-open-video]").forEach((btn) => {
+      btn.addEventListener("click", () => window.LuminaVideoPlayer.open(btn.dataset.openVideo, btn.dataset.resTitle));
+    });
+  }
+
+  function renderHomeFooterWidgets() { /* removed in standalone Chat+AI mode */ }
+
+  function renderAccountSwitcher() {
+    const box = document.getElementById("account-switcher-list");
+    if (!box) return;
+    const saved = window.LuminaFirebase.getSavedAccounts
+      ? window.LuminaFirebase.getSavedAccounts()
+      : JSON.parse(localStorage.getItem("lumina_saved_accounts") || "[]");
+    const activeEmail = (window.LuminaFirebase.profile?.email || "").toLowerCase();
+    const activeUid = window.LuminaFirebase.profile?.uid || "";
+
+    if (!saved.length) {
+      box.innerHTML = `<div class="muted" style="font-size:0.84rem;">Sign in with up to 3 accounts to switch between them quickly.</div>`;
+      return;
+    }
+
+    box.innerHTML = saved.map((acc, idx) => {
+      const isCurrent = (acc.uid && acc.uid === activeUid) || (acc.email && acc.email.toLowerCase() === activeEmail);
+      const handleStr = acc.username ? `@${acc.username} • ` : "";
+      return `
+        <div class="account-switch-row" style="${isCurrent ? "border-color:rgba(10,132,255,0.45);background:rgba(10,132,255,0.08);" : ""}">
+          <img src="${acc.dp || "./assets/lumina-logo.png"}" alt="" />
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:700;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${acc.name || "Lumina User"}</div>
+            <div class="muted" style="font-size:0.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${handleStr}${acc.email || ""}</div>
+          </div>
+          ${isCurrent
+            ? '<span class="paper-tag">Active</span>'
+            : `<div style="display:flex;gap:6px;flex-shrink:0;">
+                <button class="btn-primary sm" data-switch-idx="${idx}" style="padding:6px 12px;">Switch</button>
+                <button class="icon-btn sm" data-remove-acc="${acc.email || acc.uid}" title="Remove"><i class="fa-solid fa-xmark"></i></button>
+              </div>`}
+        </div>
+      `;
+    }).join("");
+
+    box.querySelectorAll("[data-switch-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const acc = saved[Number(btn.dataset.switchIdx)];
+        if (acc) window.LuminaFirebase.switchToAccount(acc);
+      });
+    });
+    box.querySelectorAll("[data-remove-acc]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        window.LuminaFirebase.removeSavedAccount?.(btn.dataset.removeAcc);
+      });
+    });
+  }
+
+  async function globalRefresh() {
+    const btn = document.getElementById("global-refresh-btn");
+    const icon = btn?.querySelector("i");
+    icon?.classList.add("fa-spin");
+
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      try {
+        const [resSnap, cfgSnap] = await Promise.all([
+          window.LuminaFirebase.db.ref("resources").once("value"),
+          window.LuminaFirebase.db.ref("config").once("value")
+        ]);
+        if (resSnap.val()) liveResources = { ...window.LuminaSyllabus.sampleResources, ...resSnap.val() };
+        applyRemoteConfig(cfgSnap.val());
+        renderClassesStage();
+        renderHomeFooterWidgets();
+        window.LuminaChat?.renderChatList?.();
+        window.LuminaToast?.("Refreshed latest recordings, papers & chats!");
+      } catch {
+        window.LuminaToast?.("Refresh failed. Check your connection.");
+      }
+    } else {
+      renderClassesStage();
+      window.LuminaToast?.("Refreshed!");
+    }
+
+    setTimeout(() => icon?.classList.remove("fa-spin"), 600);
+  }
+
+  function applyRemoteConfig(cfg) {
+    if (!cfg) return;
+    if (cfg.visibility) localStorage.setItem("lumina_visibility", JSON.stringify(cfg.visibility));
+    if (cfg.syllabus) localStorage.setItem("lumina_custom_syllabus", JSON.stringify(cfg.syllabus));
+    if (cfg.links) localStorage.setItem("lumina_links", JSON.stringify(cfg.links));
+    if (cfg.infoBox) localStorage.setItem("lumina_info_box", JSON.stringify(cfg.infoBox));
+    if (cfg.integrations) localStorage.setItem("lumina_integrations", JSON.stringify(cfg.integrations));
+    if (cfg.uiDesign && !localStorage.getItem("lumina_user_ui_design")) applyUiDesign(cfg.uiDesign);
+    if (cfg.cardGraphicDesign || cfg.cardGraphicDesignMeta?.id) {
+      const adminId = normalizeCardDesignId(cfg.cardGraphicDesignMeta?.id || cfg.cardGraphicDesign);
+      const adminTs = Number(cfg.cardGraphicDesignMeta?.updatedAt || 1);
+      try {
+        localStorage.setItem("lumina_card_design", adminId);
+        localStorage.setItem("lumina_admin_card_design_meta", JSON.stringify({ id: adminId, updatedAt: adminTs }));
+      } catch {}
+      const userPref = readUserCardPref();
+      if (!userPref || adminTs >= userPref.updatedAt) {
+        document.documentElement.dataset.cardDesign = adminId;
+        renderSettingsCardDesignPicker();
+      }
+    }
+    if (cfg.uiColor) applyUiColor(cfg.uiColor);
+  }
+
+  function initAnimations() {
+    const glow = document.getElementById("cursor-glow");
+    if (glow && window.matchMedia("(pointer: fine)").matches) {
+      window.addEventListener("mousemove", (e) => {
+        glow.style.transform = `translate(${e.clientX - 180}px, ${e.clientY - 180}px)`;
+      }, { passive: true });
+    }
+
+    document.addEventListener("click", (e) => {
+      const target = e.target.closest("button, .year-card, .class-action-card, .lesson-row, .chat-item, .resource-btn");
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      const ripple = document.createElement("span");
+      ripple.className = "click-ripple";
+      const size = Math.max(rect.width, rect.height);
+      ripple.style.width = ripple.style.height = `${size}px`;
+      ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
+      ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
+      if (getComputedStyle(target).position === "static") target.style.position = "relative";
+      target.style.overflow = "hidden";
+      target.appendChild(ripple);
+      setTimeout(() => ripple.remove(), 550);
+    });
+
+    let swipeStartX = 0;
+    let swipeStartY = 0;
+    document.addEventListener("touchstart", (e) => {
+      swipeStartX = e.touches[0].clientX;
+      swipeStartY = e.touches[0].clientY;
+    }, { passive: true });
+    document.addEventListener("touchend", (e) => {
+      if (swipeStartX > 30) return;
+      const dx = e.changedTouches[0].clientX - swipeStartX;
+      const dy = Math.abs(e.changedTouches[0].clientY - swipeStartY);
+      if (dx > 65 && dy < 50) handleAppleBack();
+    }, { passive: true });
+
+    window.addEventListener("popstate", () => handleAppleBack());
+  }
+
+  function bindGlobalUI() {
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => switchView(btn.dataset.nav));
+    });
+    document.getElementById("ios-back-btn")?.addEventListener("click", handleAppleBack);
+    document.getElementById("global-refresh-btn")?.addEventListener("click", globalRefresh);
+
+    document.getElementById("brand-home-trigger")?.addEventListener("click", () => {
+      navState = { year: null, category: null, teacherId: null, paperSubtype: null, lessonId: null };
+      switchView("home");
+      renderClassesStage();
+    });
+
+    document.getElementById("open-info-btn")?.addEventListener("click", openTrilingualInfoBox);
+    document.getElementById("close-lesson-tutes-modal")?.addEventListener("click", () => {
+      document.getElementById("lesson-tutes-modal")?.classList.add("hidden");
+    });
+    document.getElementById("close-phy-books-modal")?.addEventListener("click", () => {
+      document.getElementById("phy-books-modal")?.classList.add("hidden");
+    });
+    document.querySelectorAll("[data-phy-book-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => renderPhyBooksTab(btn.dataset.phyBookTab));
+    });
+    bindGlobalSearch();
+    document.getElementById("close-info-modal")?.addEventListener("click", () => {
+      document.getElementById("trilingual-info-modal").classList.add("hidden");
+    });
+    document.getElementById("ack-info-modal")?.addEventListener("click", () => {
+      document.getElementById("trilingual-info-modal").classList.add("hidden");
+    });
+
+    document.getElementById("close-media-lightbox")?.addEventListener("click", () => window.LuminaLightbox.close());
+    document.getElementById("media-lightbox")?.addEventListener("click", (e) => {
+      if (e.target.id === "media-lightbox") window.LuminaLightbox.close();
+    });
+
+    document.querySelectorAll("[data-lang]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll("[data-lang]").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        const lang = tab.dataset.lang;
+        document.querySelectorAll("[data-lang-block]").forEach((blk) => {
+          blk.classList.toggle("hidden", lang !== "all" && blk.dataset.langBlock !== lang);
+        });
+      });
+    });
+
+    document.getElementById("admin-quick-btn")?.addEventListener("click", () => {
+      if (!syncAdminButtonVisibility()) {
+        window.LuminaToast?.("Access denied. Administrators only.");
+        return;
+      }
+      window.LuminaAdmin?.requestOpenAdmin?.();
+    });
+
+    // Notification Bell Center (v6.0)
+    function renderNotificationsModal() {
+      const listEl = document.getElementById("notif-modal-list");
+      const badge = document.getElementById("notif-badge");
+      if (!listEl) return;
+      const items = [];
+
+      // 1. Unread / Offline Missed Chat Messages
+      const unreadChats = window.LuminaChat?.getUnreadNotifications?.() || [];
+      unreadChats.forEach((u) => {
+        items.push({
+          type: "chat",
+          roomId: u.roomId,
+          icon: "fa-comment-dots",
+          title: `${u.roomName} (${u.count} new)`,
+          body: u.lastText || "New message",
+          time: u.lastTs ? new Date(u.lastTs).toLocaleString() : "",
+        });
+      });
+
+      // 2. Active Official InfoBox Notice
+      const info = getInfoBoxConfig();
+      if (info && info.enabled && (info.title || info.si || info.en)) {
+        items.push({
+          type: "info",
+          icon: "fa-bullhorn",
+          title: info.title || "Official Notice",
+          body: (info.si || info.en || "").slice(0, 140),
+          time: "Announcement",
+        });
+      }
+
+      if (badge) badge.classList.toggle("hidden", unreadChats.length === 0);
+
+      if (!items.length) {
+        listEl.innerHTML = `<div class="muted" style="text-align:center;padding:24px 10px;">🎉 අලුත් Notifications මොකුත් නැහැ!</div>`;
+        return;
+      }
+
+      listEl.innerHTML = items.map((it, idx) => `
+        <div class="notif-item-row" data-notif-idx="${idx}">
+          <div style="width:34px;height:34px;border-radius:10px;background:var(--accent-grad);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+            <i class="fa-solid ${it.icon}"></i>
+          </div>
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:0.9rem;font-weight:700;">${String(it.title).replace(/</g, "&lt;")}</div>
+            <div class="muted" style="font-size:0.8rem;margin-top:2px;word-break:break-word;">${String(it.body).replace(/</g, "&lt;")}</div>
+            <div style="font-size:0.7rem;opacity:0.6;margin-top:3px;">${it.time}</div>
+          </div>
+        </div>
+      `).join("");
+
+      listEl.querySelectorAll(".notif-item-row").forEach((row) => {
+        row.addEventListener("click", () => {
+          const it = items[Number(row.dataset.notifIdx)];
+          document.getElementById("notifications-modal")?.classList.add("hidden");
+          if (it?.type === "chat" && it.roomId) {
+            switchView("messages");
+            setTimeout(() => window.LuminaChat?.openRoom?.(it.roomId), 80);
+          } else if (it?.type === "info") {
+            openTrilingualInfoBox();
+          }
+        });
+      });
+    }
+
+    document.getElementById("notif-bell-btn")?.addEventListener("click", () => {
+      renderNotificationsModal();
+      document.getElementById("notifications-modal")?.classList.remove("hidden");
+    });
+    document.getElementById("close-notif-modal")?.addEventListener("click", () => {
+      document.getElementById("notifications-modal")?.classList.add("hidden");
+    });
+    document.getElementById("notifications-modal")?.addEventListener("click", (e) => {
+      if (e.target.id === "notifications-modal") e.currentTarget.classList.add("hidden");
+    });
+    document.getElementById("notif-enable-push-btn")?.addEventListener("click", async () => {
+      const tok = await window.LuminaFirebase?.requestPushToken?.();
+      window.LuminaToast?.(tok ? "Push notifications enabled!" : "Browser notification permission required.");
+    });
+    document.getElementById("notif-mark-read-btn")?.addEventListener("click", () => {
+      document.getElementById("notif-badge")?.classList.add("hidden");
+      document.getElementById("notifications-modal")?.classList.add("hidden");
+      window.LuminaToast?.("Notifications marked as read.");
+    });
+    document.getElementById("top-profile-btn")?.addEventListener("click", () => switchView("settings"));
+
+    document.getElementById("enable-push-btn")?.addEventListener("click", async () => {
+      const tok = await window.LuminaFirebase.requestPushToken();
+      window.LuminaToast?.(tok ? "Push notifications enabled!" : "Permission not granted.");
+    });
+
+    document.getElementById("toggle-theme-btn")?.addEventListener("click", (e) => {
+      const html = document.documentElement;
+      const next = html.dataset.theme === "dark" ? "light" : "dark";
+      html.dataset.theme = next;
+      e.currentTarget.innerHTML = next === "dark"
+        ? `<i class="fa-solid fa-moon"></i> Dark`
+        : `<i class="fa-solid fa-sun"></i> Light`;
+    });
+
+    document.getElementById("privacy-last-seen")?.addEventListener("change", (e) => {
+      localStorage.setItem("lumina_privacy_last_seen", e.target.value);
+      const p = window.LuminaFirebase.profile;
+      if (p && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        window.LuminaFirebase.db.ref(`users/${p.uid}/privacy/lastSeen`).set(e.target.value).catch(() => {});
+      }
+      window.LuminaToast?.("Last Seen privacy updated.");
+    });
+    document.getElementById("privacy-read-receipts")?.addEventListener("change", (e) => {
+      localStorage.setItem("lumina_privacy_read_receipts", String(e.target.checked));
+      const p = window.LuminaFirebase.profile;
+      if (p && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        window.LuminaFirebase.db.ref(`users/${p.uid}/privacy/readReceipts`).set(e.target.checked).catch(() => {});
+      }
+    });
+
+    document.getElementById("add-switch-account-btn")?.addEventListener("click", () => { window.LuminaOpenAddAccountModal?.(); });
+
+    document.getElementById("save-profile-btn")?.addEventListener("click", async () => {
+      const p = window.LuminaFirebase.profile;
+      p.name = document.getElementById("settings-display-name").value.trim() || p.name;
+      p.username = document.getElementById("settings-username").value.trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_") || p.username;
+      p.phone = document.getElementById("settings-phone").value.trim();
+      p.hidePhone = !!document.getElementById("settings-hide-phone")?.checked;
+      p.hideEmail = !!document.getElementById("settings-hide-email")?.checked;
+      p.batchYear = document.getElementById("settings-batch-year").value;
+      p.bio = document.getElementById("settings-bio").value.trim();
+      window.LuminaFirebase.setProfile(p);
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({
+          name: p.name, username: p.username, phone: p.phone, hidePhone: p.hidePhone, hideEmail: p.hideEmail, batchYear: p.batchYear, bio: p.bio, dp: p.dp, cover: p.cover || ""
+        });
+      }
+      window.LuminaToast?.("Profile updated!");
+    });
+
+    async function compressBlobToCompactDataUrl(blob, maxW, maxH, quality = 0.74) {
+      return new Promise((resolve) => {
+        try {
+          const objUrl = URL.createObjectURL(blob);
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const scale = Math.min(1, maxW / (img.naturalWidth || maxW), maxH / (img.naturalHeight || maxH));
+              const w = Math.max(1, Math.round((img.naturalWidth || maxW) * scale));
+              const h = Math.max(1, Math.round((img.naturalHeight || maxH) * scale));
+              const c = document.createElement("canvas");
+              c.width = w; c.height = h;
+              const ctx = c.getContext("2d");
+              ctx.drawImage(img, 0, 0, w, h);
+              const dataUrl = c.toDataURL("image/jpeg", quality);
+              URL.revokeObjectURL(objUrl);
+              resolve(dataUrl);
+            } catch (_) {
+              URL.revokeObjectURL(objUrl);
+              resolve(null);
+            }
+          };
+          img.onerror = () => { URL.revokeObjectURL(objUrl); resolve(null); };
+          img.src = objUrl;
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
+    document.getElementById("settings-dp-file")?.addEventListener("change", async (e) => {
+      const rawFile = e.target.files?.[0];
+      e.target.value = "";
+      if (!rawFile) return;
+      let file = rawFile;
+      let fallbackDataUrl = null;
+      if (window.LuminaCropper?.open) {
+        const cropped = await window.LuminaCropper.open({ file: rawFile, shape: "circle", title: "Move and scale" });
+        if (!cropped) return;
+        file = cropped instanceof Blob ? cropped : (cropped.file || rawFile);
+        fallbackDataUrl = cropped?.dataUrl || null;
+      }
+      const p = window.LuminaFirebase.profile;
+      if (!p?.uid) return window.LuminaToast?.("Please sign in first.");
+      const compactFallback = await compressBlobToCompactDataUrl(file, 360, 360, 0.74) || fallbackDataUrl;
+      window.LuminaToast?.("Uploading profile photo...");
+      let finalUrl = null;
+      try {
+        const uploaded = await window.LuminaChat.uploadFileToR2(file, "avatars");
+        if (uploaded && /^https?:\/\//i.test(uploaded)) {
+          finalUrl = uploaded;
+        } else {
+          finalUrl = compactFallback || uploaded;
+        }
+      } catch (_) {
+        finalUrl = compactFallback;
+      }
+      if (!finalUrl) return window.LuminaToast?.("Profile photo upload failed. Please try another photo.");
+      p.dp = finalUrl;
+      window.LuminaFirebase.setProfile(p);
+      const dpPrev = document.getElementById("settings-dp-preview");
+      const topDp = document.getElementById("top-user-dp");
+      if (dpPrev) dpPrev.src = finalUrl;
+      if (topDp) topDp.src = finalUrl;
+      window.LuminaFirebase.saveAccountToSwitcher?.(p);
+      let synced = false;
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        try {
+          await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({ dp: finalUrl, updatedAt: Date.now() });
+          synced = true;
+        } catch (err1) {
+          // Retry with ultra-compact JPEG guaranteed to fit Firebase RTDB rules/size
+          const tinyDp = await compressBlobToCompactDataUrl(file, 160, 160, 0.56);
+          if (tinyDp) {
+            try {
+              await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({ dp: tinyDp, updatedAt: Date.now() });
+              finalUrl = tinyDp;
+              p.dp = tinyDp;
+              window.LuminaFirebase.setProfile(p);
+              if (dpPrev) dpPrev.src = tinyDp;
+              if (topDp) topDp.src = tinyDp;
+              window.LuminaFirebase.saveAccountToSwitcher?.(p);
+              synced = true;
+            } catch (err2) {
+              console.error("DP sync failed:", err2);
+            }
+          }
+        }
+      } else {
+        synced = true;
+      }
+      window.LuminaChat?.syncMyAvatarToRooms?.("dp", finalUrl);
+      renderAccountSwitcher();
+      window.LuminaToast?.(synced ? "Profile photo updated for everyone!" : "Saved locally, but could not sync to server.");
+    });
+
+    document.getElementById("settings-cover-file")?.addEventListener("change", async (e) => {
+      const rawFile = e.target.files?.[0];
+      e.target.value = "";
+      if (!rawFile) return;
+      let file = rawFile;
+      let fallbackDataUrl = null;
+      if (window.LuminaCropper?.open) {
+        const cropped = await window.LuminaCropper.open({ file: rawFile, shape: "cover", title: "Move and scale cover" });
+        if (!cropped) return;
+        file = cropped instanceof Blob ? cropped : (cropped.file || rawFile);
+        fallbackDataUrl = cropped?.dataUrl || null;
+      }
+      const p = window.LuminaFirebase.profile;
+      if (!p?.uid) return window.LuminaToast?.("Please sign in first.");
+      const compactFallback = await compressBlobToCompactDataUrl(file, 768, 320, 0.72) || fallbackDataUrl;
+      window.LuminaToast?.("Uploading cover photo...");
+      let finalUrl = null;
+      try {
+        const uploaded = await window.LuminaChat.uploadFileToR2(file, "covers");
+        if (uploaded && /^https?:\/\//i.test(uploaded)) {
+          finalUrl = uploaded;
+        } else {
+          finalUrl = compactFallback || uploaded;
+        }
+      } catch (_) {
+        finalUrl = compactFallback;
+      }
+      if (!finalUrl) return window.LuminaToast?.("Cover photo upload failed. Please try another photo.");
+      p.cover = finalUrl;
+      window.LuminaFirebase.setProfile(p);
+      const covPrev = document.getElementById("settings-cover-preview");
+      if (covPrev) covPrev.src = finalUrl;
+      window.LuminaFirebase.saveAccountToSwitcher?.(p);
+      let synced = false;
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        try {
+          await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({ cover: finalUrl, updatedAt: Date.now() });
+          synced = true;
+        } catch (err1) {
+          const tinyCover = await compressBlobToCompactDataUrl(file, 420, 180, 0.52);
+          if (tinyCover) {
+            try {
+              await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({ cover: tinyCover, updatedAt: Date.now() });
+              finalUrl = tinyCover;
+              p.cover = tinyCover;
+              window.LuminaFirebase.setProfile(p);
+              if (covPrev) covPrev.src = tinyCover;
+              window.LuminaFirebase.saveAccountToSwitcher?.(p);
+              synced = true;
+            } catch (err2) {
+              console.error("Cover sync failed:", err2);
+            }
+          }
+        }
+      } else {
+        synced = true;
+      }
+      window.LuminaChat?.syncMyAvatarToRooms?.("cover", finalUrl);
+      window.LuminaToast?.(synced ? "Cover photo updated for everyone!" : "Saved locally, but could not sync to server.");
+    });
+
+    document.getElementById("settings-dp-preview")?.addEventListener("click", (e) => window.LuminaLightbox.open(e.target.src));
+    document.getElementById("settings-cover-preview")?.addEventListener("click", (e) => window.LuminaLightbox.open(e.target.src));
+
+    bindAuthModal();
+    bindOnboardingModal();
+  }
+
+  function bindOnboardingModal() {
+    document.getElementById("onboarding-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("ob-name").value.trim();
+      const username = document.getElementById("ob-username").value.trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+      const phone = document.getElementById("ob-phone").value.trim();
+      const hidePhone = !!document.getElementById("ob-hide-phone")?.checked;
+      const hideEmail = !!document.getElementById("ob-hide-email")?.checked;
+      const batchYear = document.getElementById("ob-batch-year").value;
+      const errBox = document.getElementById("ob-error");
+      errBox.classList.add("hidden");
+
+      if (!name || !username || !phone) {
+        errBox.textContent = "Please fill in your name, @username, and phone number.";
+        errBox.classList.remove("hidden");
+        return;
+      }
+
+      const p = window.LuminaFirebase.profile;
+      const updates = { name, username, phone, hidePhone, hideEmail, batchYear, bio: `A/L ${batchYear} Student` };
+      window.LuminaFirebase.setProfile({ ...p, ...updates });
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`users/${p.uid}`).update(updates).catch(() => {});
+      }
+      applyProfileToUI({ ...p, ...updates });
+      document.getElementById("onboarding-modal").classList.add("hidden");
+      window.LuminaToast?.(`Welcome to Lumina Edu LK, @${username}!`);
+    });
+  }
+
+  function bindAuthModal() {
+    let mode = "login";
+    let pendingVerifyUser = null;
+    let pendingVerifyProfile = null;
+    let isSignupFlow = false;
+    let resendCooldownTimer = null;
+    let resetEmailTarget = "";
+    let signupBioCredIdB64 = "";
+    let signupChosenPin = "";
+    let signupRawPassword = "";
+    let bioSetupFromLogin = false;
+    let lastDotComPopupEmail = "";
+
+    const formStep = document.getElementById("auth-form-step");
+    const verifyStep = document.getElementById("auth-verify-step");
+    const quickSetupStep = document.getElementById("auth-quick-setup-step");
+    const resetStep = document.getElementById("auth-reset-step");
+    const quickLoginSection = document.getElementById("quick-login-section");
+    const quickPinPanel = document.getElementById("quick-pin-panel");
+    const errBox = document.getElementById("auth-error");
+    const infoBox = document.getElementById("auth-info");
+    const submitBtn = document.getElementById("auth-submit-btn");
+    const submitLabel = document.getElementById("auth-submit-label");
+    const submitIcon = document.getElementById("auth-submit-icon");
+
+    const QUICK_VAULT_KEY = "lumina_quick_auth_vault_v11";
+    const QUICK_ACCOUNTS_KEY = "lumina_quick_accounts_v11";
+    const STAY_LOGGED_IN_KEY = "lumina_stay_logged_in_uid";
+    const DEVICE_CREDS_KEY = "lumina_device_saved_creds_v11";
+    let activeQuickVaultTarget = null;
+
+    const getApiBase = () => {
+      try {
+        const cfg = typeof getIntegrationsConfig === "function" ? getIntegrationsConfig() : null;
+        return String(cfg?.backendUrl || DEFAULT_BACKEND_URL || "https://lumina-edu-lk-core.onrender.com").replace(/\/+$/, "");
+      } catch (_) {
+        return "https://lumina-edu-lk-core.onrender.com";
+      }
+    };
+
+    const showRedPopup = (msg) => {
+      const pop = document.getElementById("red-alert-popup");
+      const txt = document.getElementById("red-alert-popup-text");
+      if (txt) txt.textContent = msg;
+      pop?.classList.remove("hidden");
+    };
+    document.getElementById("close-red-alert-popup")?.addEventListener("click", () => {
+      document.getElementById("red-alert-popup")?.classList.add("hidden");
+    });
+
+    const sha256Hex = async (str) => {
+      const data = new TextEncoder().encode(String(str));
+      if (window.crypto?.subtle?.digest) {
+        const buf = await window.crypto.subtle.digest("SHA-256", data);
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      }
+      let h = 2166136261;
+      for (let i = 0; i < data.length; i++) { h ^= data[i]; h = Math.imul(h, 16777619); }
+      return (h >>> 0).toString(16).padStart(8, "0");
+    };
+
+    const bufToB64 = (buf) => {
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      bytes.forEach((b) => { bin += String.fromCharCode(b); });
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    };
+
+    const b64ToBuf = (b64) => {
+      const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+      const bin = atob(b64.replace(/-/g, "+").replace(/_/g, "/") + pad);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    };
+
+    const getDeviceId = () => {
+      let id = localStorage.getItem("lumina_device_id");
+      if (!id) {
+        id = "dev_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        localStorage.setItem("lumina_device_id", id);
+      }
+      return id;
+    };
+
+    const loadQuickAccounts = () => {
+      let list = [];
+      try {
+        const raw = localStorage.getItem(QUICK_ACCOUNTS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) list = parsed.filter((a) => a && a.uid && a.quickSecret);
+      } catch (_) {}
+      // Auto-migrate legacy single-account vault if present
+      try {
+        const legRaw = localStorage.getItem(QUICK_VAULT_KEY);
+        const leg = legRaw ? JSON.parse(legRaw) : null;
+        if (leg && leg.uid && leg.quickSecret && !list.some((a) => a.uid === leg.uid)) {
+          list.unshift(leg);
+          localStorage.setItem(QUICK_ACCOUNTS_KEY, JSON.stringify(list));
+        }
+      } catch (_) {}
+      list.sort((a, b) => (b.lastUsedAt || b.savedAt || 0) - (a.lastUsedAt || a.savedAt || 0));
+      return list;
+    };
+
+    const upsertQuickAccount = (vaultObj) => {
+      if (!vaultObj || !vaultObj.uid) return;
+      const list = loadQuickAccounts();
+      const idx = list.findIndex((a) => a.uid === vaultObj.uid);
+      const prev = idx >= 0 ? list[idx] : {};
+      const merged = {
+        ...prev,
+        ...vaultObj,
+        credIdB64: vaultObj.credIdB64 || prev.credIdB64 || "",
+        pinHash: vaultObj.pinHash || prev.pinHash || "",
+        lastUsedAt: Date.now(),
+      };
+      if (idx >= 0) list[idx] = merged;
+      else list.unshift(merged);
+      try {
+        localStorage.setItem(QUICK_ACCOUNTS_KEY, JSON.stringify(list));
+        localStorage.setItem(QUICK_VAULT_KEY, JSON.stringify(merged));
+      } catch (_) {}
+    };
+
+    const loadQuickVault = () => {
+      const list = loadQuickAccounts();
+      return list.length ? list[0] : null;
+    };
+
+    const saveQuickVault = (vaultObj) => {
+      upsertQuickAccount(vaultObj);
+    };
+
+    // Device-local credential map (stays strictly on this user's own device)
+    const loadDeviceCredsMap = () => {
+      try { return JSON.parse(localStorage.getItem(DEVICE_CREDS_KEY) || "{}"); } catch (_) { return {}; }
+    };
+    const saveDeviceCreds = (email, password, pin) => {
+      const em = String(email || "").trim().toLowerCase();
+      if (!em) return;
+      const map = loadDeviceCredsMap();
+      const prev = map[em] || {};
+      map[em] = {
+        email: em,
+        password: password ? String(password) : (prev.password || ""),
+        pin: pin ? String(pin) : (prev.pin || ""),
+        updatedAt: Date.now(),
+      };
+      try { localStorage.setItem(DEVICE_CREDS_KEY, JSON.stringify(map)); } catch (_) {}
+    };
+
+    const showOnlyStep = (stepEl) => {
+      [formStep, verifyStep, quickSetupStep, resetStep].forEach((el) => {
+        if (el) el.classList.toggle("hidden", el !== stepEl);
+      });
+    };
+
+    const showErr = (msg) => {
+      if (errBox) { errBox.textContent = msg; errBox.classList.remove("hidden"); }
+      infoBox?.classList.add("hidden");
+    };
+    const showInfo = (msg) => {
+      if (infoBox) { infoBox.textContent = msg; infoBox.classList.remove("hidden"); }
+      errBox?.classList.add("hidden");
+    };
+    const clearAlerts = () => {
+      errBox?.classList.add("hidden");
+      infoBox?.classList.add("hidden");
+    };
+
+    const showLoggingInPopup = (name) => {
+      const pop = document.getElementById("logging-in-popup");
+      const sub = document.getElementById("logging-in-sub");
+      if (sub) sub.textContent = name ? `Welcome back, ${name}!` : "Loading your classes and messages...";
+      pop?.classList.remove("hidden");
+    };
+    const hideLoggingInPopup = () => {
+      document.getElementById("logging-in-popup")?.classList.add("hidden");
+    };
+
+    const callAuthApi = async (endpoint, payload) => {
+      const resp = await fetch(`${getApiBase()}${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data.detail || data.message || `Server error (${resp.status})`);
+      }
+      return data;
+    };
+
+    const setVerifyInlineStatus = (text, tone = "gold") => {
+      const el = document.getElementById("verify-inline-status");
+      if (!el) return;
+      el.textContent = text || "";
+      if (tone === "error") el.style.color = "#f87171";
+      else if (tone === "ok") el.style.color = "#4ade80";
+      else el.style.color = "#f5b942";
+    };
+
+    const registerQuickOnBackend = async (fbUser, modeName, extraVaultFields) => {
+      const idToken = await fbUser.getIdToken(true);
+      const deviceId = getDeviceId();
+      const res = await callAuthApi("/api/auth/register-quick-login", {
+        id_token: idToken,
+        device_id: deviceId,
+        mode: modeName,
+        pin_hash: extraVaultFields.pinHash || null,
+      });
+      const prev = loadQuickVault() || {};
+      const sameUser = prev.uid === fbUser.uid;
+      saveQuickVault({
+        uid: fbUser.uid,
+        email: fbUser.email || "",
+        name: extraVaultFields.name || pendingVerifyProfile?.name || fbUser.displayName || "Student",
+        deviceId: res.device_id || deviceId,
+        quickSecret: res.quick_secret,
+        mode: modeName,
+        credIdB64: extraVaultFields.credIdB64 || (sameUser ? prev.credIdB64 : ""),
+        pinHash: extraVaultFields.pinHash || (sameUser ? prev.pinHash : ""),
+        savedAt: Date.now(),
+      });
+    };
+
+    const ensureNativeBiometricBridge = () => {
+      if (window.LuminaNativeBiometric && typeof window.LuminaNativeBiometric.authenticate === "function") {
+        return window.LuminaNativeBiometric;
+      }
+      // Direct fallback auto-wire for iOS WKWebView messageHandler
+      if (window.webkit?.messageHandlers?.luminaBiometric) {
+        const pending = {};
+        let seq = 1;
+        window.__luminaNativeBioResolve = (id, payload) => {
+          const cb = pending[id];
+          if (cb) { delete pending[id]; cb(payload); }
+        };
+        window.LuminaNativeBiometric = {
+          platform: "ios",
+          isAvailable: () => true,
+          authenticate: (reason) => new Promise((resolve) => {
+            const id = "ibio_" + (seq++);
+            pending[id] = resolve;
+            try {
+              window.webkit.messageHandlers.luminaBiometric.postMessage({ id, reason: String(reason || "Unlock Lumina Edu LK") });
+            } catch (e) {
+              delete pending[id];
+              resolve({ success: false, error: e.message || "iOS Face ID bridge error" });
+            }
+          }),
+        };
+        return window.LuminaNativeBiometric;
+      }
+      // Direct fallback auto-wire for Android WebView JavascriptInterface
+      if (window.LuminaAndroidBio && typeof window.LuminaAndroidBio.authenticate === "function") {
+        const pending = {};
+        let seq = 1;
+        window.__luminaNativeBioResolve = (id, payload) => {
+          const cb = pending[id];
+          if (cb) { delete pending[id]; cb(payload); }
+        };
+        window.LuminaNativeBiometric = {
+          platform: "android",
+          isAvailable: () => true,
+          authenticate: (reason) => new Promise((resolve) => {
+            const id = "abio_" + (seq++);
+            pending[id] = resolve;
+            try {
+              window.LuminaAndroidBio.authenticate(id, String(reason || "Unlock Lumina Edu LK"));
+            } catch (e) {
+              delete pending[id];
+              resolve({ success: false, error: e.message || "Android biometric bridge error" });
+            }
+          }),
+        };
+        return window.LuminaNativeBiometric;
+      }
+      return null;
+    };
+
+    const hasNativeBiometricBridge = () => !!ensureNativeBiometricBridge();
+
+    const syncNativeNotificationSession = (uid) => {
+      if (!uid) return;
+      const apiBase = getApiBase();
+      try { window.LuminaNativeNotifications?.syncSession?.(uid, apiBase); } catch (_) {}
+      try { window.webkit?.messageHandlers?.luminaNotifications?.postMessage({ action: "syncSession", uid, apiBase }); } catch (_) {}
+      try { window.LuminaAndroidNotif?.syncSession?.(uid, apiBase); } catch (_) {}
+    };
+
+    const createPlatformBiometric = async (uidSeed, emailLabel, displayLabel) => {
+      // 1. Native iOS IPA (Face ID / Touch ID) & Android APK (BiometricPrompt) bridge
+      if (hasNativeBiometricBridge()) {
+        const res = await window.LuminaNativeBiometric.authenticate("Register Face ID / Fingerprint for Lumina Edu LK");
+        if (!res || !res.success) {
+          throw new Error(res?.error || "Face ID / Fingerprint verification cancelled.");
+        }
+        return `native_bio_${res.platform || "app"}_${getDeviceId()}`;
+      }
+
+      // 2. Standard WebAuthn (Safari / Chrome browsers)
+      if (!window.PublicKeyCredential || !navigator.credentials?.create) {
+        throw new Error("Face ID / Fingerprint requires the latest Lumina IPA/APK app or a supported browser. You can also set a 4–6 digit PIN below.");
+      }
+      const challenge = new Uint8Array(32);
+      window.crypto.getRandomValues(challenge);
+      const userIdBytes = new TextEncoder().encode(String(uidSeed || ("user_" + Date.now())).slice(0, 48));
+      try {
+        const cred = await navigator.credentials.create({
+          publicKey: {
+            challenge,
+            rp: { name: "Lumina Edu LK", id: window.location.hostname },
+            user: {
+              id: userIdBytes,
+              name: emailLabel || "student@lumina.lk",
+              displayName: displayLabel || "Lumina Student",
+            },
+            pubKeyCredParams: [
+              { type: "public-key", alg: -7 },
+              { type: "public-key", alg: -257 },
+            ],
+            authenticatorSelection: {
+              authenticatorAttachment: "platform",
+              userVerification: "required",
+              residentKey: "preferred",
+            },
+            timeout: 60000,
+          },
+        });
+        if (!cred) throw new Error("Biometric scan cancelled.");
+        return bufToB64(cred.rawId);
+      } catch (err) {
+        if (err?.name === "NotAllowedError" && /iphone|ipad|android/i.test(navigator.userAgent)) {
+          throw new Error("WebView blocks WebAuthn. Please install the updated Lumina IPA/APK for native Face ID / Fingerprint, or set a 4–6 digit PIN below.");
+        }
+        throw err;
+      }
+    };
+
+    const finishAuthenticatedLogin = async (fbUser, profilePayload, isNewSignup) => {
+      showLoggingInPopup(profilePayload.name || fbUser.displayName || "Student");
+      try {
+        localStorage.setItem("lumina_last_unlock_ts", String(Date.now()));
+        const stayCheckbox = document.getElementById("auth-stay-logged-in");
+        if (stayCheckbox?.checked) {
+          localStorage.setItem(STAY_LOGGED_IN_KEY, fbUser.uid);
+        } else if (localStorage.getItem(STAY_LOGGED_IN_KEY) !== fbUser.uid) {
+          localStorage.removeItem(STAY_LOGGED_IN_KEY);
+        }
+        let localPend = {};
+        try {
+          const parsedP = JSON.parse(localStorage.getItem("lumina_pending_v10_profile") || "{}");
+          if (parsedP && (!parsedP.email || parsedP.email.toLowerCase() === (fbUser.email || "").toLowerCase())) {
+            localPend = parsedP;
+          }
+        } catch (_) {}
+        let dbExisting = {};
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+          try {
+            const s = await window.LuminaFirebase.db.ref(`users/${fbUser.uid}`).once("value");
+            dbExisting = s.val() || {};
+          } catch (_) {}
+        }
+        const merged = { ...dbExisting, ...localPend, ...profilePayload };
+        const cleanName = (merged.name && merged.name !== "Lumina Student")
+          ? merged.name
+          : (localPend.name || dbExisting.name || fbUser.displayName || (fbUser.email ? fbUser.email.split("@")[0] : "Student"));
+        const cleanUsername = (merged.username || (fbUser.email || "student").split("@")[0]).replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+        const finalProfile = {
+          uid: fbUser.uid,
+          email: fbUser.email || merged.email || "",
+          name: cleanName,
+          username: cleanUsername,
+          phone: merged.phone || "",
+          hidePhone: !!merged.hidePhone,
+          hideEmail: !!merged.hideEmail,
+          batchYear: merged.batchYear || "2027",
+          bio: merged.bio || `A/L ${merged.batchYear || "2027"} Student`,
+          dp: merged.dp || "./assets/lumina-logo.png",
+          cover: merged.cover || "",
+          emailVerified: true,
+          online: true,
+          lastSeen: window.firebase?.database?.ServerValue?.TIMESTAMP || Date.now()
+        };
+        try {
+          localStorage.setItem(STAY_LOGGED_IN_KEY, fbUser.uid);
+          localStorage.removeItem("lumina_pending_v10_profile");
+        } catch (_) {}
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db && cleanUsername) {
+          window.LuminaFirebase.db.ref(`usernames/${cleanUsername}`).set(fbUser.uid).catch(() => {});
+        }
+
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+          await window.LuminaFirebase.db.ref(`users/${fbUser.uid}`).update(finalProfile);
+          if (typeof window.LuminaFirebase.ensureDefaultChannelMembership === "function") {
+            await window.LuminaFirebase.ensureDefaultChannelMembership(fbUser.uid, finalProfile.name).catch(() => {});
+          }
+          await window.LuminaLogLoginActivity?.(finalProfile, isNewSignup);
+        }
+
+        window.LuminaFirebase.setProfile(finalProfile);
+        window.LuminaFirebase.saveAccountToSwitcher?.(finalProfile, "password");
+        syncNativeNotificationSession(fbUser.uid);
+        if (typeof window.LuminaFirebase.notifyVerifiedReady === "function") {
+          window.LuminaFirebase.notifyVerifiedReady(fbUser, finalProfile);
+        } else {
+          applyProfileToUI(finalProfile);
+          try { window.LuminaChat?.init?.(finalProfile); } catch (_) {}
+        }
+
+        await new Promise((r) => setTimeout(r, 650));
+        hideLoggingInPopup();
+        document.getElementById("auth-overlay")?.classList.add("hidden");
+        showOnlyStep(formStep);
+        window.LuminaToast?.(`Welcome, ${finalProfile.name}!`);
+      } catch (err) {
+        hideLoggingInPopup();
+        showErr(err?.message || "Could not finish login. Please try again.");
+      }
+    };
+
+    const enterVerifyStep = (fbUser, profilePayload, isNew, initialStatusText = "") => {
+      pendingVerifyUser = fbUser;
+      pendingVerifyProfile = profilePayload;
+      isSignupFlow = !!isNew;
+      document.getElementById("auth-overlay")?.classList.remove("hidden");
+      const disp = document.getElementById("verify-email-display");
+      if (disp) disp.textContent = fbUser?.email || profilePayload?.email || "";
+      document.getElementById("verify-error")?.classList.add("hidden");
+      setVerifyInlineStatus(initialStatusText, initialStatusText ? "ok" : "gold");
+      const otpInput = document.getElementById("verify-otp-input");
+      if (otpInput) { otpInput.value = ""; setTimeout(() => otpInput.focus(), 120); }
+      showOnlyStep(verifyStep);
+    };
+    window.LuminaEnterVerifyStep = enterVerifyStep;
+
+    const enterQuickSetupStep = (fbUser, profilePayload, isNew) => {
+      pendingVerifyUser = fbUser;
+      pendingVerifyProfile = profilePayload;
+      isSignupFlow = !!isNew;
+      document.getElementById("auth-overlay")?.classList.remove("hidden");
+      document.getElementById("quick-setup-error")?.classList.add("hidden");
+      showOnlyStep(quickSetupStep);
+    };
+
+    // === DELETE ACCOUNT (Settings Danger Zone — Full Auth + RTDB Wipe & Release Username) ===
+    const delModal = document.getElementById("delete-account-modal");
+    document.getElementById("delete-account-btn")?.addEventListener("click", () => {
+      delModal?.classList.remove("hidden");
+    });
+    document.getElementById("cancel-delete-account-btn")?.addEventListener("click", () => {
+      delModal?.classList.add("hidden");
+    });
+    document.getElementById("confirm-delete-account-btn")?.addEventListener("click", async () => {
+      const btn = document.getElementById("confirm-delete-account-btn");
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Deleting...'; }
+      try {
+        const auth = window.LuminaFirebase?.auth;
+        const db = window.LuminaFirebase?.db;
+        const fbUser = auth?.currentUser;
+        const prof = window.LuminaFirebase?.profile || {};
+        const uid = fbUser?.uid || prof.uid;
+        const uname = (prof.username || "").replace(/^@/, "").toLowerCase();
+
+        // 1. Wipe ALL RTDB nodes owned by this account (using exact `rooms` & `messages` paths!)
+        if (db && uid) {
+          if (uname) await db.ref(`usernames/${uname}`).remove().catch(() => {});
+          await Promise.all([
+            db.ref(`users/${uid}`).remove().catch(() => {}),
+            db.ref(`userRooms/${uid}`).remove().catch(() => {}),
+            db.ref(`contacts/${uid}`).remove().catch(() => {}),
+            db.ref(`blocks/${uid}`).remove().catch(() => {}),
+            db.ref(`userReadState/${uid}`).remove().catch(() => {}),
+            db.ref(`userFavoriteStickers/${uid}`).remove().catch(() => {}),
+            db.ref(`presence/${uid}`).remove().catch(() => {}),
+            db.ref(`loginActivity/${uid}`).remove().catch(() => {}),
+            db.ref(`quickAuthTokens/${uid}`).remove().catch(() => {}),
+          ]);
+          // Wipe statuses owned by uid
+          try {
+            const stSnap = await db.ref("statuses").once("value");
+            const stAll = stSnap.val() || {};
+            const stOps = [];
+            Object.entries(stAll).forEach(([sid, s]) => {
+              if (s && s.uid === uid) stOps.push(db.ref(`statuses/${sid}`).remove().catch(() => {}));
+            });
+            await Promise.all(stOps);
+          } catch (_) {}
+          // Wipe all DM rooms & their messages in `rooms` and `messages`
+          try {
+            const roomsSnap = await db.ref("rooms").once("value");
+            const allRooms = roomsSnap.val() || {};
+            const wipeOps = [];
+            Object.entries(allRooms).forEach(([rid, r]) => {
+              if (!r) return;
+              const isDm = r.type === "dm" || rid.startsWith("dm_");
+              const membersArr = Array.isArray(r.members) ? r.members : (r.members && typeof r.members === "object" ? Object.keys(r.members) : []);
+              const inDmId = rid.startsWith("dm_") && rid.slice(3).split("_").includes(uid);
+              if (membersArr.includes(uid) || inDmId || r.createdBy === uid) {
+                if (isDm) {
+                  wipeOps.push(db.ref(`rooms/${rid}`).remove().catch(() => {}));
+                  wipeOps.push(db.ref(`messages/${rid}`).remove().catch(() => {}));
+                } else if (Array.isArray(r.members)) {
+                  wipeOps.push(db.ref(`rooms/${rid}/members`).set(membersArr.filter((m) => m !== uid)).catch(() => {}));
+                } else if (r.members && typeof r.members === "object") {
+                  wipeOps.push(db.ref(`rooms/${rid}/members/${uid}`).remove().catch(() => {}));
+                }
+              }
+            });
+            await Promise.all(wipeOps);
+          } catch (_) {}
+        }
+
+        // 2. Call Backend Firebase Admin /api/auth/delete-account (unconditionally deletes Firebase Auth user!)
+        let authDeleted = false;
+        if (fbUser) {
+          try {
+            const idToken = await fbUser.getIdToken(true);
+            const delRes = await fetch("https://lumina-edu-lk-core.onrender.com/api/auth/delete-account", {
+              method: "POST",
+              headers: { "Authorization": `Bearer ${idToken}` }
+            });
+            if (delRes.ok) authDeleted = true;
+          } catch (_) {}
+          if (!authDeleted) {
+            try { await fbUser.delete(); authDeleted = true; } catch (_) {}
+          }
+          await auth.signOut().catch(() => {});
+        }
+
+        // 3. Reset chat engine & wipe ALL localStorage / sessionStorage
+        window.LuminaChat?.resetForAccount?.(null);
+        try {
+          Object.keys(localStorage).forEach((k) => {
+            if (k.startsWith("lumina_") || k.startsWith("lai_")) localStorage.removeItem(k);
+          });
+          sessionStorage.clear();
+        } catch (_) {}
+
+        delModal?.classList.add("hidden");
+        window.LuminaToast?.("Account & all chats permanently deleted. Email & username released!");
+        setTimeout(() => window.location.reload(), 650);
+      } catch (err) {
+        window.LuminaToast?.(err?.message || "Could not delete account. Please try again.");
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-trash-can"></i> Yes, Delete'; }
+      }
+    });
+
+    // === FIX SIGN OUT BUTTON & ADD ACCOUNT BUTTON ===
+    document.getElementById("signout-btn")?.addEventListener("click", async () => {
+      window.LuminaChat?.resetForAccount?.(null);
+      await window.LuminaFirebase.signOut?.();
+      lastDotComPopupEmail = "";
+      showOnlyStep(formStep);
+      clearAlerts();
+    });
+
+    window.LuminaOpenAddAccountModal = () => {
+      lastDotComPopupEmail = "";
+      try { localStorage.removeItem(STAY_LOGGED_IN_KEY); } catch (_) {}
+      showOnlyStep(formStep);
+      clearAlerts();
+      document.getElementById("auth-overlay")?.classList.remove("hidden");
+      const loginEmail = document.getElementById("login-email");
+      const loginPwd = document.getElementById("login-password");
+      if (loginEmail) loginEmail.value = "";
+      if (loginPwd) loginPwd.value = "";
+    };
+    document.getElementById("add-switch-account-btn")?.addEventListener("click", () => {
+      window.LuminaOpenAddAccountModal();
+    });
+
+    // === .com EMAIL DETECTION -> SAVED CREDENTIALS POPUP ===
+    const copyTextSafe = async (txt) => {
+      try {
+        await navigator.clipboard.writeText(txt);
+        window.LuminaToast?.("Copied!");
+      } catch (_) {
+        const ta = document.createElement("textarea");
+        ta.value = txt;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+        window.LuminaToast?.("Copied!");
+      }
+    };
+
+    let activePopupCreds = null;
+    const maybeShowSavedCredsPopup = (rawEmail) => {
+      const em = String(rawEmail || "").trim().toLowerCase();
+      if (!em.endsWith(".com") || em === lastDotComPopupEmail) return;
+      const map = loadDeviceCredsMap();
+      const entry = map[em];
+      if (!entry || (!entry.password && !entry.pin)) return;
+      lastDotComPopupEmail = em;
+      activePopupCreds = entry;
+      const emailLbl = document.getElementById("saved-creds-email-label");
+      const pwdVal = document.getElementById("saved-creds-pwd-val");
+      const pinVal = document.getElementById("saved-creds-pin-val");
+      if (emailLbl) emailLbl.textContent = em;
+      if (pwdVal) pwdVal.textContent = entry.password || "Not saved";
+      if (pinVal) pinVal.textContent = entry.pin || "Not set";
+      document.getElementById("saved-creds-popup")?.classList.remove("hidden");
+    };
+
+    document.getElementById("login-email")?.addEventListener("input", (e) => {
+      maybeShowSavedCredsPopup(e.target.value);
+    });
+    document.getElementById("btn-copy-saved-pwd")?.addEventListener("click", () => {
+      if (activePopupCreds?.password) copyTextSafe(activePopupCreds.password);
+    });
+    document.getElementById("btn-copy-saved-pin")?.addEventListener("click", () => {
+      if (activePopupCreds?.pin) copyTextSafe(activePopupCreds.pin);
+    });
+    document.getElementById("btn-copy-saved-both")?.addEventListener("click", () => {
+      if (!activePopupCreds) return;
+      const parts = [];
+      if (activePopupCreds.password) parts.push(`Password: ${activePopupCreds.password}`);
+      if (activePopupCreds.pin) parts.push(`PIN: ${activePopupCreds.pin}`);
+      if (parts.length) copyTextSafe(parts.join(" | "));
+    });
+    document.getElementById("btn-okay-lumina")?.addEventListener("click", () => {
+      document.getElementById("saved-creds-popup")?.classList.add("hidden");
+    });
+
+    // === BIOMETRICS & PIN MANAGER (Settings + Unauthenticated Login Redirect) ===
+    const openBiometricsManager = ({ fromLogin }) => {
+      bioSetupFromLogin = !!fromLogin;
+      const overlay = document.getElementById("biometrics-setup-overlay");
+      const unauthBox = document.getElementById("bio-unauth-creds-box");
+      const statusEl = document.getElementById("bio-mgr-status");
+      const bottomNav = document.querySelector(".bottom-nav, nav.mobile-nav, #bottom-nav");
+      if (statusEl) {
+        if (hasNativeBiometricBridge()) {
+          statusEl.style.color = "#4ade80";
+          statusEl.textContent = "✓ Native Face ID / Fingerprint Bridge Ready";
+        } else {
+          statusEl.textContent = "";
+          statusEl.style.color = "#f5b942";
+        }
+      }
+      ["bio-mgr-pin1", "bio-mgr-pin2", "bio-setup-password"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+      });
+
+      if (bioSetupFromLogin) {
+        // Hide bottom nav ONLY for unauthenticated setup from Login page
+        if (bottomNav) bottomNav.style.display = "none";
+        document.getElementById("auth-overlay")?.classList.add("hidden");
+        unauthBox?.classList.remove("hidden");
+      } else {
+        unauthBox?.classList.add("hidden");
+      }
+      overlay?.classList.remove("hidden");
+    };
+
+    const closeBiometricsManager = () => {
+      const overlay = document.getElementById("biometrics-setup-overlay");
+      const bottomNav = document.querySelector(".bottom-nav, nav.mobile-nav, #bottom-nav");
+      overlay?.classList.add("hidden");
+      if (bottomNav) bottomNav.style.display = "";
+      if (bioSetupFromLogin) {
+        // Return straight back to Login page (unauthenticated flow ONLY)
+        document.getElementById("auth-overlay")?.classList.remove("hidden");
+        showOnlyStep(formStep);
+      }
+      // When logged in (from Settings), stays on Settings — NEVER goes to Login!
+    };
+
+    document.getElementById("open-biometrics-settings-btn")?.addEventListener("click", () => {
+      openBiometricsManager({ fromLogin: false });
+    });
+    document.getElementById("bio-setup-back-btn")?.addEventListener("click", closeBiometricsManager);
+
+    document.getElementById("btn-go-add-biometrics")?.addEventListener("click", () => {
+      document.getElementById("no-bio-redirect-popup")?.classList.add("hidden");
+      openBiometricsManager({ fromLogin: true });
+    });
+    document.getElementById("btn-close-no-bio-popup")?.addEventListener("click", () => {
+      document.getElementById("no-bio-redirect-popup")?.classList.add("hidden");
+    });
+
+    const resolveBiometricsTargetUser = async () => {
+      if (!bioSetupFromLogin && window.LuminaFirebase.auth?.currentUser) {
+        return { user: window.LuminaFirebase.auth.currentUser, rawPwd: "" };
+      }
+      const em = (document.getElementById("bio-setup-email")?.value || "").trim().toLowerCase();
+      const pw = document.getElementById("bio-setup-password")?.value || "";
+      if (!em || !pw) throw new Error("Please enter your account email and password first.");
+      const cred = await window.LuminaFirebase.auth.signInWithEmailAndPassword(em, pw);
+      saveDeviceCreds(em, pw, "");
+      return { user: cred.user, rawPwd: pw };
+    };
+
+    document.getElementById("bio-mgr-scan-btn")?.addEventListener("click", async () => {
+      const st = document.getElementById("bio-mgr-status");
+      const btn = document.getElementById("bio-mgr-scan-btn");
+      if (st) { st.style.color = "#f5b942"; st.textContent = "Waiting for Face ID / Fingerprint..."; }
+      if (btn) btn.disabled = true;
+      try {
+        const { user } = await resolveBiometricsTargetUser();
+        const credIdB64 = await createPlatformBiometric(user.uid, user.email, user.displayName || "Lumina Student");
+        await registerQuickOnBackend(user, "biometric", { credIdB64, name: user.displayName || "Lumina Student" });
+        if (st) { st.style.color = "#4ade80"; st.textContent = "✓ Face ID / Fingerprint saved successfully!"; }
+        window.LuminaToast?.("Face ID / Fingerprint saved!");
+        if (bioSetupFromLogin) {
+          bioSetupFromLogin = false;
+          const bottomNav = document.querySelector(".bottom-nav, nav.mobile-nav, #bottom-nav");
+          if (bottomNav) bottomNav.style.display = "";
+          document.getElementById("biometrics-setup-overlay")?.classList.add("hidden");
+          await finishAuthenticatedLogin(user, { email: user.email, name: user.displayName || "Lumina Student" }, false);
+        }
+      } catch (err) {
+        if (st) { st.style.color = "#f87171"; st.textContent = err?.message || "Could not register biometrics."; }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    document.getElementById("bio-mgr-save-pin-btn")?.addEventListener("click", async () => {
+      const st = document.getElementById("bio-mgr-status");
+      const btn = document.getElementById("bio-mgr-save-pin-btn");
+      const p1 = (document.getElementById("bio-mgr-pin1")?.value || "").replace(/\D/g, "");
+      const p2 = (document.getElementById("bio-mgr-pin2")?.value || "").replace(/\D/g, "");
+      if (p1.length < 4 || p1.length > 6) {
+        if (st) { st.style.color = "#f87171"; st.textContent = "Please enter a 4 to 6 digit PIN."; }
+        return;
+      }
+      if (p1 !== p2) {
+        if (st) { st.style.color = "#f87171"; st.textContent = "PIN numbers do not match."; }
+        return;
+      }
+      if (st) { st.style.color = "#f5b942"; st.textContent = "Saving PIN..."; }
+      if (btn) btn.disabled = true;
+      try {
+        const { user, rawPwd } = await resolveBiometricsTargetUser();
+        const pinHash = await sha256Hex(`${user.uid}:${p1}`);
+        await registerQuickOnBackend(user, "pin", { pinHash, name: user.displayName || "Lumina Student" });
+        saveDeviceCreds(user.email, rawPwd, p1);
+        if (st) { st.style.color = "#4ade80"; st.textContent = "✓ PIN saved successfully!"; }
+        window.LuminaToast?.("PIN saved for 1-tap login!");
+        if (bioSetupFromLogin) {
+          bioSetupFromLogin = false;
+          const bottomNav = document.querySelector(".bottom-nav, nav.mobile-nav, #bottom-nav");
+          if (bottomNav) bottomNav.style.display = "";
+          document.getElementById("biometrics-setup-overlay")?.classList.add("hidden");
+          await finishAuthenticatedLogin(user, { email: user.email, name: user.displayName || "Lumina Student" }, false);
+        }
+      } catch (err) {
+        if (st) { st.style.color = "#f87171"; st.textContent = err?.message || "Could not save PIN."; }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    // Mandatory Biometric button INSIDE Sign Up form
+    document.getElementById("signup-bio-register-btn")?.addEventListener("click", async () => {
+      clearAlerts();
+      const email = (document.getElementById("auth-email")?.value || "").trim().toLowerCase() || "student@lumina.lk";
+      const name = (document.getElementById("auth-name")?.value || "").trim() || "Lumina Student";
+      const statusEl = document.getElementById("signup-bio-status");
+      try {
+        signupBioCredIdB64 = await createPlatformBiometric("signup_" + email, email, name);
+        if (statusEl) {
+          statusEl.textContent = "✓ Face ID / Fingerprint scanned & ready!";
+          statusEl.style.display = "block";
+        }
+        window.LuminaToast?.("Face ID / Fingerprint scanned!");
+      } catch (err) {
+        showErr(err?.message || "Biometric scan failed. You can enter a 4–6 digit PIN instead.");
+      }
+    });
+
+    // Tab switching
+    document.querySelectorAll("[data-auth-mode]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll("[data-auth-mode]").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        mode = tab.dataset.authMode;
+        document.getElementById("login-fields")?.classList.toggle("hidden", mode !== "login");
+        document.getElementById("signup-fields")?.classList.toggle("hidden", mode !== "signup");
+        quickLoginSection?.classList.toggle("hidden", mode !== "login");
+        quickPinPanel?.classList.add("hidden");
+        clearAlerts();
+        if (mode === "signup") {
+          if (submitLabel) submitLabel.textContent = "Send 6-Digit Verification Code";
+          if (submitIcon) submitIcon.className = "fa-solid fa-paper-plane";
+        } else {
+          if (submitLabel) submitLabel.textContent = "Log In";
+          if (submitIcon) submitIcon.className = "fa-solid fa-right-to-bracket";
+        }
+      });
+    });
+
+    // Main submit (Login / Sign Up)
+    document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearAlerts();
+      if (!window.LuminaFirebase.isLive || !window.LuminaFirebase.auth) {
+        return showErr("Firebase Authentication is not configured yet.");
+      }
+      const auth = window.LuminaFirebase.auth;
+
+      if (mode === "signup") {
+        const name = (document.getElementById("auth-name")?.value || "").trim();
+        const username = (document.getElementById("auth-username")?.value || "").trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+        const phone = (document.getElementById("auth-phone")?.value || "").trim();
+        const batchYear = (document.getElementById("auth-batch-year")?.value || "").trim();
+        const email = (document.getElementById("auth-email")?.value || "").trim().toLowerCase();
+        const password = document.getElementById("auth-password")?.value || "";
+        const hidePhone = !!document.getElementById("auth-hide-phone")?.checked;
+        const hideEmail = !!document.getElementById("auth-hide-email")?.checked;
+        const pinVal = (document.getElementById("signup-pin-input")?.value || "").replace(/\D/g, "");
+
+        if (!name || !username || !phone || !batchYear || !email || !password) {
+          return showErr("Please fill in all required fields.");
+        }
+        if (!/^07\d{8}$/.test(phone)) {
+          showInvalidPhonePopup();
+          return;
+        }
+        if (password.length < 6) {
+          return showErr("Password must be at least 6 characters.");
+        }
+        signupChosenPin = "";
+        signupRawPassword = password;
+
+        if (submitBtn) submitBtn.disabled = true;
+        if (submitLabel) submitLabel.textContent = "Creating account...";
+        try {
+          if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+            const unameSnap = await window.LuminaFirebase.db.ref(`usernames/${username}`).once("value").catch(() => null);
+            if (unameSnap && unameSnap.exists()) {
+              throw new Error(`Username "@${username}" is already taken. Please choose another username.`);
+            }
+          }
+          // CRITICAL FIX: Save pending profile BEFORE createUser so onAuthStateChanged never falls back to "Lumina Student"!
+          const pendingProf = { name, username, phone, hidePhone, hideEmail, batchYear, email, bio: `A/L ${batchYear} Student` };
+          localStorage.setItem("lumina_pending_v10_profile", JSON.stringify(pendingProf));
+
+          await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
+          const cred = await auth.createUserWithEmailAndPassword(email, password);
+          const user = cred.user;
+          try { await user.updateProfile({ displayName: name }); } catch (_) {}
+          if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+            await window.LuminaFirebase.db.ref(`users/${user.uid}`).update({
+              uid: user.uid, ...pendingProf, emailVerified: false, lastSeen: window.firebase?.database?.ServerValue?.TIMESTAMP || Date.now()
+            }).catch(() => {});
+            await window.LuminaFirebase.db.ref(`usernames/${username}`).set(user.uid).catch(() => {});
+          }
+
+          await callAuthApi("/api/auth/send-otp", { email, name, purpose: "signup", uid: user.uid });
+          enterVerifyStep(user, pendingProf, true, "Verification Code Sent, Please Check Your Emails");
+        } catch (err) {
+          if (err?.code === "auth/email-already-in-use") {
+            showErr("This email already has an account. Switch to the Log In tab.");
+          } else {
+            showErr(err?.message || "Could not create account.");
+          }
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+          if (submitLabel) submitLabel.textContent = mode === "signup" ? "Send 6-Digit Verification Code" : "Log In";
+        }
+      } else {
+        const email = (document.getElementById("login-email")?.value || "").trim().toLowerCase();
+        const password = document.getElementById("login-password")?.value || "";
+        if (!email || !password) {
+          return showErr("Please enter your email address and password.");
+        }
+        if (submitBtn) submitBtn.disabled = true;
+        if (submitLabel) submitLabel.textContent = "Checking account...";
+        try {
+          const cred = await auth.signInWithEmailAndPassword(email, password);
+          const user = cred.user;
+          saveDeviceCreds(email, password, "");
+          let savedProf = {};
+          try {
+            const snap = await window.LuminaFirebase.db.ref(`users/${user.uid}`).once("value");
+            savedProf = snap.val() || {};
+          } catch (_) {}
+          if (!savedProf.name) {
+            try { savedProf = { ...JSON.parse(localStorage.getItem("lumina_pending_v10_profile") || "{}"), ...savedProf }; } catch (_) {}
+          }
+          if (!user.emailVerified) {
+            await callAuthApi("/api/auth/send-otp", { email: user.email, name: savedProf.name || user.displayName || "Student", purpose: "signup", uid: user.uid });
+            enterVerifyStep(user, { ...savedProf, email: user.email, name: savedProf.name || user.displayName || "Lumina Student" }, false, "Verification Code Sent, Please Check Your Emails");
+          } else {
+            await finishAuthenticatedLogin(user, { ...savedProf, email: user.email, name: savedProf.name || user.displayName || "Lumina Student" }, false);
+          }
+        } catch (err) {
+          showErr(err?.code === "auth/invalid-credential" || err?.code === "auth/wrong-password"
+            ? "Incorrect email or password. Try again or tap Forgot password?."
+            : (err?.message || "Could not sign in."));
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+          if (submitLabel) submitLabel.textContent = "Log In";
+        }
+      }
+    });
+
+    // STEP 2: Verify 6-Digit Email OTP
+    document.getElementById("verify-check-btn")?.addEventListener("click", async () => {
+      const vErr = document.getElementById("verify-error");
+      const btn = document.getElementById("verify-check-btn");
+      vErr?.classList.add("hidden");
+      const code = (document.getElementById("verify-otp-input")?.value || "").replace(/\D/g, "");
+      if (code.length !== 6) {
+        setVerifyInlineStatus("Code invalid", "error");
+        return;
+      }
+      if (!pendingVerifyUser) return;
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Verifying...'; }
+      try {
+        await callAuthApi("/api/auth/verify-otp", {
+          email: pendingVerifyUser.email || pendingVerifyProfile?.email || "",
+          code,
+          uid: pendingVerifyUser.uid,
+        });
+        setVerifyInlineStatus("Code verified!", "ok");
+        try { await pendingVerifyUser.reload(); } catch (_) {}
+        try { await pendingVerifyUser.getIdToken(true); } catch (_) {}
+
+        // Auto-register the Biometric / PIN chosen during Sign Up!
+        if (signupBioCredIdB64) {
+          try {
+            await registerQuickOnBackend(pendingVerifyUser, "biometric", { credIdB64: signupBioCredIdB64 });
+          } catch (_) {}
+        }
+        if (signupChosenPin && signupChosenPin.length >= 4) {
+          try {
+            const pinHash = await sha256Hex(`${pendingVerifyUser.uid}:${signupChosenPin}`);
+            await registerQuickOnBackend(pendingVerifyUser, signupBioCredIdB64 ? "biometric" : "pin", {
+              credIdB64: signupBioCredIdB64,
+              pinHash,
+            });
+            saveDeviceCreds(pendingVerifyUser.email, signupRawPassword, signupChosenPin);
+          } catch (_) {}
+        }
+
+        await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
+      } catch (err) {
+        setVerifyInlineStatus("Code invalid", "error");
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-check-double"></i> Verify 6-Digit Code'; }
+      }
+    });
+
+    document.getElementById("verify-resend-btn")?.addEventListener("click", async () => {
+      if (!pendingVerifyUser || resendCooldownTimer) return;
+      const btn = document.getElementById("verify-resend-btn");
+      const vErr = document.getElementById("verify-error");
+      vErr?.classList.add("hidden");
+      setVerifyInlineStatus("Resending verification code...", "gold");
+      if (btn) btn.disabled = true;
+      try {
+        await callAuthApi("/api/auth/send-otp", {
+          email: pendingVerifyUser.email || pendingVerifyProfile?.email || "",
+          name: pendingVerifyProfile?.name || pendingVerifyUser.displayName || "Student",
+          purpose: "signup",
+          uid: pendingVerifyUser.uid,
+        });
+        setVerifyInlineStatus("Verification Code Sent, Please Check Your Emails", "ok");
+        let secs = 45;
+        if (btn) { btn.disabled = true; btn.textContent = `Resend (${secs}s)`; }
+        resendCooldownTimer = setInterval(() => {
+          secs -= 1;
+          if (secs <= 0) {
+            clearInterval(resendCooldownTimer);
+            resendCooldownTimer = null;
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Resend Code'; }
+          } else if (btn) {
+            btn.textContent = `Resend (${secs}s)`;
+          }
+        }, 1000);
+      } catch (err) {
+        setVerifyInlineStatus(err?.message || "Could not resend code.", "error");
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Resend Code'; }
+      }
+    });
+
+    document.getElementById("verify-back-btn")?.addEventListener("click", () => {
+      showOnlyStep(formStep);
+    });
+
+    // STEP 3 fallback handlers (if user reached quickSetupStep)
+    document.getElementById("btn-register-biometric")?.addEventListener("click", async () => {
+      const qErr = document.getElementById("quick-setup-error");
+      const btn = document.getElementById("btn-register-biometric");
+      qErr?.classList.add("hidden");
+      if (!pendingVerifyUser) return;
+      if (btn) btn.disabled = true;
+      try {
+        const credIdB64 = await createPlatformBiometric(pendingVerifyUser.uid, pendingVerifyUser.email, pendingVerifyProfile?.name);
+        await registerQuickOnBackend(pendingVerifyUser, "biometric", { credIdB64 });
+        await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
+      } catch (err) {
+        if (qErr) { qErr.textContent = err?.message || "Could not register biometrics."; qErr.classList.remove("hidden"); }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btn-register-pin")?.addEventListener("click", async () => {
+      const qErr = document.getElementById("quick-setup-error");
+      const btn = document.getElementById("btn-register-pin");
+      qErr?.classList.add("hidden");
+      if (!pendingVerifyUser) return;
+      const pin1 = (document.getElementById("setup-pin-input")?.value || "").replace(/\D/g, "");
+      const pin2 = (document.getElementById("setup-pin-confirm")?.value || "").replace(/\D/g, "");
+      if (pin1.length < 4 || pin1.length > 6) {
+        if (qErr) { qErr.textContent = "Please enter a 4 to 6 digit PIN number."; qErr.classList.remove("hidden"); }
+        return;
+      }
+      if (pin1 !== pin2) {
+        if (qErr) { qErr.textContent = "PIN numbers do not match."; qErr.classList.remove("hidden"); }
+        return;
+      }
+      if (btn) btn.disabled = true;
+      try {
+        const pinHash = await sha256Hex(`${pendingVerifyUser.uid}:${pin1}`);
+        await registerQuickOnBackend(pendingVerifyUser, "pin", { pinHash });
+        saveDeviceCreds(pendingVerifyUser.email, signupRawPassword, pin1);
+        await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
+      } catch (err) {
+        if (qErr) { qErr.textContent = err?.message || "Could not save PIN."; qErr.classList.remove("hidden"); }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    // QUICK LOGIN (Returning Users — Zero Email Typing Needed!)
+    const executeQuickFirebaseLogin = async (vault, pinHashOverride = null) => {
+      showLoggingInPopup(vault.name || "Student");
+      try {
+        const res = await callAuthApi("/api/auth/quick-login-token", {
+          uid: vault.uid,
+          device_id: vault.deviceId,
+          quick_secret: vault.quickSecret,
+          pin_hash: pinHashOverride || undefined,
+        });
+        const cred = await window.LuminaFirebase.auth.signInWithCustomToken(res.custom_token);
+        const user = cred.user;
+        let savedProf = {};
+        try {
+          const snap = await window.LuminaFirebase.db.ref(`users/${user.uid}`).once("value");
+          savedProf = snap.val() || {};
+        } catch (_) {}
+        await finishAuthenticatedLogin(user, { ...savedProf, email: user.email || vault.email, name: savedProf.name || vault.name || "Lumina Student" }, false);
+      } catch (err) {
+        hideLoggingInPopup();
+        showErr(err?.message || "Quick login failed. Please log in with Email & Password.");
+      }
+    };
+
+    const openQuickPinForVault = (vault) => {
+      activeQuickVaultTarget = vault;
+      const lbl = document.getElementById("quick-pin-account-label");
+      if (lbl) {
+        lbl.textContent = vault?.name ? `Enter PIN for ${vault.name}` : "Enter your saved PIN (no email needed)";
+      }
+      quickPinPanel?.classList.remove("hidden");
+      const pIn = document.getElementById("quick-pin-login-input");
+      if (pIn) { pIn.value = ""; setTimeout(() => pIn.focus(), 80); }
+    };
+
+    const unlockSelectedVault = async (vault) => {
+      activeQuickVaultTarget = vault;
+      clearAlerts();
+      if (!vault || !vault.uid || !vault.quickSecret) {
+        document.getElementById("no-bio-redirect-popup")?.classList.remove("hidden");
+        return;
+      }
+      // If account only has PIN registered
+      if ((vault.mode === "pin" && !vault.credIdB64) || !vault.credIdB64) {
+        openQuickPinForVault(vault);
+        return;
+      }
+      // 1. Native iOS IPA (Face ID / Touch ID) or Android APK (BiometricPrompt)
+      if (hasNativeBiometricBridge()) {
+        try {
+          const res = await window.LuminaNativeBiometric.authenticate(`Unlock ${vault.name || "Lumina Edu LK"}`);
+          if (!res || !res.success) throw new Error(res?.error || "Face ID / Fingerprint scan cancelled.");
+          upsertQuickAccount(vault);
+          await executeQuickFirebaseLogin(vault);
+          return;
+        } catch (err) {
+          if (vault.pinHash) {
+            openQuickPinForVault(vault);
+          } else {
+            showErr(err?.message || "Biometric verification cancelled.");
+          }
+          return;
+        }
+      }
+      // 2. If saved via native app but opened in a web browser, fall back to PIN if available
+      if (String(vault.credIdB64).startsWith("native_bio_")) {
+        if (vault.pinHash) {
+          openQuickPinForVault(vault);
+          return;
+        }
+        showErr("Please unlock inside the Lumina app or add a PIN in Settings.");
+        return;
+      }
+      // 3. Standard WebAuthn browser verification
+      if (!window.PublicKeyCredential || !navigator.credentials?.get) {
+        if (vault.pinHash) {
+          openQuickPinForVault(vault);
+          return;
+        }
+        document.getElementById("no-bio-redirect-popup")?.classList.remove("hidden");
+        return;
+      }
+      try {
+        const challenge = new Uint8Array(32);
+        window.crypto.getRandomValues(challenge);
+        const assertion = await navigator.credentials.get({
+          publicKey: {
+            challenge,
+            rpId: window.location.hostname,
+            allowCredentials: [{ type: "public-key", id: b64ToBuf(vault.credIdB64) }],
+            userVerification: "required",
+            timeout: 60000,
+          },
+        });
+        if (!assertion) throw new Error("Scan cancelled.");
+        upsertQuickAccount(vault);
+        await executeQuickFirebaseLogin(vault);
+      } catch (err) {
+        if (vault.pinHash) {
+          openQuickPinForVault(vault);
+        } else {
+          showErr(err?.name === "NotAllowedError" ? "Face ID / Fingerprint scan cancelled." : (err?.message || "Biometric verification failed."));
+        }
+      }
+    };
+
+    const showQuickAccountPicker = (accounts) => {
+      const modal = document.getElementById("quick-account-picker-modal");
+      const listEl = document.getElementById("quick-account-picker-list");
+      if (!modal || !listEl) return unlockSelectedVault(accounts[0]);
+      listEl.innerHTML = "";
+      accounts.forEach((acc) => {
+        const initial = String(acc.name || acc.email || "L").trim().charAt(0).toUpperCase();
+        const badges = [];
+        if (acc.credIdB64) badges.push("Face ID / Fingerprint");
+        if (acc.pinHash) badges.push("PIN");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn-glass";
+        btn.style.cssText = "width:100%;display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:14px;text-align:left;border:1px solid rgba(255,255,255,0.12);";
+        btn.innerHTML = `
+          <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#f59e0b);color:#111;font-weight:800;font-size:1rem;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${initial}</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:700;font-size:0.92rem;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${String(acc.name || "Lumina Student").replace(/</g, "&lt;")}</div>
+            <div style="font-size:0.76rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${String(acc.email || "").replace(/</g, "&lt;")}</div>
+            <div style="font-size:0.7rem;color:var(--accent);font-weight:700;margin-top:2px;">${badges.join(" • ") || "Quick Login"}</div>
+          </div>
+          <i class="fa-solid fa-chevron-right" style="color:var(--text-secondary);font-size:0.85rem;"></i>
+        `;
+        btn.onclick = () => {
+          modal.classList.add("hidden");
+          unlockSelectedVault(acc);
+        };
+        listEl.appendChild(btn);
+      });
+      modal.classList.remove("hidden");
+    };
+
+    document.getElementById("close-quick-account-picker")?.addEventListener("click", () => {
+      document.getElementById("quick-account-picker-modal")?.classList.add("hidden");
+    });
+
+    document.getElementById("btn-quick-login-trigger")?.addEventListener("click", async () => {
+      clearAlerts();
+      const accounts = loadQuickAccounts();
+      if (!accounts.length) {
+        document.getElementById("no-bio-redirect-popup")?.classList.remove("hidden");
+        return;
+      }
+      if (accounts.length === 1) {
+        await unlockSelectedVault(accounts[0]);
+      } else {
+        showQuickAccountPicker(accounts);
+      }
+    });
+
+    document.getElementById("btn-quick-pin-cancel")?.addEventListener("click", () => {
+      quickPinPanel?.classList.add("hidden");
+    });
+
+    document.getElementById("btn-quick-pin-submit")?.addEventListener("click", async () => {
+      clearAlerts();
+      const vault = activeQuickVaultTarget || loadQuickVault();
+      if (!vault) {
+        document.getElementById("no-bio-redirect-popup")?.classList.remove("hidden");
+        return;
+      }
+      const pin = (document.getElementById("quick-pin-login-input")?.value || "").replace(/\D/g, "");
+      if (pin.length < 4) return showErr("Please enter your PIN.");
+      const pinHash = await sha256Hex(`${vault.uid}:${pin}`);
+      if (vault.pinHash && pinHash !== vault.pinHash) {
+        return showRedPopup("Incorrect PIN. Please try again.");
+      }
+      quickPinPanel?.classList.add("hidden");
+      upsertQuickAccount(vault);
+      await executeQuickFirebaseLogin(vault, pinHash);
+    });
+
+    // STEP 4: Forgot Password with 6-Digit Email Code + Red Popup if Email Empty
+    document.getElementById("auth-forgot-pwd-btn")?.addEventListener("click", async () => {
+      clearAlerts();
+      const email = (document.getElementById("login-email")?.value || "").trim().toLowerCase();
+      if (!email) {
+        showRedPopup("Please Type Your Email Address");
+        document.getElementById("login-email")?.focus();
+        return;
+      }
+      const btn = document.getElementById("auth-forgot-pwd-btn");
+      if (btn) btn.disabled = true;
+      showInfo("Sending 6-digit password reset code...");
+      try {
+        await callAuthApi("/api/auth/send-otp", { email, purpose: "reset" });
+        resetEmailTarget = email;
+        const disp = document.getElementById("reset-email-display");
+        if (disp) disp.textContent = email;
+        document.getElementById("reset-error")?.classList.add("hidden");
+        ["reset-otp-input", "reset-new-password", "reset-confirm-password"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.value = "";
+        });
+        clearAlerts();
+        showOnlyStep(resetStep);
+      } catch (err) {
+        try {
+          await window.LuminaFirebase.auth.sendPasswordResetEmail(email);
+          clearAlerts();
+          showInfo("Password reset verification email sent! Please check your inbox (and Spam folder) to change your password.");
+        } catch (fbErr) {
+          showErr(fbErr?.message || err?.message || "Could not send password reset email.");
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btn-reset-confirm")?.addEventListener("click", async () => {
+      const rErr = document.getElementById("reset-error");
+      const btn = document.getElementById("btn-reset-confirm");
+      rErr?.classList.add("hidden");
+      const code = (document.getElementById("reset-otp-input")?.value || "").replace(/\D/g, "");
+      const p1 = document.getElementById("reset-new-password")?.value || "";
+      const p2 = document.getElementById("reset-confirm-password")?.value || "";
+      if (code.length !== 6) {
+        if (rErr) { rErr.textContent = "Code invalid"; rErr.classList.remove("hidden"); }
+        return;
+      }
+      if (p1.length < 6) {
+        if (rErr) { rErr.textContent = "New password must be at least 6 characters."; rErr.classList.remove("hidden"); }
+        return;
+      }
+      if (p1 !== p2) {
+        if (rErr) { rErr.textContent = "Passwords do not match."; rErr.classList.remove("hidden"); }
+        return;
+      }
+      if (btn) btn.disabled = true;
+      try {
+        await callAuthApi("/api/auth/reset-password", { email: resetEmailTarget, code, new_password: p1 });
+        saveDeviceCreds(resetEmailTarget, p1, "");
+        showOnlyStep(formStep);
+        const loginEmailEl = document.getElementById("login-email");
+        if (loginEmailEl) loginEmailEl.value = resetEmailTarget;
+        showInfo("Password updated! Log in with your new password.");
+        window.LuminaToast?.("Password reset successfully!");
+      } catch (err) {
+        if (rErr) { rErr.textContent = "Code invalid"; rErr.classList.remove("hidden"); }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btn-reset-resend")?.addEventListener("click", async () => {
+      if (!resetEmailTarget) return;
+      const rErr = document.getElementById("reset-error");
+      rErr?.classList.add("hidden");
+      try {
+        await callAuthApi("/api/auth/send-otp", { email: resetEmailTarget, purpose: "reset" });
+        window.LuminaToast?.("Verification Code Sent, Please Check Your Emails");
+      } catch (err) {
+        if (rErr) { rErr.textContent = err?.message || "Could not resend code."; rErr.classList.remove("hidden"); }
+      }
+    });
+
+    document.getElementById("btn-reset-back")?.addEventListener("click", () => {
+      showOnlyStep(formStep);
+    });
+  }
+
+  function hideSplash() {
+    const splash = document.getElementById("lumina-splash");
+    if (splash) {
+      splash.classList.add("fade-out");
+      setTimeout(() => splash.remove(), 450);
+    }
+  }
+
+  function boot() {
+    try { applyUiDesign(getUiDesign());
+    applyCardGraphicDesign(getCardGraphicDesign());
+    initHomeThemePicker(); } catch (e) { console.error(e); }
+    try { syncAdminButtonVisibility(null); } catch (e) { console.error(e); }
+    
+    
+    try { bindGlobalUI(); } catch (e) { console.error(e); }
+    try { initAnimations(); } catch (e) { console.error(e); }
+    // Render Classes & Footer immediately in 0ms so Home screen is NEVER blank!
+    try { renderClassesStage(); } catch (e) { console.error(e); }
+    try { renderHomeFooterWidgets(); } catch (e) { console.error(e); }
+    setTimeout(hideSplash, 2200);
+
+    window.LuminaFirebase.init();
+    window.LuminaFirebase.onReady((user, profile) => {
+      applyProfileToUI(profile);
+
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        /* standalone chat mode: LMS resources listener removed */
+        /* standalone chat mode: LMS tutes listener removed */
+        window.LuminaFirebase.db.ref("config").on("value", (snap) => {
+          applyRemoteConfig(snap.val());
+          renderClassesStage();
+          renderHomeFooterWidgets();
+        });
+        const uidNow = window.LuminaFirebase.auth?.currentUser?.uid;
+        if (uidNow) {
+          window.LuminaFirebase.db.ref(`users/${uidNow}/cardGraphicDesign`).on("value", (snap) => {
+            const val = snap.val();
+            const adminPref = readAdminCardPref();
+            if (val && val.id && Number(val.updatedAt || 0) >= adminPref.updatedAt) {
+              applyUserCardGraphicDesign(val.id, { skipFirebase: true, updatedAt: val.updatedAt });
+            } else {
+              document.documentElement.dataset.cardDesign = getCardGraphicDesign();
+              renderSettingsCardDesignPicker();
+            }
+          });
+        }
+        try {
+          if (localStorage.getItem("lumina_app_ver") !== "13.1") {
+            localStorage.setItem("lumina_app_ver", "13.1");
+            if ("caches" in window) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {});
+          }
+        } catch {}
+      }
+
+      renderClassesStage();
+      renderHomeFooterWidgets();
+      window.LuminaChat.init(profile);
+      switchView("messages");
+      /* standalone chat mode: admin panel removed */
+      hideSplash();
+
+      const info = getInfoBoxConfig();
+      const seenVersion = localStorage.getItem("lumina_seen_info_v");
+      if (info.enabled && String(info.version) !== seenVersion) {
+        openTrilingualInfoBox();
+        localStorage.setItem("lumina_seen_info_v", String(info.version));
+      }
+    });
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./firebase-messaging-sw.js").catch(() => {});
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", boot);
+
+  function navigateToLesson({ subject, teacherId, lessonId, lessonName, year, category } = {}) {
+    const teachers = window.LuminaSyllabus?.teachers || [];
+    let resolvedTeacher = teachers.find((t) => t.id === teacherId);
+    if (!resolvedTeacher && subject) {
+      const subLower = String(subject).toLowerCase();
+      resolvedTeacher = teachers.find((t) =>
+        t.subjectId === subLower || t.subjectName.toLowerCase().includes(subLower)
+      );
+    }
+    const resolvedTeacherId = resolvedTeacher?.id || teachers[0]?.id || "phy_anuradha";
+    const resolvedSubject = resolvedTeacher?.subjectId || subject || "physics";
+    let resolvedLessonId = lessonId || null;
+    if (!resolvedLessonId && lessonName) {
+      const syl = getSyllabusForSubject(resolvedSubject) || [];
+      const q = String(lessonName).toLowerCase();
+      const hit = syl.find((l) => l.title.toLowerCase().includes(q) || l.id.toLowerCase() === q);
+      if (hit) resolvedLessonId = hit.id;
+    }
+    const cleanCat = String(category || "theory").toLowerCase().replace(/\s+/g, "_");
+    const resolvedCategory = ["theory", "revision", "rapid_revision", "papers"].includes(cleanCat) ? cleanCat : "theory";
+    navState = {
+      year: year || "2026",
+      category: resolvedCategory,
+      teacherId: resolvedTeacherId,
+      paperSubtype: null,
+      lessonId: resolvedLessonId
+    };
+    switchView("home");
+    renderClassesStage();
+    updateBackButton();
+  }
+
+  return {
+    navigateToLesson,
+    getVisibilityConfig,
+    saveVisibilityConfig,
+    getSyllabusForSubject,
+    saveSyllabusForSubject,
+    getIntegrations,
+    saveIntegrations,
+    getSocialAndDownloadLinks,
+    saveSocialAndDownloadLinks,
+    getInfoBoxConfig,
+    saveInfoBoxConfig,
+    getUiDesign,
+    saveUiDesign,
+    applyUiDesign,
+    getCardGraphicDesign,
+    saveCardGraphicDesign,
+    applyCardGraphicDesign,
+    applyUserCardGraphicDesign,
+    applyUiColor,
+    saveUiColor,
+    switchView,
+    updateBackButton,
+    openOnboardingModal,
+    onAccountSwitched,
+    renderAccountSwitcher,
+    showSwitchSuccessPopup,
+    pushModalHistory: pushNavHistory
+  };
+})();
+
+// ---- v7.2 Native App Browser OAuth Handoff (?native_login=sid) ----
+(function initNativeLoginHandoff() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const sid = params.get("native_login");
+    if (!sid || window.LuminaNative?.isElectron) return;
+    const renderHandoffOverlay = () => {
+      if (document.getElementById("lumina-native-handoff")) return;
+      const ov = document.createElement("div");
+      ov.id = "lumina-native-handoff";
+      ov.style.cssText = "position:fixed;inset:0;z-index:999999;background:radial-gradient(circle at top,#0b1d3a,#040814 75%);display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,sans-serif;color:#f8fafc;";
+      ov.innerHTML = `
+        <div style="width:100%;max-width:400px;background:rgba(15,23,42,0.86);border:1px solid rgba(56,189,248,0.35);border-radius:26px;padding:28px 24px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.6);backdrop-filter:blur(20px);">
+          <img src="./assets/lumina-logo.png" alt="Lumina Edu LK" style="width:68px;height:68px;border-radius:18px;margin-bottom:14px;box-shadow:0 10px 28px rgba(56,189,248,0.35);" />
+          <h2 style="margin:0 0 8px;font-size:1.35rem;">Lumina Chat & AI Sign-In</h2>
+          <p id="nh-status" style="margin:0 0 20px;font-size:0.9rem;color:#cbd5e1;line-height:1.5;">
+            ඔයාගේ Google account එක select කරලා Lumina Edu LK Desktop App එකට ආරක්ෂිතව log වෙන්න.
+          </p>
+          <button id="nh-google-btn" type="button" style="width:100%;padding:13px 18px;border-radius:999px;border:none;background:linear-gradient(135deg,#0ea5e9,#2563eb);color:#fff;font-weight:700;font-size:0.95rem;cursor:pointer;box-shadow:0 10px 26px rgba(14,165,233,0.4);">
+            Continue with Google
+          </button>
+        </div>
+      `;
+      document.body.appendChild(ov);
+      const btn = document.getElementById("nh-google-btn");
+      const status = document.getElementById("nh-status");
+      btn.onclick = async () => {
+        btn.disabled = true;
+        btn.textContent = "Signing in...";
+        try {
+          if (!window.LuminaFirebase?.auth) window.LuminaFirebase?.init?.();
+          const provider = new firebase.auth.GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: "select_account" });
+          const res = await window.LuminaFirebase.auth.signInWithPopup(provider);
+          const idToken = res?.credential?.idToken || null;
+          const accessToken = res?.credential?.accessToken || null;
+          if (!idToken && !accessToken) throw new Error("Could not read Google credential.");
+          btn.textContent = "Connecting to App...";
+          let r = null;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+              r = await fetch("https://lumina-edu-lk-core.onrender.com/api/auth/native-relay", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ sid, id_token: idToken, access_token: accessToken }),
+              });
+              if (r.ok) break;
+            } catch (_) {}
+            btn.textContent = `Waking server (${attempt + 2}/4)...`;
+            await new Promise((res) => setTimeout(res, 2500));
+          }
+          if (!r || !r.ok) throw new Error("Could not reach Lumina server. Please try again.");
+          status.innerHTML = `<span style="color:#4ade80;font-weight:700;">✅ Successfully signed in!</span><br/>දැන් මේ tab එක close කරලා Lumina Edu LK App එකට යන්න.`;
+          btn.textContent = "Done — Close Tab";
+          btn.disabled = false;
+          btn.onclick = () => window.close();
+          setTimeout(() => { try { window.close(); } catch (_) {} }, 1800);
+        } catch (err) {
+          status.innerHTML = `<span style="color:#fca5a5;">${String(err?.message || err)}</span>`;
+          btn.disabled = false;
+          btn.textContent = "Try Again with Google";
+        }
+      };
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", renderHandoffOverlay);
+    else renderHandoffOverlay();
+  } catch (_) {}
+})();
+
+  // --- Pull-down-to-reveal Liquid Glass Search Bar ---
+  window.LuminaBindPullDownSearch = function bindPullDownSearch(scrollEl, wrapEl, inputEl) {
+    if (!scrollEl || !wrapEl || wrapEl.dataset.pdBound) return;
+    wrapEl.dataset.pdBound = "1";
+    let startY = 0;
+    let tracking = false;
+    let wheelAccum = 0;
+    let wheelResetTimer = null;
+
+    const show = (focus = false) => {
+      wrapEl.classList.add("revealed");
+      if (focus && inputEl) setTimeout(() => inputEl.focus(), 140);
+    };
+    const hideIfEmpty = () => {
+      if (!inputEl || !inputEl.value.trim()) {
+        wrapEl.classList.remove("revealed");
+      }
+    };
+
+    scrollEl.addEventListener("touchstart", (e) => {
+      if (scrollEl.scrollTop <= 2 && e.touches?.length === 1) {
+        startY = e.touches[0].clientY;
+        tracking = true;
+      } else {
+        tracking = false;
+      }
+    }, { passive: true });
+
+    scrollEl.addEventListener("touchmove", (e) => {
+      if (!tracking || !e.touches?.length) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy > 42 && scrollEl.scrollTop <= 2) {
+        show(false);
+        tracking = false;
+      }
+    }, { passive: true });
+
+    scrollEl.addEventListener("touchend", () => { tracking = false; }, { passive: true });
+
+    scrollEl.addEventListener("wheel", (e) => {
+      if (scrollEl.scrollTop <= 2 && e.deltaY < -8) {
+        wheelAccum += Math.abs(e.deltaY);
+        if (wheelAccum >= 32) {
+          show(false);
+          wheelAccum = 0;
+        }
+        clearTimeout(wheelResetTimer);
+        wheelResetTimer = setTimeout(() => { wheelAccum = 0; }, 350);
+      } else if (e.deltaY > 24 && scrollEl.scrollTop > 40) {
+        hideIfEmpty();
+      }
+    }, { passive: true });
+
+    scrollEl.addEventListener("scroll", () => {
+      if (scrollEl.scrollTop > 90 && (!inputEl || !inputEl.value.trim())) {
+        wrapEl.classList.remove("revealed");
+      }
+    }, { passive: true });
+
+    inputEl?.addEventListener("blur", () => {
+      setTimeout(hideIfEmpty, 180);
+    });
+  };
+
+  function initClassesPullDownSearch() {
+    const view = document.getElementById("view-classes");
+    const wrap = document.getElementById("global-search-wrap");
+    const input = document.getElementById("global-search-input");
+    if (view && wrap && input) {
+      window.LuminaBindPullDownSearch(view, wrap, input);
+    }
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initClassesPullDownSearch);
+  } else {
+    initClassesPullDownSearch();
+  }
+
