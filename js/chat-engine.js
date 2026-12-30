@@ -149,6 +149,7 @@ window.LuminaChat = (() => {
   let rooms = {};
   let messagesByRoom = {};
   let usersDirectory = {};
+  let discoverableChannels = {};
   let presenceMap = {};
   let blockedUsers = {};
   let statusesList = [];
@@ -331,11 +332,13 @@ window.LuminaChat = (() => {
     if (!room || !uid) return false;
     const id = room.id || "";
     if (id === "lumina_edu_lk" || id === "lumina_note_sharing") return false;
-    if (room.type === "channel") return true;
     if (id === `dm_${uid}_self`) return true;
     const membersArr = Array.isArray(room.members)
       ? room.members
       : (room.members && typeof room.members === "object" ? Object.keys(room.members) : []);
+    if (room.type === "channel") {
+      return room.createdBy === uid || !!(room.admins && room.admins[uid] === true) || membersArr.includes(uid);
+    }
     if (isDmRoom(room, id)) {
       if (id.endsWith("_self")) return id === `dm_${uid}_self`;
       // 100% strict DM isolation: uid MUST be an exact participant segment in dm_<uid1>_<uid2> AND in members if present
@@ -753,7 +756,79 @@ window.LuminaChat = (() => {
     if (!db || !myUid) return;
     listenersAttached = true;
 
-    // Immediately preload default channels so older messages are ready in 0ms
+    // v4.1: One-time global purge of ALL existing legacy channels & their members (never touches channels created after purge)
+    (async () => {
+      try {
+        const migRef = db.ref("system/migrations/purgeAllLegacyChannels_v41");
+        const migSnap = await migRef.once("value");
+        let migVal = migSnap.val();
+        if (!migVal) {
+          const allSnap = await db.ref("rooms").once("value");
+          const allRooms = allSnap.val() || {};
+          const purgedIds = [];
+          const updates = {};
+          Object.entries(allRooms).forEach(([rid, r]) => {
+            const isLegacyCh = (r && r.type === "channel") || rid === "announcements" || rid === "lumina_edu_lk" || rid === "lumina_note_sharing";
+            if (!isLegacyCh) return;
+            purgedIds.push(rid);
+            updates[`rooms/${rid}`] = null;
+            updates[`messages/${rid}`] = null;
+            updates[`pinnedMessages/${rid}`] = null;
+            updates[`chatActivity/${rid}`] = null;
+            const mList = Array.isArray(r?.members)
+              ? r.members
+              : (r?.members && typeof r.members === "object" ? Object.keys(r.members) : []);
+            mList.forEach((mUid) => {
+              if (mUid) updates[`userRooms/${mUid}/${rid}`] = null;
+            });
+            if (r?.createdBy) updates[`userRooms/${r.createdBy}/${rid}`] = null;
+            if (r?.admins && typeof r.admins === "object") {
+              Object.keys(r.admins).forEach((aUid) => {
+                if (aUid) updates[`userRooms/${aUid}/${rid}`] = null;
+              });
+            }
+          });
+          if (Object.keys(updates).length) {
+            await db.ref().update(updates).catch(() => {});
+          }
+          migVal = { purgedAt: Date.now(), purgedCount: purgedIds.length, purgedIds };
+          await migRef.set(migVal).catch(() => {});
+        }
+        // Clean local cached legacy channels once per device
+        const localPurgeKey = "wavely_purged_legacy_ch_v41";
+        if (localStorage.getItem(localPurgeKey) !== "1") {
+          const purgedSet = new Set(Array.isArray(migVal?.purgedIds) ? migVal.purgedIds : []);
+          const purgedAt = Number(migVal?.purgedAt || 0);
+          Object.keys(rooms).forEach((rid) => {
+            const r = rooms[rid];
+            if (purgedSet.has(rid) || (r && r.type === "channel" && (!r.createdAt || Number(r.createdAt) <= purgedAt))) {
+              delete rooms[rid];
+              delete messagesByRoom[rid];
+            }
+          });
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || (!k.includes("lumina_rooms") && !k.startsWith("wavely_acct_snap_v1_"))) continue;
+            try {
+              const parsed = JSON.parse(localStorage.getItem(k) || "null");
+              if (!parsed || typeof parsed !== "object") continue;
+              const targetRooms = parsed.rooms && typeof parsed.rooms === "object" ? parsed.rooms : parsed;
+              let mutated = false;
+              Object.keys(targetRooms).forEach((rid) => {
+                const r = targetRooms[rid];
+                if (purgedSet.has(rid) || (r && r.type === "channel" && (!r.createdAt || Number(r.createdAt) <= purgedAt))) {
+                  delete targetRooms[rid];
+                  mutated = true;
+                }
+              });
+              if (mutated) localStorage.setItem(k, JSON.stringify(parsed));
+            } catch (_) {}
+          }
+          localStorage.setItem(localPurgeKey, "1");
+          renderChatList();
+        }
+      } catch (_) {}
+    })();
 
     db.ref("users").on("value", (snap) => {
       const val = snap.val() || {};
@@ -819,12 +894,17 @@ window.LuminaChat = (() => {
       const uid = window.LuminaFirebase.profile?.uid;
       if (!uid || uid !== myUid) return;
 
-      const allowedIds = new Set(["lumina_edu_lk", "lumina_note_sharing"]);
+      const allowedIds = new Set();
+      discoverableChannels = {};
       Object.entries(val).forEach(([id, r]) => {
         if (!r || typeof r !== "object") return;
         const membersArr = Array.isArray(r.members) ? r.members : (r.members && typeof r.members === 'object' ? Object.keys(r.members) : []);
         const inferredType = r.type || (id.startsWith("dm_") ? "dm" : "group");
         const candidate = { ...r, id, type: inferredType, members: membersArr };
+        // Index channels purely for explicit search-to-join discovery (NEVER auto-added to user's rooms!)
+        if (inferredType === "channel") {
+          discoverableChannels[id] = candidate;
+        }
         if (!isUserAllowedInRoom(candidate, uid)) return;
 
         allowedIds.add(id);
@@ -844,13 +924,17 @@ window.LuminaChat = (() => {
         ensureRoomMessageListener(id);
       });
 
-      // Prune any room this account is NOT allowed in
+      // Prune any room deleted from Firebase or that this account is NOT allowed in
       Object.keys(rooms).forEach((id) => {
-        if (!allowedIds.has(id) && !isUserAllowedInRoom(rooms[id], uid)) {
+        if (id === `dm_${uid}_self`) return;
+        if (!allowedIds.has(id)) {
           delete rooms[id];
           if (roomMsgRefs[id]) {
             try { roomMsgRefs[id].off(); } catch {}
             delete roomMsgRefs[id];
+          }
+          if (activeRoomId === id) {
+            closeRoom();
           }
         }
       });
@@ -3387,7 +3471,84 @@ window.LuminaChat = (() => {
       return lb - la;
     });
 
-    if (!items.length) {
+    const qClean = q.trim().replace(/^@+/, "");
+    const discoverHits = qClean
+      ? Object.values(discoverableChannels || {}).filter((ch) => {
+          if (!ch || !ch.id || rooms[ch.id]) return false;
+          const n = String(ch.name || "").toLowerCase();
+          const pUid = String(ch.pageUid || "").replace(/^@+/, "").toLowerCase();
+          return n.includes(qClean) || (pUid && pUid.includes(qClean));
+        }).slice(0, 12)
+      : [];
+
+    const renderDiscoverChannelsHtml = () => {
+      if (!discoverHits.length) return "";
+      return `
+        <div style="padding:10px 14px 4px;font-size:0.74rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:rgba(203,213,225,0.68);">Discover Wavely Pages</div>
+        ${discoverHits.map((ch) => {
+          const dpUrl = window.WavelyAvatar ? window.WavelyAvatar(ch.dp, ch.name, ch.id) : (ch.dp || "./assets/wavely-logo.png");
+          const handleTxt = ch.pageUid ? `@${String(ch.pageUid).replace(/^@+/, "")}` : "Wavely Page";
+          const subCnt = Array.isArray(ch.members) ? ch.members.length : (ch.members && typeof ch.members === "object" ? Object.keys(ch.members).length : 0);
+          return `
+            <div class="chat-item wavely-discover-ch-row" data-discover-ch-id="${escapeHtml(ch.id)}" style="cursor:default;">
+              <div class="chat-avatar-wrap">
+                <img class="chat-avatar" src="${escapeHtml(dpUrl)}" alt="" onerror="this.src='./assets/wavely-logo.png'" />
+              </div>
+              <div class="chat-item-body">
+                <div class="chat-item-top">
+                  <span class="chat-item-name">${escapeHtml(ch.name || "Wavely Page")}</span>
+                </div>
+                <div class="chat-item-bottom">
+                  <span class="chat-item-preview">${escapeHtml(handleTxt)} • ${subCnt} ${subCnt === 1 ? "subscriber" : "subscribers"}</span>
+                </div>
+              </div>
+              <button type="button" class="btn-primary sm wavely-join-ch-btn" data-join-ch-id="${escapeHtml(ch.id)}" style="flex-shrink:0;white-space:nowrap;border-radius:999px;padding:6px 14px;">Join</button>
+            </div>
+          `;
+        }).join("")}
+      `;
+    };
+
+    const bindDiscoverJoinButtons = () => {
+      container.querySelectorAll(".wavely-join-ch-btn").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const chId = btn.dataset.joinChId;
+          const ch = discoverableChannels[chId];
+          const db = window.LuminaFirebase?.db;
+          const me = window.LuminaFirebase?.profile;
+          if (!ch || !db || !me?.uid) return;
+          btn.disabled = true;
+          btn.textContent = "Joining...";
+          try {
+            const snap = await db.ref(`rooms/${chId}`).once("value");
+            const liveRoom = snap.val();
+            if (!liveRoom) {
+              window.LuminaToast?.("This Wavely Page no longer exists.");
+              return;
+            }
+            if (Array.isArray(liveRoom.members)) {
+              if (!liveRoom.members.includes(me.uid)) {
+                await db.ref(`rooms/${chId}/members`).set([...liveRoom.members, me.uid]);
+              }
+            } else {
+              await db.ref(`rooms/${chId}/members/${me.uid}`).set(true);
+            }
+            await db.ref(`userRooms/${me.uid}/${chId}`).set(true).catch(() => {});
+            const searchIn = document.getElementById("chat-search-input");
+            if (searchIn) searchIn.value = "";
+            window.LuminaToast?.(`Subscribed to "${liveRoom.name || "Wavely Page"}"!`);
+            setTimeout(() => openRoom(chId), 150);
+          } catch (_) {
+            btn.disabled = false;
+            btn.textContent = "Join";
+            window.LuminaToast?.("Could not join right now.");
+          }
+        });
+      });
+    };
+
+    if (!items.length && !discoverHits.length) {
       container.innerHTML = `<div class="muted" style="text-align:center;padding:28px 14px;font-size:0.85rem;">No chats in this view.</div>`;
       updateGlobalUnreadBadge();
       return;
@@ -3477,7 +3638,8 @@ window.LuminaChat = (() => {
           </div>
         </div>
       `;
-    }).join("");
+    }).join("") + renderDiscoverChannelsHtml();
+    bindDiscoverJoinButtons();
 
     container.querySelectorAll(".chat-avatar-wrap.has-status-ring[data-status-ring-uid]").forEach((ringEl) => {
       ringEl.addEventListener("click", (e) => {
