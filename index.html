@@ -19,8 +19,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.4" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=3.4" />
+  <link rel="stylesheet" href="./css/style.css?v=3.5" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=3.5" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -522,7 +522,7 @@
             <div class="chat-filter-pills">
               <button class="pill active" data-chat-filter="all">All</button>
               <button class="pill" data-chat-filter="chats">Chats</button>
-              <button class="pill" data-chat-filter="channels">Channels</button>
+              <button class="pill" data-chat-filter="channels">Wavely Pages</button>
               <button class="pill" data-chat-filter="groups">Groups</button>
               <button class="pill" data-chat-filter="unread">Unread</button>
               <button class="pill" data-chat-filter="archived">Archived</button>
@@ -553,12 +553,15 @@
                     <span class="room-sub" id="active-room-sub">last seen recently</span>
                   </div>
                 </div>
-                <div class="nl-call-capsule" id="chat-header-calls">
-                  <button class="icon-btn" id="nl-header-voice-call-btn" title="Voice Call"><i class="fa-solid fa-phone"></i></button>
-                  <button class="icon-btn" id="nl-header-video-call-btn" title="Video Call"><i class="fa-solid fa-video"></i></button>
-                  <button class="icon-btn" id="chat-wallpaper-btn" title="Chat Wallpaper & Opacity"><i class="fa-solid fa-image"></i></button>
+                <div class="nl-call-capsule wavely-call-menu-wrap" id="chat-header-calls">
+                  <button type="button" class="icon-btn wavely-call-trigger" id="wavely-call-menu-btn" title="Call" aria-label="Call"><i class="fa-solid fa-phone"></i></button>
+                  <div class="wavely-call-dropdown hidden" id="wavely-call-dropdown">
+                    <button type="button" class="wavely-call-dd-item" id="nl-header-voice-call-btn"><i class="fa-solid fa-phone"></i><span>Voice Call</span></button>
+                    <button type="button" class="wavely-call-dd-item" id="nl-header-video-call-btn"><i class="fa-solid fa-video"></i><span>Video Call</span></button>
+                  </div>
+                  <button type="button" class="hidden" id="chat-wallpaper-btn" aria-hidden="true"></button>
                   <input type="file" id="chat-wallpaper-file" class="hidden" accept="image/*" />
-                  <button class="icon-btn" id="chat-mute-btn" title="Mute / Unmute"><i class="fa-solid fa-bell"></i></button>
+                  <button type="button" class="hidden" id="chat-mute-btn" aria-hidden="true"><i class="fa-solid fa-bell"></i></button>
                 </div>
                 <!-- Multi-Select Message Deletion Bar -->
                 <div class="nl-multiselect-bar hidden" id="nl-multiselect-bar">
@@ -683,7 +686,7 @@
 
       <section id="view-settings" class="app-view">
         <div class="view-container">
-          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.4</span></h2>
+          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.5</span></h2>
           <div class="glass-card profile-settings-card">
             <div class="cover-photo-wrap">
               <img id="settings-cover-preview" src="" alt="Cover" />
@@ -842,7 +845,7 @@
       </div>
       <div class="new-chat-quick-list">
         <button type="button" class="new-chat-quick-btn" id="nc-new-group-btn"><i class="fa-solid fa-users"></i> New Group</button>
-        <button type="button" class="new-chat-quick-btn" id="nc-new-channel-btn"><i class="fa-solid fa-bullhorn"></i> New Channel</button>
+        <button type="button" class="new-chat-quick-btn" id="nc-new-channel-btn"><i class="fa-solid fa-bullhorn"></i> Create New Wavely Page</button>
         <button type="button" class="new-chat-quick-btn" id="nc-self-chat-btn"><i class="fa-solid fa-note-sticky"></i> My Notes (You)</button>
       </div>
       <div class="nc-contacts-tabs">
@@ -1090,15 +1093,26 @@
   <div id="room-info-modal" class="modal-backdrop wavely-fullscreen-modal hidden">
     <div class="glass-card modal-card" style="max-width:460px;max-height:86vh;overflow-y:auto;">
       <div class="modal-header">
-        <h3><i class="fa-solid fa-users"></i> Channel / Group Info</h3>
+        <h3 id="ri-modal-title"><i class="fa-solid fa-users"></i> Group Info</h3>
         <button class="icon-btn" id="close-room-info-modal"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div style="position:relative;margin-bottom:14px;text-align:center;">
         <img id="ri-cover" class="clickable-zoom" src="" alt="Group Cover" style="width:100%;height:130px;object-fit:cover;border-radius:14px;display:none;border:1px solid var(--glass-border);" />
         <img id="ri-dp" class="popup-avatar clickable-zoom" src="./assets/wavely-logo.png" alt="Group DP" style="width:82px;height:82px;margin:-42px auto 8px;display:block;border-radius:50%;object-fit:cover;position:relative;z-index:2;border:3px solid var(--bg-base);" />
-        <h3 id="ri-name" style="margin-bottom:4px;">Wavely</h3>
+        <h3 id="ri-name" style="margin-bottom:2px;">Wavely</h3>
+        <div id="ri-sub-meta" class="muted" style="font-size:0.82rem;margin-bottom:6px;"></div>
         <p id="ri-desc" class="muted" style="font-size:0.86rem;"></p>
-        <div class="wavely-profile-settings-rows" style="margin:12px 0;">
+        <div class="tg-action-tiles wavely-page-tiles hidden" id="ri-page-action-tiles" style="margin:14px 0 10px;">
+          <button type="button" class="tg-tile-btn" id="ri-page-mute-btn"><i class="fa-solid fa-bell"></i><span id="ri-page-mute-label">Mute</span></button>
+          <button type="button" class="tg-tile-btn" id="ri-page-search-btn"><i class="fa-solid fa-magnifying-glass"></i><span>Search</span></button>
+          <button type="button" class="tg-tile-btn" id="ri-page-share-btn"><i class="fa-solid fa-share-nodes"></i><span>Share</span></button>
+          <button type="button" class="tg-tile-btn danger" id="ri-page-leave-btn"><i class="fa-solid fa-right-from-bracket"></i><span>Leave</span></button>
+        </div>
+        <div class="wavely-page-uid-card hidden" id="ri-page-uid-row">
+          <div class="wavely-page-uid-label">Page UID</div>
+          <div class="wavely-page-uid-val" id="ri-page-uid-val">@wavely</div>
+        </div>
+        <div class="wavely-profile-settings-rows" id="ri-group-action-rows" style="margin:12px 0;">
           <button type="button" class="wavely-pro-row" id="ri-share-btn">
             <span><i class="fa-solid fa-share-nodes"></i> <span id="ri-share-label">Share Invite Link</span></span>
             <span class="muted"><i class="fa-solid fa-chevron-right"></i></span>
@@ -1124,7 +1138,7 @@
       <div id="ri-admin-edit-box" class="hidden" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:12px;margin-bottom:14px;">
         <h4 style="font-size:0.88rem;margin-bottom:8px;"><i class="fa-solid fa-shield-halved"></i> Admin Controls</h4>
         <div class="input-group" style="margin-bottom:8px;">
-          <label>Group / Channel Name</label>
+          <label id="ri-edit-name-label">Group / Wavely Page Name</label>
           <input type="text" id="ri-edit-name" placeholder="Name" />
         </div>
         <div class="input-group" style="margin-bottom:8px;">
@@ -1148,9 +1162,9 @@
         <input type="text" id="ri-add-member-search" placeholder="Search saved contacts or @username..." style="width:100%;margin-bottom:6px;" />
         <div id="ri-add-member-results" style="display:flex;flex-direction:column;gap:6px;max-height:150px;overflow-y:auto;"></div>
       </div>
-      <div style="margin-top:6px;">
+      <div id="ri-members-section" style="margin-top:6px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <strong style="font-size:0.9rem;">Members</strong>
+          <strong id="ri-members-heading" style="font-size:0.9rem;">Members</strong>
           <span id="ri-members-count" class="muted" style="font-size:0.82rem;">0 members</span>
         </div>
         <div id="ri-members-list" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;"></div>
@@ -1285,13 +1299,13 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.4"></script>
-  <script src="./js/theme-config.js?v=3.4"></script>
-  <script src="./js/image-cropper.js?v=3.4"></script>
-  <script src="./js/fx-engine.js?v=3.4"></script>
-  <script src="./js/chat-engine.js?v=3.4"></script>
-  <script src="./js/app.js?v=3.4"></script>
-  <script src="./js/lumina-ai.js?v=3.4"></script>
+  <script src="./js/firebase-config.js?v=3.5"></script>
+  <script src="./js/theme-config.js?v=3.5"></script>
+  <script src="./js/image-cropper.js?v=3.5"></script>
+  <script src="./js/fx-engine.js?v=3.5"></script>
+  <script src="./js/chat-engine.js?v=3.5"></script>
+  <script src="./js/app.js?v=3.5"></script>
+  <script src="./js/lumina-ai.js?v=3.5"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1420,7 +1434,8 @@
       </div>
 
       <div class="tg-profile-hero">
-        <img id="nl-rp-dp" class="tg-profile-avatar" src="" alt="Profile" />
+        <img id="nl-rp-cover" class="tg-profile-cover clickable-zoom hidden" src="" alt="Cover" />
+        <img id="nl-rp-dp" class="tg-profile-avatar clickable-zoom" src="" alt="Profile" />
         <h2 id="nl-rp-name" class="tg-profile-name">User</h2>
         <div id="nl-rp-lastseen" class="tg-profile-status"></div>
       </div>
@@ -1643,9 +1658,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=3.4"></script>
-  <script src="./js/media-cache-idb.js?v=3.4"></script>
-  <script src="./js/chat-nextlevel.js?v=3.4"></script>
+  <script src="./js/webrtc-calls.js?v=3.5"></script>
+  <script src="./js/media-cache-idb.js?v=3.5"></script>
+  <script src="./js/chat-nextlevel.js?v=3.5"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
@@ -1744,6 +1759,14 @@
         <div class="input-group" style="margin-bottom:12px;">
           <label id="wcr-name-label">Group Name *</label>
           <input type="text" id="wcr-name-input" placeholder="Enter group name..." maxlength="60" />
+        </div>
+        <div class="input-group hidden" id="wcr-page-uid-wrap" style="margin-bottom:12px;">
+          <label>Page UID * <span class="muted" style="font-weight:400;font-size:0.75rem;">(unique @handle)</span></label>
+          <div class="wcr-uid-input-row">
+            <span class="wcr-uid-at">@</span>
+            <input type="text" id="wcr-page-uid-input" placeholder="e.g. tech_daily_lk" maxlength="32" autocomplete="off" spellcheck="false" />
+          </div>
+          <div id="wcr-uid-status" class="wcr-uid-status hidden"></div>
         </div>
         <div class="input-group" style="margin-bottom:14px;">
           <label>Description (optional — links become clickable)</label>

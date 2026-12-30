@@ -500,7 +500,17 @@
       ? (window.WavelyAvatar ? window.WavelyAvatar(userObj.dp, dispName, userObj.uid) : (userObj.dp || "./assets/wavely-logo.png"))
       : (window.WavelyAvatar ? window.WavelyAvatar("", dispName, userObj.uid) : "./assets/wavely-logo.png");
 
-    if ($("nl-rp-dp")) $("nl-rp-dp").src = avatarSrc;
+    const coverEl = $("nl-rp-cover");
+    const hasContactCover = !!(userObj.cover && String(userObj.cover).trim() && canSee("profilePhoto"));
+    if (coverEl) {
+      coverEl.src = hasContactCover ? userObj.cover : "";
+      coverEl.classList.toggle("hidden", !hasContactCover);
+      coverEl.onclick = () => { if (hasContactCover) window.LuminaLightbox?.open?.(userObj.cover); };
+    }
+    if ($("nl-rp-dp")) {
+      $("nl-rp-dp").src = avatarSrc;
+      $("nl-rp-dp").onclick = () => { if (canSee("profilePhoto") && userObj.dp) window.LuminaLightbox?.open?.(avatarSrc); };
+    }
     if ($("nl-rp-name")) $("nl-rp-name").textContent = dispName;
     if ($("nl-rp-lastseen")) {
       $("nl-rp-lastseen").textContent = canSee("lastSeen")
@@ -1599,12 +1609,21 @@
     const searchIn = document.getElementById("wcr-member-search");
     const createBtn = document.getElementById("wcr-create-btn");
 
-    if (titleEl) titleEl.innerHTML = isCh ? '<i class="fa-solid fa-bullhorn"></i> New Channel' : '<i class="fa-solid fa-users"></i> New Group';
-    if (nameLbl) nameLbl.textContent = isCh ? "Channel Name *" : "Group Name *";
-    if (nameIn) { nameIn.value = ""; nameIn.placeholder = isCh ? "Enter channel name..." : "Enter group name..."; }
-    if (descIn) { descIn.value = ""; descIn.placeholder = isCh ? "Describe your channel..." : "What is this group about?"; }
+    const uidWrap = document.getElementById("wcr-page-uid-wrap");
+    const uidIn = document.getElementById("wcr-page-uid-input");
+    const uidStatus = document.getElementById("wcr-uid-status");
+    const nextBtn = document.getElementById("wcr-next-btn");
+    if (uidWrap) uidWrap.classList.toggle("hidden", !isCh);
+    if (uidIn) uidIn.value = "";
+    if (uidStatus) { uidStatus.classList.add("hidden"); uidStatus.innerHTML = ""; }
+    if (nextBtn) nextBtn.innerHTML = isCh ? 'Next: Add Subscribers <i class="fa-solid fa-arrow-right"></i>' : 'Next: Select Members <i class="fa-solid fa-arrow-right"></i>';
+
+    if (titleEl) titleEl.innerHTML = isCh ? '<i class="fa-solid fa-bullhorn"></i> Create New Wavely Page' : '<i class="fa-solid fa-users"></i> New Group';
+    if (nameLbl) nameLbl.textContent = isCh ? "Page Name *" : "Group Name *";
+    if (nameIn) { nameIn.value = ""; nameIn.placeholder = isCh ? "Enter Wavely Page name..." : "Enter group name..."; }
+    if (descIn) { descIn.value = ""; descIn.placeholder = isCh ? "Describe your Wavely Page..." : "What is this group about?"; }
     if (searchIn) searchIn.value = "";
-    if (createBtn) createBtn.innerHTML = isCh ? '<i class="fa-solid fa-check"></i> Create Channel' : '<i class="fa-solid fa-check"></i> Create Group';
+    if (createBtn) createBtn.innerHTML = isCh ? '<i class="fa-solid fa-check"></i> Create Wavely Page' : '<i class="fa-solid fa-check"></i> Create Group';
 
     showWcrStep(1);
     modal.classList.remove("hidden");
@@ -1615,11 +1634,62 @@
     document.getElementById("wcr-close-btn")?.addEventListener("click", () => {
       document.getElementById("wavely-create-room-modal")?.classList.add("hidden");
     });
-    document.getElementById("wcr-next-btn")?.addEventListener("click", () => {
+    document.getElementById("wcr-next-btn")?.addEventListener("click", async () => {
       const name = (document.getElementById("wcr-name-input")?.value || "").trim();
       if (!name) {
-        window.LuminaToast?.(`Please enter a ${wcrMode === "channel" ? "channel" : "group"} name.`);
+        window.LuminaToast?.(`Please enter a ${wcrMode === "channel" ? "Wavely Page" : "group"} name.`);
         document.getElementById("wcr-name-input")?.focus();
+        return;
+      }
+      if (wcrMode === "channel") {
+        const uidIn = document.getElementById("wcr-page-uid-input");
+        const uidStatus = document.getElementById("wcr-uid-status");
+        const rawUid = (uidIn?.value || "").trim().replace(/^@+/, "").toLowerCase();
+        if (!rawUid || !/^[a-z0-9_.-]{3,32}$/.test(rawUid)) {
+          if (uidStatus) {
+            uidStatus.classList.remove("hidden");
+            uidStatus.innerHTML = `<span class="wcr-uid-badge err"><i class="fa-solid fa-xmark"></i></span><span style="color:#f87171;">Enter a valid Page UID (3–32 letters, numbers, or _).</span>`;
+          }
+          uidIn?.focus();
+          return;
+        }
+        if (uidIn) uidIn.value = rawUid;
+        if (uidStatus) {
+          uidStatus.classList.remove("hidden");
+          uidStatus.innerHTML = `<span class="wcr-uid-badge spin"><i class="fa-solid fa-spinner fa-spin"></i></span><span style="color:#38bdf8;">Checking...</span>`;
+        }
+        const nextBtn = document.getElementById("wcr-next-btn");
+        if (nextBtn) nextBtn.disabled = true;
+        try {
+          const db = window.LuminaFirebase?.db;
+          let taken = false;
+          if (db) {
+            const [uSnap, rSnap] = await Promise.all([
+              db.ref("users").once("value"),
+              db.ref("rooms").once("value"),
+            ]);
+            const allU = uSnap.val() || {};
+            const allR = rSnap.val() || {};
+            taken = Object.values(allU).some((u) => u && String(u.username || "").replace(/^@+/, "").toLowerCase() === rawUid)
+              || Object.values(allR).some((r) => r && String(r.pageUid || "").replace(/^@+/, "").toLowerCase() === rawUid);
+          }
+          if (taken) {
+            if (uidStatus) {
+              uidStatus.innerHTML = `<span class="wcr-uid-badge err"><i class="fa-solid fa-xmark"></i></span><span style="color:#f87171;">Your UID is Already Reserved By Another Admin</span>`;
+            }
+            return;
+          }
+          if (uidStatus) {
+            uidStatus.innerHTML = `<span class="wcr-uid-badge ok"><i class="fa-solid fa-check"></i></span><span style="color:#4ade80;">Available!</span>`;
+          }
+          setTimeout(() => showWcrStep(2), 380);
+        } catch (_) {
+          if (uidStatus) {
+            uidStatus.innerHTML = `<span class="wcr-uid-badge err"><i class="fa-solid fa-xmark"></i></span><span style="color:#f87171;">Could not verify UID right now. Try again.</span>`;
+          }
+        } finally {
+          if (nextBtn) nextBtn.disabled = false;
+        }
         return;
       }
       showWcrStep(2);
@@ -1642,13 +1712,17 @@
         wcrSelected.forEach((uid) => { if (uid) membersMap[uid] = true; });
         const adminsMap = { [myUid]: true };
 
+        const cleanPageUid = isCh
+          ? (document.getElementById("wcr-page-uid-input")?.value || "").trim().replace(/^@+/, "").toLowerCase()
+          : "";
         const roomData = {
           id,
           name,
           type: isCh ? "channel" : "group",
+          ...(isCh && cleanPageUid ? { pageUid: cleanPageUid } : {}),
           dp: "",
           cover: "",
-          description: desc || (isCh ? "Wavely Channel" : "Wavely Group"),
+          description: desc || (isCh ? "Wavely Page" : "Wavely Group"),
           createdBy: myUid,
           admins: adminsMap,
           members: membersMap,
@@ -1717,12 +1791,38 @@
         const snap = await db.ref(`rooms/${joinParam}`).once("value");
         const r = snap.val();
         if (r) {
-          await db.ref(`rooms/${joinParam}/members/${prof.uid}`).set(true);
-          const roomObj = { ...r, id: joinParam, members: { ...(r.members || {}), [prof.uid]: true } };
+          const alreadyMember = Array.isArray(r.members)
+            ? r.members.includes(prof.uid)
+            : !!(r.members && r.members[prof.uid]);
+          if (Array.isArray(r.members)) {
+            const nextMembers = alreadyMember ? r.members : [...r.members, prof.uid];
+            await db.ref(`rooms/${joinParam}/members`).set(nextMembers);
+            r.members = nextMembers;
+          } else {
+            await db.ref(`rooms/${joinParam}/members/${prof.uid}`).set(true);
+            r.members = { ...(r.members || {}), [prof.uid]: true };
+          }
+          await db.ref(`userRooms/${prof.uid}/${joinParam}`).set(true).catch(() => {});
+          // Post "Joined Using Invite Link" ONLY in Groups (NEVER in Wavely Pages!)
+          if (r.type !== "channel" && !alreadyMember) {
+            const myName = prof.name || prof.username || "Member";
+            await db.ref(`rooms/${joinParam}/memberJoinedAt/${prof.uid}`).set(Date.now()).catch(() => {});
+            await db.ref(`messages/${joinParam}`).push({
+              type: "system",
+              subtype: "member_joined",
+              text: `"${myName}" Joined Using Invite Link`,
+              joinedUid: prof.uid,
+              joinedName: myName,
+              senderId: "system",
+              senderName: "System",
+              ts: Date.now(),
+            }).catch(() => {});
+          }
+          const roomObj = { ...r, id: joinParam };
           setTimeout(() => {
             window.LuminaChat?.registerRoomLocal?.(roomObj);
             window.LuminaChat?.openRoomById?.(joinParam);
-            window.LuminaToast?.(`Joined "${r.name || "Wavely"}"!`);
+            window.LuminaToast?.(r.type === "channel" ? `Subscribed to "${r.name || "Wavely Page"}"!` : `Joined "${r.name || "Wavely Group"}"!`);
           }, 500);
         } else {
           window.LuminaToast?.("Invite link is invalid or room no longer exists.");
