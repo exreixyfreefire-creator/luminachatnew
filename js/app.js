@@ -201,11 +201,11 @@ window.LuminaLightbox = (() => {
         const dyRaw = e.changedTouches[0].clientY - sy;
         const absX = Math.abs(dx);
         const absY = Math.abs(dyRaw);
-        if (absY > 65 && absY > absX) {
+        if (dyRaw > 48 && absY > absX * 1.1) {
           close();
           return;
         }
-        if (absX > 45 && absY < 70 && state.items.length > 1) {
+        if (absX > 40 && absY < 85 && state.items.length > 1) {
           stepItem(dx < 0 ? 1 : -1);
         }
       }, { passive: true });

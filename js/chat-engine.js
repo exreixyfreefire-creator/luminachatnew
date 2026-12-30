@@ -210,6 +210,7 @@ window.LuminaChat = (() => {
   let activeBlobCache = {};
 
   let currentAccountUid = null;
+  let accountSwitchEpoch = 0;
   let roomMsgRefs = {};
 
   let mutedRooms = {};
@@ -305,8 +306,8 @@ window.LuminaChat = (() => {
     if (!room || !p) return false;
     const isChannel = room.type === "channel";
     if (isChannel) {
-      if (isSuperAdmin(p)) return true;
-      return !!(room.admins && p.uid && room.admins[p.uid] === true);
+      if (!p.uid) return false;
+      return room.createdBy === p.uid || !!(room.admins && room.admins[p.uid] === true);
     }
     if (room.type === "group") {
       return room.createdBy === p.uid || !!(room.admins && p.uid && room.admins[p.uid] === true);
@@ -321,6 +322,7 @@ window.LuminaChat = (() => {
   }
 
   function isDmRoom(room, roomId) {
+    if (room?.type === "group" || room?.type === "channel") return false;
     const id = roomId || room?.id || "";
     return room?.type === "dm" || id.startsWith("dm_");
   }
@@ -402,6 +404,8 @@ window.LuminaChat = (() => {
 
   function resetForAccount(profile) {
     if (cacheSaveTimer) { clearTimeout(cacheSaveTimer); cacheSaveTimer = null; }
+    accountSwitchEpoch += 1;
+    const myEpoch = accountSwitchEpoch;
     closeStatusViewerClean();
     clearMyChatActivity();
     closeRoom();
@@ -467,7 +471,7 @@ window.LuminaChat = (() => {
         db.ref("rooms").once("value"),
         db.ref(`userContacts/${targetUid}`).once("value")
       ]).then(([rSnap, cSnap]) => {
-        if (currentAccountUid !== targetUid) return;
+        if (myEpoch !== accountSwitchEpoch || currentAccountUid !== targetUid) return;
         const rawC = cSnap.val();
         if (rawC && typeof rawC === "object") myContacts = rawC;
         const allRooms = rSnap.val() || {};
@@ -750,8 +754,6 @@ window.LuminaChat = (() => {
     listenersAttached = true;
 
     // Immediately preload default channels so older messages are ready in 0ms
-    ensureRoomMessageListener("lumina_edu_lk");
-    ensureRoomMessageListener("lumina_note_sharing");
 
     db.ref("users").on("value", (snap) => {
       const val = snap.val() || {};
@@ -936,6 +938,9 @@ window.LuminaChat = (() => {
 
     return false;
   }
+
+  window.WavelyIsUserOnline = (uid) => isUserOnlineNow(uid);
+  window.WavelyFormatPresence = (uid) => formatPresence(uid);
 
   function formatPresence(uid) {
     const u = usersDirectory[uid];
@@ -1176,7 +1181,23 @@ window.LuminaChat = (() => {
     if (roBanner) {
       roBanner.classList.toggle("hidden", isBlocked || canPost);
       if (isPageRoom && !canPost) {
-        roBanner.innerHTML = '<i class="fa-solid fa-bullhorn"></i> Wavely Page &bull; Tap &amp; hold any post to react';
+        const isMutedNow = !!(mutedRooms && mutedRooms[activeRoomId]);
+        roBanner.classList.add("wavely-page-mute-footer");
+        roBanner.innerHTML = `
+          <button type="button" class="wavely-page-bottom-mute-btn" id="wavely-page-bottom-mute-btn">
+            <i class="fa-solid ${isMutedNow ? "fa-bell" : "fa-bell-slash"}"></i>
+            <span>${isMutedNow ? "Unmute" : "Mute"}</span>
+          </button>
+        `;
+        const mb = document.getElementById("wavely-page-bottom-mute-btn");
+        if (mb) {
+          mb.onclick = () => {
+            document.getElementById("chat-mute-btn")?.click();
+            setTimeout(() => updateBlockedUI(), 40);
+          };
+        }
+      } else {
+        roBanner.classList.remove("wavely-page-mute-footer");
       }
     }
   }
@@ -3413,7 +3434,7 @@ window.LuminaChat = (() => {
             try { viewedLocal = JSON.parse(localStorage.getItem(lsKey("wavely_viewed_statuses")) || "{}"); } catch (_) {}
             const hasUnviewed = oUid && statusesList.some((s) => {
               if (s.uid !== oUid || (Date.now() - Number(s.ts || 0)) >= 86400000) return false;
-              const viewedFb = !!(s.viewers && myUidR && s.viewers[myUidR]);
+              const viewedFb = !!((s.views && myUidR && s.views[myUidR]) || (s.viewers && myUidR && s.viewers[myUidR]));
               return !viewedFb && !viewedLocal[s.id];
             });
             return hasUnviewed ? "has-status-ring" : "";
@@ -3984,12 +4005,16 @@ window.LuminaChat = (() => {
         const extra = m.album.length - 4;
         mediaHtml = `
           <div class="chat-album-grid">
-            ${showTiles.map((it, idx) => `
+            ${showTiles.map((it, idx) => {
+              const isVidTile = String(it.type || "").startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)(\?|$)/i.test(String(it.name || it.url || ""));
+              return `
               <div class="chat-album-tile" data-open-album-msg="${m.id}" data-album-idx="${idx}">
-                <img src="${it.url}" alt="${escapeHtml(it.name || "Photo")}" />
+                ${isVidTile
+                  ? `<video data-blob-video="${it.url}" src="${it.url}#t=0.1" muted playsinline webkit-playsinline preload="metadata"></video><div class="wavely-album-play-badge"><i class="fa-solid fa-play"></i></div>`
+                  : `<img src="${it.url}" alt="${escapeHtml(it.name || "Photo")}" />`}
                 ${idx === 3 && extra > 0 ? `<div class="chat-album-more">+${extra}</div>` : ""}
-              </div>
-            `).join("")}
+              </div>`;
+            }).join("")}
           </div>`;
       } else if (m.audioUrl) {
         const durStr = m.audioDuration ? `0:${String(Math.round(m.audioDuration)).padStart(2, "0")}` : "Voice";
@@ -5529,8 +5554,8 @@ window.LuminaChat = (() => {
     setMyChatActivity(uploadActivityKind, 0, lockedRoomId);
 
     try {
-      const allImages = files.every(isImageFile);
-      if (allImages && files.length > 1) {
+      const allVisualMedia = files.every((f) => isImageFile(f) || isVideoFile(f));
+      if (allVisualMedia && files.length > 1) {
         const uploaded = [];
         const pcts = new Array(files.length).fill(0);
         const updateAlbumPct = () => {
@@ -5540,7 +5565,7 @@ window.LuminaChat = (() => {
         updateAlbumPct();
         for (let i = 0; i < files.length; i++) {
           const orig = files[i];
-          const toSend = (quality === "standard" && !options.alreadyProcessedImages) ? await compressPhotoToStandard(orig) : orig;
+          const toSend = (isImageFile(orig) && quality === "standard" && !options.alreadyProcessedImages) ? await compressPhotoToStandard(orig) : orig;
           const url = await uploadFileToR2WithProgress(toSend, "chat_albums", { mode: "raw" }, (p) => {
             pcts[i] = p;
             updateAlbumPct();
@@ -5551,7 +5576,7 @@ window.LuminaChat = (() => {
           _targetRoomId: lockedRoomId,
           album: uploaded,
           attachmentUrl: uploaded[0].url,
-          attachmentName: `Album (${uploaded.length} photos)`,
+          attachmentName: `Album (${uploaded.length} items)`,
           attachmentType: "image/album",
           text: caption
         });
@@ -6525,12 +6550,23 @@ window.LuminaChat = (() => {
     }
 
     const me = window.LuminaFirebase.profile;
-    if (me && s.uid !== me.uid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-      window.LuminaFirebase.db.ref(`statuses/${statusId}/views/${me.uid}`).set({
-        name: me.name,
-        dp: me.dp || "./assets/wavely-logo.png",
-        ts: Date.now()
-      }).catch(() => {});
+    if (me && s.uid !== me.uid) {
+      try {
+        const vk = lsKey("wavely_viewed_statuses");
+        const vMap = JSON.parse(localStorage.getItem(vk) || "{}");
+        vMap[statusId] = true;
+        localStorage.setItem(vk, JSON.stringify(vMap));
+      } catch (_) {}
+      s.views = s.views || {};
+      s.views[me.uid] = { name: me.name, dp: me.dp || "./assets/wavely-logo.png", ts: Date.now() };
+      renderChatList();
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        window.LuminaFirebase.db.ref(`statuses/${statusId}/views/${me.uid}`).set({
+          name: me.name,
+          dp: me.dp || "./assets/wavely-logo.png",
+          ts: Date.now()
+        }).catch(() => {});
+      }
     }
 
     document.body.classList.add("status-viewer-open");

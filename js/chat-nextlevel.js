@@ -513,9 +513,14 @@
     }
     if ($("nl-rp-name")) $("nl-rp-name").textContent = dispName;
     if ($("nl-rp-lastseen")) {
-      $("nl-rp-lastseen").textContent = canSee("lastSeen")
-        ? (userObj.online ? "online" : formatExactLastSeen(userObj.lastSeen))
-        : "";
+      if (canSee("lastSeen")) {
+        const syncedPres = typeof window.WavelyFormatPresence === "function"
+          ? window.WavelyFormatPresence(userObj.uid)
+          : (userObj.online ? "Online" : formatExactLastSeen(userObj.lastSeen));
+        $("nl-rp-lastseen").textContent = syncedPres === "Online" ? "online" : syncedPres;
+      } else {
+        $("nl-rp-lastseen").textContent = "";
+      }
     }
     if ($("nl-rp-phone")) $("nl-rp-phone").textContent = userObj.hidePhone ? "Hidden" : (userObj.phone || "Not set");
     if ($("nl-rp-username")) $("nl-rp-username").textContent = userObj.username ? `@${userObj.username.replace(/^@/, "")}` : "Not set";
