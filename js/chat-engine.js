@@ -1120,10 +1120,18 @@ window.LuminaChat = (() => {
     const room = rooms[activeRoomId];
     const otherUid = getOtherUserIdInDM(room);
     const isBlocked = !!(otherUid && blockedUsers[otherUid]);
-    const canPost = (!room?.readOnly || window.LuminaFirebase.profile?.isAdmin) && !isBlocked;
+    const isPageRoom = room?.type === "channel";
+    const amRoomAdmin = isRoomAdmin(room, window.LuminaFirebase.profile);
+    const canPost = (isPageRoom ? amRoomAdmin : (!room?.readOnly || amRoomAdmin)) && !isBlocked;
     document.getElementById("chat-blocked-banner")?.classList.toggle("hidden", !isBlocked);
     document.getElementById("chat-composer")?.classList.toggle("hidden", !canPost);
-    document.getElementById("chat-readonly-banner")?.classList.toggle("hidden", isBlocked || canPost);
+    const roBanner = document.getElementById("chat-readonly-banner");
+    if (roBanner) {
+      roBanner.classList.toggle("hidden", isBlocked || canPost);
+      if (isPageRoom && !canPost) {
+        roBanner.innerHTML = '<i class="fa-solid fa-bullhorn"></i> Wavely Page &bull; Tap &amp; hold any post to react';
+      }
+    }
   }
 
   function showIncomingNotification(roomId, msg, isMentioned) {
@@ -1844,6 +1852,28 @@ window.LuminaChat = (() => {
         }
       }
     });
+    document.getElementById("msg-ctx-add-pack")?.addEventListener("click", () => {
+      const m = contextMsg;
+      closeMsgContextMenu();
+      if (!m || !m.stickerUrl) return;
+      if (m.stickerPackId) {
+        try {
+          const cur = JSON.parse(localStorage.getItem("wavely_saved_packs_v1") || '["duck","buddy_bear"]');
+          const next = Array.from(new Set([...cur, m.stickerPackId]));
+          localStorage.setItem("wavely_saved_packs_v1", JSON.stringify(next));
+          const uid = window.LuminaFirebase?.profile?.uid;
+          if (uid && window.LuminaFirebase?.db) {
+            window.LuminaFirebase.db.ref(`users/${uid}/savedStickerPacks`).set(next).catch(() => {});
+          }
+        } catch {}
+        window.LuminaToast?.(`Saved "${m.stickerPackName || "Sticker Pack"}" to your Sticker Packs!`);
+      } else {
+        if (!favoriteStickers.some((s) => s.url === m.stickerUrl)) {
+          saveFavoriteSticker(m.stickerUrl, m.stickerType || "image");
+        }
+        window.LuminaToast?.("Sticker saved to your Sticker Collection!");
+      }
+    });
     document.getElementById("msg-ctx-reply")?.addEventListener("click", () => {
       if (contextMsg) startReplyTo(contextMsg);
       closeMsgContextMenu();
@@ -2260,57 +2290,24 @@ window.LuminaChat = (() => {
     if (activeStickerTab === "favorites") {
       grid.classList.remove("tg-emoji-mode");
       grid.classList.add("fav-mode");
-      const makePackSvg = (bg1, bg2, emoji, label) => {
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect x="8" y="8" width="164" height="164" rx="44" fill="url(#g)" stroke="rgba(255,255,255,0.45)" stroke-width="4"/><text x="90" y="96" font-size="74" text-anchor="middle" dominant-baseline="central">${emoji}</text><rect x="26" y="130" width="128" height="32" rx="16" fill="rgba(5,8,17,0.72)"/><text x="90" y="151" font-family="system-ui,-apple-system,sans-serif" font-size="17" font-weight="800" fill="#ffffff" text-anchor="middle">${label}</text></svg>`;
-        return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      const savedPackIds = (() => {
+        try { return JSON.parse(localStorage.getItem("wavely_saved_packs_v1") || '["duck","buddy_bear"]'); }
+        catch { return ["duck", "buddy_bear"]; }
+      })();
+      const savePackIdList = (arr) => {
+        const uniq = Array.from(new Set(arr));
+        try { localStorage.setItem("wavely_saved_packs_v1", JSON.stringify(uniq)); } catch {}
+        const uid = window.LuminaFirebase?.profile?.uid;
+        if (uid && window.LuminaFirebase?.db) {
+          window.LuminaFirebase.db.ref(`users/${uid}/savedStickerPacks`).set(uniq).catch(() => {});
+        }
+        return uniq;
       };
-      const WAVELY_STICKER_PACKS = [
-        {
-          title: "Wavely Vibes",
-          icon: "fa-bolt",
-          items: [
-            makePackSvg("#0ea5e9", "#6366f1", "👋", "HEY!"),
-            makePackSvg("#22c55e", "#0ea5e9", "🔥", "LIT!"),
-            makePackSvg("#8b5cf6", "#ec4899", "😎", "COOL"),
-            makePackSvg("#f59e0b", "#ef4444", "🚀", "LET'S GO"),
-            makePackSvg("#06b6d4", "#3b82f6", "💯", "100%"),
-            makePackSvg("#10b981", "#14b8a6", "👌", "OKAY"),
-            makePackSvg("#f97316", "#eab308", "⚡", "FAST"),
-            makePackSvg("#3b82f6", "#1d4ed8", "🙌", "NICE!"),
-          ],
-        },
-        {
-          title: "Reactions & Love",
-          icon: "fa-heart",
-          items: [
-            makePackSvg("#ec4899", "#f43f5e", "❤️", "LOVE IT"),
-            makePackSvg("#f59e0b", "#f97316", "😂", "HAHAHA"),
-            makePackSvg("#a855f7", "#6366f1", "🥹", "AWWW"),
-            makePackSvg("#ef4444", "#b91c1c", "🤯", "NO WAY!"),
-            makePackSvg("#14b8a6", "#0ea5e9", "🥳", "PARTY!"),
-            makePackSvg("#64748b", "#334155", "😴", "SLEEPY"),
-            makePackSvg("#f43f5e", "#fb7185", "😘", "MISS U"),
-            makePackSvg("#eab308", "#f59e0b", "👏", "BRAVO!"),
-          ],
-        },
-        {
-          title: "Fun & Greetings",
-          icon: "fa-face-smile-beam",
-          items: [
-            makePackSvg("#0ea5e9", "#22d3ee", "☀️", "MORNING"),
-            makePackSvg("#312e81", "#1e1b4b", "🌙", "GOOD NIGHT"),
-            makePackSvg("#16a34a", "#22c55e", "🙏", "THANKS"),
-            makePackSvg("#f43f5e", "#e11d48", "🥺", "SORRY"),
-            makePackSvg("#8b5cf6", "#7c3aed", "🎉", "CONGRATS"),
-            makePackSvg("#f97316", "#ea580c", "☕", "COFFEE?"),
-            makePackSvg("#0284c7", "#2563eb", "📞", "CALL ME"),
-            makePackSvg("#10b981", "#059669", "🫶", "BESTIE"),
-          ],
-        },
-      ];
-      const soundStickers = favoriteStickers.map((s, idx) => ({ ...s, idx })).filter((s) => s.type === "video");
-      const photoStickers = favoriteStickers.map((s, idx) => ({ ...s, idx })).filter((s) => s.type !== "video");
-      const sectionsHtml = [];
+
+      const WAVELY_CHAR_PACKS = window.WavelyGetCharacterStickerPacks ? window.WavelyGetCharacterStickerPacks() : [];
+      const savedPacks = WAVELY_CHAR_PACKS.filter((p) => savedPackIds.includes(p.id));
+      const storePacks = WAVELY_CHAR_PACKS.filter((p) => !savedPackIds.includes(p.id));
+
       if (soundStickers.length) {
         sectionsHtml.push(`
           <div class="sticker-fav-section">
@@ -2328,7 +2325,7 @@ window.LuminaChat = (() => {
       if (photoStickers.length) {
         sectionsHtml.push(`
           <div class="sticker-fav-section">
-            <div class="sticker-section-label"><i class="fa-regular fa-image" style="color:var(--accent);"></i> Photo Stickers (${photoStickers.length})</div>
+            <div class="sticker-section-label"><i class="fa-regular fa-star" style="color:#fbbf24;"></i> Favorite Stickers (${photoStickers.length})</div>
             <div class="sticker-section-grid">
               ${photoStickers.map((s) => `
                 <button type="button" class="sticker-fav-item" data-fav-idx="${s.idx}" title="Tap to send • Hold to remove">
@@ -2339,31 +2336,68 @@ window.LuminaChat = (() => {
           </div>
         `);
       }
-      WAVELY_STICKER_PACKS.forEach((pack, pIdx) => {
-        sectionsHtml.push(`
-          <div class="sticker-fav-section">
-            <div class="sticker-section-label"><i class="fa-solid ${pack.icon}" style="color:var(--accent);"></i> ${pack.title} (${pack.items.length})</div>
-            <div class="wavely-pack-grid">
-              ${pack.items.map((url, sIdx) => `
-                <button type="button" class="wavely-pack-item" data-builtin-pack="${pIdx}" data-builtin-idx="${sIdx}" title="Tap to send sticker">
-                  <img src="${url}" alt="Sticker" />
-                </button>
-              `).join("")}
+
+      const renderPackCard = (pack, isAdded) => `
+        <div class="tg-stk-pack-card" data-pack-card="${pack.id}">
+          <div class="tg-stk-pack-head">
+            <div>
+              <div class="tg-stk-pack-title">${escapeHtml(pack.title)}</div>
+              <div class="tg-stk-pack-sub">${pack.items.length} stickers</div>
             </div>
+            <button type="button" class="tg-stk-add-btn ${isAdded ? "added" : ""}" data-toggle-pack="${pack.id}">
+              ${isAdded ? '<i class="fa-solid fa-check"></i> ADDED' : 'ADD'}
+            </button>
           </div>
-        `);
-      });
+          <div class="tg-stk-char-grid">
+            ${pack.items.map((url, sIdx) => `
+              <button type="button" class="tg-stk-char-btn" data-char-pack="${pack.id}" data-char-idx="${sIdx}" title="Tap to send">
+                <img src="${url}" alt="${escapeHtml(pack.title)}" />
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      `;
+
+      savedPacks.forEach((p) => sectionsHtml.push(renderPackCard(p, true)));
+      storePacks.forEach((p) => sectionsHtml.push(renderPackCard(p, false)));
+
       grid.innerHTML = sectionsHtml.join("");
-      grid.querySelectorAll("[data-builtin-pack]").forEach((btn) => {
+
+      grid.querySelectorAll("[data-toggle-pack]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const pid = btn.dataset.togglePack;
+          const pack = WAVELY_CHAR_PACKS.find((x) => x.id === pid);
+          if (!pack) return;
+          if (savedPackIds.includes(pid)) {
+            savePackIdList(savedPackIds.filter((x) => x !== pid));
+            window.LuminaToast?.(`Removed "${pack.title}" sticker pack.`);
+          } else {
+            savePackIdList([...savedPackIds, pid]);
+            window.LuminaToast?.(`Added "${pack.title}" sticker pack!`);
+          }
+          renderStickerGrid();
+        });
+      });
+
+      grid.querySelectorAll("[data-char-pack]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const p = WAVELY_STICKER_PACKS[Number(btn.dataset.builtinPack)];
-          const url = p?.items?.[Number(btn.dataset.builtinIdx)];
+          const pack = WAVELY_CHAR_PACKS.find((x) => x.id === btn.dataset.charPack);
+          const url = pack?.items?.[Number(btn.dataset.charIdx)];
           if (!url) return;
           document.getElementById("sticker-popover")?.classList.add("hidden");
           clearMyChatActivity("choosing_sticker");
-          sendMessage({ text: "", isSticker: true, stickerUrl: url, stickerType: "image" });
+          sendMessage({
+            text: "",
+            isSticker: true,
+            stickerUrl: url,
+            stickerType: "image",
+            stickerPackId: pack.id,
+            stickerPackName: pack.title,
+          });
         });
       });
+
       grid.querySelectorAll("[data-fav-idx]").forEach((btn) => {
         let holdTimer = null;
         let longPressed = false;
@@ -2538,6 +2572,16 @@ window.LuminaChat = (() => {
         favBtn.classList.remove("hidden");
       } else {
         favBtn.classList.add("hidden");
+      }
+    }
+    const addPackBtn = document.getElementById("msg-ctx-add-pack");
+    if (addPackBtn) {
+      if (!isDeleted && msg.stickerUrl) {
+        const packName = msg.stickerPackName || "Sticker Pack";
+        addPackBtn.innerHTML = `<span>Add Sticker Pack${msg.stickerPackName ? ` (${escapeHtml(packName)})` : ""}</span><i class="fa-solid fa-layer-group" style="color:#38bdf8;"></i>`;
+        addPackBtn.classList.remove("hidden");
+      } else {
+        addPackBtn.classList.add("hidden");
       }
     }
     document.getElementById("msg-context-overlay").classList.remove("hidden");
@@ -4327,9 +4371,28 @@ window.LuminaChat = (() => {
   function formatMessageWithMentions(text) {
     if (!text) return "";
     const safe = escapeHtml(text);
-    return safe.replace(/@([a-zA-Z0-9_]+)/g, (_, handle) => {
+    // Auto-link URLs (https://, http://, www., t.me/, youtu.be/, etc.) first using placeholders so @mentions inside URLs stay intact
+    const urlTokens = [];
+    const withUrlPlaceholders = safe.replace(
+      /((?:https?:\/\/|www\.|t\.me\/|youtu\.be\/)[^\s<]+)/gi,
+      (rawUrl) => {
+        // Trim trailing punctuation like .,!?;)
+        let cleanUrl = rawUrl;
+        let trail = "";
+        while (/[.,!?;:)\]]$/.test(cleanUrl)) {
+          trail = cleanUrl.slice(-1) + trail;
+          cleanUrl = cleanUrl.slice(0, -1);
+        }
+        const href = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
+        const idx = urlTokens.length;
+        urlTokens.push(`<a href="${href}" target="_blank" rel="noopener noreferrer" class="wavely-chat-link" onclick="event.stopPropagation();">${cleanUrl}</a>${trail}`);
+        return `@@URLTOKEN${idx}@@`;
+      }
+    );
+    const withMentions = withUrlPlaceholders.replace(/@([a-zA-Z0-9_]+)/g, (_, handle) => {
       return `<a href="#" class="mention-link" data-mention-handle="${handle}">@${handle}</a>`;
     });
+    return withMentions.replace(/@@URLTOKEN(\d+)@@/g, (_, idx) => urlTokens[Number(idx)] || "");
   }
 
   function handleMentionInput(e) {
@@ -4404,6 +4467,10 @@ window.LuminaChat = (() => {
     const me = window.LuminaFirebase.profile;
     if (!room || !me || !isUserAllowedInRoom(room, me.uid)) {
       window.LuminaToast?.("Cannot send message to this chat.");
+      return;
+    }
+    if (room.type === "channel" && !isRoomAdmin(room, me)) {
+      window.LuminaToast?.("Only Wavely Page Admins can post here. You can react to posts!");
       return;
     }
 
@@ -4599,11 +4666,25 @@ window.LuminaChat = (() => {
     });
   }
 
-  function uploadFileToR2WithProgress(file, folder = "chat_media", opts = {}, onProgress = null, onProcessing = null) {
-    const cfg = window.LuminaApp.getIntegrations();
-    if (!cfg.backendUrl) {
-      return Promise.reject(new Error("Backend URL not configured"));
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Failed to read media blob"));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function compressImageToDataUrl(blob, maxDim = 1280, quality = 0.78) {
+    try {
+      const compressed = await compressImageFile(blob, maxDim, quality);
+      return await blobToDataUrl(compressed);
+    } catch {
+      return await blobToDataUrl(blob);
     }
+  }
+
+  function attemptXhrUploadToR2(backendBase, file, folder, opts, onProgress, onProcessing) {
     return new Promise((resolve, reject) => {
       const fd = new FormData();
       fd.append("file", file);
@@ -4618,11 +4699,11 @@ window.LuminaChat = (() => {
 
       const xhr = new XMLHttpRequest();
       const isHeavyMedia = opts.mode === "sticker" || opts.mode === "video_high" || opts.mode === "video_standard" || (file.size && file.size > 2 * 1024 * 1024);
-      xhr.timeout = isHeavyMedia ? 180000 : 90000;
-      xhr.open("POST", `${cfg.backendUrl.replace(/\/$/, "")}/api/v1/upload/media`, true);
+      xhr.timeout = isHeavyMedia ? 120000 : 28000;
+      xhr.open("POST", `${backendBase}/api/v1/upload/media`, true);
       xhr.upload.onprogress = (ev) => {
         if (ev.lengthComputable && typeof onProgress === "function") {
-          const pct = Math.min(99, Math.max(0, Math.round((ev.loaded / ev.total) * 100)));
+          const pct = Math.min(95, Math.max(0, Math.round((ev.loaded / ev.total) * 100)));
           onProgress(pct);
         }
       };
@@ -4645,6 +4726,57 @@ window.LuminaChat = (() => {
       xhr.ontimeout = () => reject(new Error("Upload timed out"));
       xhr.send(fd);
     });
+  }
+
+  async function uploadFileToR2WithProgress(file, folder = "chat_media", opts = {}, onProgress = null, onProcessing = null) {
+    const cfg = window.LuminaApp?.getIntegrations?.() || {};
+    const backendBase = String(cfg.backendUrl || "https://luminachatnew.onrender.com").replace(/\/+$/, "");
+
+    // Tier 1: Primary Render R2 CDN Upload
+    try {
+      return await attemptXhrUploadToR2(backendBase, file, folder, opts, onProgress, onProcessing);
+    } catch (firstErr) {
+      // Tier 2: Wake Render backend (handles free-tier sleep) & retry once
+      try {
+        await Promise.race([
+          fetch(`${backendBase}/health`, { mode: "cors", cache: "no-store" }).catch(() => {}),
+          new Promise((r) => setTimeout(r, 3500)),
+        ]);
+        return await attemptXhrUploadToR2(backendBase, file, folder, opts, onProgress, onProcessing);
+      } catch (secondErr) {
+        // Tier 3: Zero-Failure Local Compressed Data-URI Fallback (Photos, Voice Notes, Short Videos & Files)
+        const mime = String(file.type || "").toLowerCase();
+        const nameLower = String(file.name || "").toLowerCase();
+        const isImg = mime.startsWith("image/") || /\.(png|jpe?g|webp|gif|heic|bmp)$/i.test(nameLower);
+        const isAudio = mime.startsWith("audio/") || /\.(wav|mp3|m4a|ogg|webm|aac)$/i.test(nameLower);
+        const isVid = mime.startsWith("video/") || /\.(mp4|mov|webm|m4v)$/i.test(nameLower);
+
+        if (isImg) {
+          if (typeof onProgress === "function") onProgress(75);
+          const dataUrl = await compressImageToDataUrl(file, 1280, 0.78);
+          if (typeof onProgress === "function") onProgress(100);
+          return dataUrl;
+        }
+        if (isAudio && file.size <= 4 * 1024 * 1024) {
+          if (typeof onProgress === "function") onProgress(80);
+          const dataUrl = await blobToDataUrl(file);
+          if (typeof onProgress === "function") onProgress(100);
+          return dataUrl;
+        }
+        if (isVid && file.size <= 4.5 * 1024 * 1024) {
+          if (typeof onProgress === "function") onProgress(80);
+          const dataUrl = await blobToDataUrl(file);
+          if (typeof onProgress === "function") onProgress(100);
+          return dataUrl;
+        }
+        if (!isVid && file.size <= 3.5 * 1024 * 1024) {
+          const dataUrl = await blobToDataUrl(file);
+          if (typeof onProgress === "function") onProgress(100);
+          return dataUrl;
+        }
+        throw secondErr || firstErr;
+      }
+    }
   }
 
   async function uploadFileToR2(fileOrObj, folder = "chat_media") {

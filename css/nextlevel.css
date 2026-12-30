@@ -1976,3 +1976,129 @@ body.wavely-splashing .bottom-nav {
   object-fit: contain;
   pointer-events: none;
 }
+
+/* === Wavely v3.6: Larger Chat Font (1.12rem), Clickable Links, Liquid Glass Nav Slider & Telegram Sticker Store === */
+.msg-text {
+  font-size: 1.12rem !important;
+  line-height: 1.5 !important;
+}
+.wavely-chat-link {
+  color: #38bdf8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+  cursor: pointer;
+}
+.msg-row.mine .wavely-chat-link {
+  color: #e0f2fe;
+}
+
+/* Smooth Liquid Glass Sliding Pill on Bottom Navigation Bar */
+.liquid-glass-nav {
+  position: fixed !important;
+}
+.liquid-glass-nav .nav-glass-slider {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--accent, #00e5a8), color-mix(in srgb, var(--accent, #00e5a8) 72%, #1d4ed8));
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--accent, #00e5a8) 52%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+}
+.liquid-glass-nav .nav-item {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  box-shadow: none !important;
+  transition: color 0.22s ease, transform 0.18s ease;
+}
+.liquid-glass-nav .nav-item.active {
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+}
+.liquid-glass-nav .nav-item.active i,
+.liquid-glass-nav .nav-item.active span {
+  color: #ffffff !important;
+}
+
+/* Telegram-Style Character Sticker Pack Store */
+.tg-stk-pack-card {
+  margin-bottom: 14px;
+  padding: 10px 8px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.tg-stk-pack-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 0 4px;
+}
+.tg-stk-pack-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+.tg-stk-pack-sub {
+  font-size: 0.72rem;
+  color: rgba(226, 232, 240, 0.6);
+}
+.tg-stk-add-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  background: #0ea5e9;
+  color: #ffffff;
+  transition: transform 0.14s ease, background 0.16s ease;
+}
+.tg-stk-add-btn.added {
+  background: rgba(34, 197, 94, 0.22);
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.35);
+}
+.tg-stk-add-btn:active {
+  transform: scale(0.95);
+}
+.tg-stk-char-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.tg-stk-char-btn {
+  aspect-ratio: 1 / 1;
+  border: none;
+  background: transparent;
+  border-radius: 14px;
+  padding: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), background 0.15s ease;
+}
+.tg-stk-char-btn:hover,
+.tg-stk-char-btn:active {
+  transform: scale(1.1);
+  background: rgba(255, 255, 255, 0.07);
+}
+.tg-stk-char-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.28));
+}

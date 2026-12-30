@@ -898,6 +898,7 @@ window.LuminaApp = (() => {
     document.querySelectorAll(".nav-item").forEach((b) => {
       b.classList.toggle("active", b.dataset.nav === viewName);
     });
+    window.WavelySyncNavSlider?.(viewName);
     if (viewName === "settings") { renderAccountSwitcher(); }
     window.LuminaNextLevel?.renderSyncHeader?.();
     updateBackButton();
@@ -3216,7 +3217,7 @@ document.addEventListener("click", (e) => {
     if (isAiOpen) {
       curTab = "lumina-ai";
     } else {
-      const activeBtn = document.querySelector(".bottom-nav .nav-item.active");
+      const activeBtn = document.querySelector("#liquid-glass-nav .nav-item.active, .liquid-glass-nav .nav-item.active");
       curTab = activeBtn?.dataset?.nav || "messages";
     }
     const idx = TAB_ORDER.indexOf(curTab);
@@ -3235,4 +3236,32 @@ document.addEventListener("click", (e) => {
       window.LuminaApp?.switchView?.(nextTab);
     }
   }, { passive: true });
+})();
+
+// === Wavely v3.6 Smooth Liquid Glass Bottom Nav Slider ===
+(function () {
+  function syncNavSlider(targetNav) {
+    const nav = document.getElementById("liquid-glass-nav");
+    const slider = document.getElementById("nav-glass-slider");
+    if (!nav || !slider) return;
+    const activeBtn = targetNav
+      ? nav.querySelector(`.nav-item[data-nav="${targetNav}"]`)
+      : nav.querySelector(".nav-item.active");
+    if (!activeBtn) return;
+    const navRect = nav.getBoundingClientRect();
+    const btnRect = activeBtn.getBoundingClientRect();
+    if (!btnRect.width) return;
+    const left = btnRect.left - navRect.left;
+    slider.style.width = `${btnRect.width}px`;
+    slider.style.transform = `translate3d(${left}px, 0, 0)`;
+    slider.style.opacity = "1";
+  }
+  window.WavelySyncNavSlider = syncNavSlider;
+  window.addEventListener("resize", () => syncNavSlider());
+  window.addEventListener("orientationchange", () => setTimeout(() => syncNavSlider(), 160));
+  document.addEventListener("DOMContentLoaded", () => {
+    requestAnimationFrame(() => syncNavSlider());
+    setTimeout(() => syncNavSlider(), 250);
+    setTimeout(() => syncNavSlider(), 800);
+  });
 })();

@@ -19,8 +19,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.5" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=3.5" />
+  <link rel="stylesheet" href="./css/style.css?v=3.6" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=3.6" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -686,7 +686,7 @@
 
       <section id="view-settings" class="app-view">
         <div class="view-container">
-          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.5</span></h2>
+          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.6</span></h2>
           <div class="glass-card profile-settings-card">
             <div class="cover-photo-wrap">
               <img id="settings-cover-preview" src="" alt="Cover" />
@@ -806,6 +806,7 @@
 
     <!-- LIQUID GLASS BOTTOM NAVIGATION BAR -->
     <nav class="liquid-glass-nav" id="liquid-glass-nav" aria-label="Main Navigation">
+      <div class="nav-glass-slider" id="nav-glass-slider" aria-hidden="true"></div>
       <button class="nav-item" data-nav="status"><i class="fa-solid fa-circle-notch"></i><span>Status</span></button>
       <button class="nav-item active" data-nav="messages">
         <i class="fa-solid fa-comment-dots"></i><span>Chats</span>
@@ -863,6 +864,7 @@
     <div class="ios-context-preview-bubble" id="msg-ctx-preview"></div>
     <div class="ios-action-menu">
       <button type="button" class="ios-action-item hidden" id="msg-ctx-fav-sticker"><span>Add to Favorites</span><i class="fa-solid fa-star"></i></button>
+      <button type="button" class="ios-action-item hidden" id="msg-ctx-add-pack"><span>Add Sticker Pack</span><i class="fa-solid fa-layer-group" style="color:#38bdf8;"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-reply"><span>Reply</span><i class="fa-solid fa-reply"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-ask-ai"><span>Ask Wavely AI</span><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--accent);"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-pin"><span>Pin Message</span><i class="fa-solid fa-thumbtack" style="color:#38bdf8;"></i></button>
@@ -1159,7 +1161,10 @@
       </div>
       <div id="ri-add-member-wrap" class="hidden" style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:12px;margin-bottom:14px;">
         <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:6px;"><i class="fa-solid fa-user-plus" style="color:var(--accent);"></i> Add Members</label>
-        <input type="text" id="ri-add-member-search" placeholder="Search saved contacts or @username..." style="width:100%;margin-bottom:6px;" />
+        <div class="chat-search-box" style="margin:0 0 10px;">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input type="text" id="ri-add-member-search" placeholder="Search saved contacts or @username..." />
+        </div>
         <div id="ri-add-member-results" style="display:flex;flex-direction:column;gap:6px;max-height:150px;overflow-y:auto;"></div>
       </div>
       <div id="ri-members-section" style="margin-top:6px;">
@@ -1299,13 +1304,13 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.5"></script>
-  <script src="./js/theme-config.js?v=3.5"></script>
-  <script src="./js/image-cropper.js?v=3.5"></script>
-  <script src="./js/fx-engine.js?v=3.5"></script>
-  <script src="./js/chat-engine.js?v=3.5"></script>
-  <script src="./js/app.js?v=3.5"></script>
-  <script src="./js/lumina-ai.js?v=3.5"></script>
+  <script src="./js/firebase-config.js?v=3.6"></script>
+  <script src="./js/theme-config.js?v=3.6"></script>
+  <script src="./js/image-cropper.js?v=3.6"></script>
+  <script src="./js/fx-engine.js?v=3.6"></script>
+  <script src="./js/chat-engine.js?v=3.6"></script>
+  <script src="./js/app.js?v=3.6"></script>
+  <script src="./js/lumina-ai.js?v=3.6"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1658,9 +1663,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=3.5"></script>
-  <script src="./js/media-cache-idb.js?v=3.5"></script>
-  <script src="./js/chat-nextlevel.js?v=3.5"></script>
+  <script src="./js/webrtc-calls.js?v=3.6"></script>
+  <script src="./js/media-cache-idb.js?v=3.6"></script>
+  <script src="./js/chat-nextlevel.js?v=3.6"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">

@@ -1719,6 +1719,7 @@
           id,
           name,
           type: isCh ? "channel" : "group",
+          readOnly: isCh,
           ...(isCh && cleanPageUid ? { pageUid: cleanPageUid } : {}),
           dp: "",
           cover: "",
