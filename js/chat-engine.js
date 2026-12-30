@@ -763,6 +763,7 @@ window.LuminaChat = (() => {
       renderNewChatUsersList();
       refreshActiveRoomHeader();
       renderChatList();
+      window.WavelyCheckNewlyJoinedContacts?.(usersDirectory, myContacts);
     });
 
     db.ref("presence").on("value", (snap) => {
@@ -3413,10 +3414,25 @@ window.LuminaChat = (() => {
           senderPrefix = `${last.senderName}: `;
         }
       }
+      const formatMediaPreview = (mObj) => {
+        if (!mObj) return "Media";
+        if (mObj.isSticker || mObj.stickerUrl) return mObj.stickerType === "video" ? "Sound Sticker" : "Sticker";
+        if (mObj.audioUrl) return "Voice message";
+        if (Array.isArray(mObj.album) && mObj.album.length > 0) {
+          const allVids = mObj.album.every((it) => String(it.type || "").startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)(\?|$)/i.test(String(it.name || it.url || "")));
+          return allVids ? `Video Album (${mObj.album.length})` : `Album (${mObj.album.length})`;
+        }
+        const aType = String(mObj.attachmentType || "").toLowerCase();
+        const aName = String(mObj.attachmentName || mObj.attachmentUrl || "");
+        if (aType.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)(\?|$)/i.test(aName)) return "Video";
+        if (aType.startsWith("image/") || /\.(png|jpe?g|webp|gif|heic|bmp)(\?|$)/i.test(aName)) return "Photo";
+        if (aType.startsWith("audio/") || /\.(mp3|m4a|wav|ogg|aac|flac)(\?|$)/i.test(aName)) return "Audio";
+        return mObj.attachmentName || "File";
+      };
       const rawPreview = last
         ? (isDeletedLast
           ? `This Message Deleted By "${getDeletedByDisplayName(last)}"`
-          : (last.text || (last.isSticker || last.stickerUrl ? (last.stickerType === "video" ? "🔊 Sound Sticker" : "🎭 Sticker") : last.audioUrl ? "🎤 Voice message" : last.attachmentName ? `📎 ${last.attachmentName}` : "Media")))
+          : (last.text || formatMediaPreview(last)))
         : ((clearedAtByRoom[r.id] && (!r.lastMessageTs || r.lastMessageTs <= clearedAtByRoom[r.id])) ? "Tap to start chatting" : (r.lastMessage || "Tap to start chatting"));
       const preview = senderPrefix ? `${senderPrefix}${rawPreview}` : rawPreview;
       const roomActs = getActiveRemoteActivities(r.id);
@@ -3667,6 +3683,22 @@ window.LuminaChat = (() => {
       delete sessionUnreadAnchorByRoom[roomId];
     }
 
+    // Guarantee messages NEVER disappear when backing out and re-entering any group/chat/page!
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      ensureRoomMessageListener(roomId);
+      const openEpoch = accountSwitchEpoch;
+      window.LuminaFirebase.db.ref(`messages/${roomId}`).once("value").then((snap) => {
+        if (openEpoch !== accountSwitchEpoch) return;
+        const val = snap.val() || {};
+        const arr = Object.entries(val).map(([id, m]) => ({ id, ...m })).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        if (arr.length >= (messagesByRoom[roomId]?.length || 0)) {
+          messagesByRoom[roomId] = arr;
+          if (activeRoomId === roomId) renderMessages(roomId, false);
+          renderChatList();
+        }
+      }).catch(() => {});
+    }
+
     refreshActiveRoomHeader();
     updateMuteIcon();
     renderMessages(roomId, true);
@@ -3691,7 +3723,9 @@ window.LuminaChat = (() => {
     }
 
     if (pm) {
-      pinnedTxt.textContent = `${pm.senderName ? pm.senderName + ": " : ""}${pm.text || "Pinned message"}`;
+      const me = window.LuminaFirebase?.profile;
+      const canUnpin = !!(me?.uid && (isRoomAdmin(room, me) || (pm.pinnedBy && pm.pinnedBy === me.uid) || room.type === "dm"));
+      pinnedTxt.innerHTML = `<span class="chat-pinned-label">Pinned Message</span>${escapeHtml(pm.senderName ? pm.senderName + ": " : "")}${escapeHtml(pm.text || "Pinned message")}`;
       pinnedBar.classList.remove("hidden");
       pinnedBar.onclick = (e) => {
         if (e.target.closest(".chat-pinned-unpin-btn")) return;
@@ -3699,7 +3733,10 @@ window.LuminaChat = (() => {
         if (el) {
           el.scrollIntoView({ behavior: "smooth", block: "center" });
           el.style.outline = "2px solid var(--accent)";
-          setTimeout(() => { el.style.outline = ""; }, 1800);
+          el.style.boxShadow = "0 0 0 6px rgba(0, 229, 168, 0.22)";
+          setTimeout(() => { el.style.outline = ""; el.style.boxShadow = ""; }, 2000);
+        } else {
+          window.LuminaToast?.("Pinned message is earlier in chat.");
         }
       };
       let unpinBtn = pinnedBar.querySelector(".chat-pinned-unpin-btn");
@@ -3711,9 +3748,13 @@ window.LuminaChat = (() => {
         unpinBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
         pinnedBar.appendChild(unpinBtn);
       }
-      unpinBtn.style.display = "inline-flex";
+      unpinBtn.style.display = canUnpin ? "inline-flex" : "none";
       unpinBtn.onclick = async (e) => {
         e.stopPropagation();
+        if (!canUnpin) {
+          window.LuminaToast?.("Only Admins or the person who pinned this can unpin it.");
+          return;
+        }
         room.pinnedMessage = null;
         if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
           await window.LuminaFirebase.db.ref(`rooms/${roomId}/pinnedMessage`).remove().catch(() => {});
@@ -3722,16 +3763,8 @@ window.LuminaChat = (() => {
         window.LuminaToast?.("Message unpinned.");
       };
     } else {
-      const desc = room.type !== "dm" ? (room.description || room.pinnedText) : "";
-      if (desc) {
-        pinnedTxt.textContent = desc;
-        pinnedBar.classList.remove("hidden");
-        const unpinBtn = pinnedBar.querySelector(".chat-pinned-unpin-btn");
-        if (unpinBtn) unpinBtn.style.display = "none";
-        pinnedBar.onclick = () => openRoomInfoModal(room);
-      } else {
-        pinnedBar.classList.add("hidden");
-      }
+      // Never show fake default "Wavely Group" / "Wavely Page" pin banners!
+      pinnedBar.classList.add("hidden");
     }
   }
 
@@ -4032,9 +4065,10 @@ window.LuminaChat = (() => {
         if (_isImgAtt) {
           mediaHtml = `<div class="wavely-media-card" data-open-photo-msg="${m.id}"><img src="${m.attachmentUrl}" class="clickable-zoom" loading="lazy" alt="Photo" /></div>`;
         } else if (_isVidAtt) {
+          const vidSrc = String(m.attachmentUrl || "").startsWith("data:") ? m.attachmentUrl : `${m.attachmentUrl}#t=0.1`;
           mediaHtml = `
             <div class="wavely-media-card" data-open-video-msg="${m.id}">
-              <video data-blob-video="${m.attachmentUrl}" src="${m.attachmentUrl}#t=0.1" muted playsinline webkit-playsinline preload="metadata"></video>
+              <video src="${vidSrc}" muted playsinline webkit-playsinline preload="metadata" style="width:100%;max-height:320px;object-fit:cover;display:block;border-radius:14px;background:#050811;"></video>
               <div class="wavely-video-play-badge"><span><i class="fa-solid fa-play"></i></span></div>
             </div>`;
         } else if (m.attachmentType?.startsWith("audio/") || /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(m.attachmentName || "")) {

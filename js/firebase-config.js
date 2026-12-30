@@ -435,7 +435,26 @@ window.LuminaFirebase = (() => {
     });
   }
 
+  const _trackedSessionUids = new Set();
+  function recordUserLoginAnalytics(uid) {
+    if (!uid || !isLive || !db || _trackedSessionUids.has(uid)) return;
+    _trackedSessionUids.add(uid);
+    const uRef = db.ref(`users/${uid}`);
+    uRef.once("value").then((snap) => {
+      const u = snap.val() || {};
+      const now = Date.now();
+      const prevCount = Number(u.loginCount || 0);
+      const patch = {
+        lastLoginAt: now,
+        loginCount: prevCount + 1,
+      };
+      if (!u.createdAt) patch.createdAt = now;
+      uRef.update(patch).catch(() => {});
+    }).catch(() => {});
+  }
+
   function setupRealtimePresence(uid) {
+    recordUserLoginAnalytics(uid);
     if (!db || !uid) return;
     if (presenceUid && presenceUid !== uid) {
       writeOfflinePresence(presenceUid);

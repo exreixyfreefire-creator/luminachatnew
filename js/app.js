@@ -3596,3 +3596,337 @@ document.addEventListener("click", (e) => {
 
   document.addEventListener("DOMContentLoaded", bindSettingsV37);
 })();
+
+// === Wavely v3.9: Contact Joined Popup + Exclusive Biometric/PIN (0308) Admin Panel ===
+(function () {
+  const ADMIN_PIN = "0308";
+  const BIO_CRED_KEY = "wavely_admin_bio_cred_v1";
+
+  function isAuthorizedWavelyAdmin(prof) {
+    const p = prof || window.LuminaFirebase?.profile;
+    const em = String(p?.email || "").trim().toLowerCase();
+    if (!em) return false;
+    return em === "rajithathejan21@gmail.com" || em.startsWith("exreixyfreefire");
+  }
+
+  function syncAdminButtonVisibility(prof) {
+    const btn = document.getElementById("tg-set-admin-panel");
+    if (!btn) return;
+    btn.classList.toggle("hidden", !isAuthorizedWavelyAdmin(prof));
+  }
+
+  // Hook into existing WavelyRefreshSettingsProfile so Admin Panel button shows/hides immediately on login or account switch
+  const origRefresh = window.WavelyRefreshSettingsProfile;
+  window.WavelyRefreshSettingsProfile = function (prof) {
+    if (typeof origRefresh === "function") origRefresh(prof);
+    syncAdminButtonVisibility(prof);
+  };
+
+  // --- 1. Contact Joined Wavely Top Popup ---
+  let activeJoinedUser = null;
+  function normalizePhoneDigits(p) {
+    return String(p || "").replace(/\D/g, "").slice(-9);
+  }
+  function showContactJoinedPopup(u) {
+    if (!u || !u.uid) return;
+    activeJoinedUser = u;
+    const pop = document.getElementById("wavely-contact-joined-popup");
+    if (!pop) return;
+    const nameEl = document.getElementById("wcj-name");
+    const avEl = document.getElementById("wcj-avatar");
+    const dispName = u.name || u.username || "Wavely Friend";
+    if (nameEl) nameEl.textContent = dispName;
+    if (avEl) avEl.src = window.WavelyAvatar ? window.WavelyAvatar(u.dp, dispName, u.uid) : (u.dp || "./assets/wavely-logo.png");
+    pop.classList.remove("hidden");
+  }
+
+  window.WavelyCheckNewlyJoinedContacts = function (usersDir, myContactsMap) {
+    const me = window.LuminaFirebase?.profile;
+    if (!me?.uid || !usersDir) return;
+    const seenKey = `wavely_joined_notified_${me.uid}`;
+    let seen = {};
+    try { seen = JSON.parse(localStorage.getItem(seenKey) || "{}"); } catch (_) {}
+
+    // Collect normalized phone numbers from device contacts cache + saved Wavely contacts
+    const phoneSet = new Set();
+    try {
+      const devContacts = JSON.parse(localStorage.getItem("wavely_phone_contacts_cache") || "[]");
+      devContacts.forEach((c) => {
+        (c.tel || []).forEach((t) => {
+          const d = normalizePhoneDigits(t);
+          if (d.length >= 7) phoneSet.add(d);
+        });
+      });
+    } catch (_) {}
+    Object.values(myContactsMap || {}).forEach((c) => {
+      const d = normalizePhoneDigits(c?.phone);
+      if (d.length >= 7) phoneSet.add(d);
+    });
+
+    if (!phoneSet.size) return;
+    const now = Date.now();
+    const match = Object.values(usersDir).find((u) => {
+      if (!u || !u.uid || u.uid === me.uid || seen[u.uid]) return false;
+      const d = normalizePhoneDigits(u.phone);
+      if (!d || !phoneSet.has(d)) return false;
+      // Show for newly joined contacts (or first time detected after adding contacts)
+      const joinedRecent = !u.createdAt || (now - Number(u.createdAt)) < 7 * 86400000;
+      return joinedRecent;
+    });
+
+    if (match) {
+      seen[match.uid] = now;
+      try { localStorage.setItem(seenKey, JSON.stringify(seen)); } catch (_) {}
+      showContactJoinedPopup(match);
+    }
+  };
+
+  // --- 2. Local Device Biometric (Face ID / Fingerprint ONLY — NO Cloud Passkeys) ---
+  function bufToB64(buf) {
+    return btoa(String.fromCharCode(...new Uint8Array(buf)));
+  }
+  function b64ToBuf(b64) {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr.buffer;
+  }
+
+  async function registerDeviceBiometric() {
+    if (!window.PublicKeyCredential || !navigator.credentials) {
+      window.LuminaToast?.("Device biometrics not supported here. Use PIN 0308.");
+      return false;
+    }
+    try {
+      const avail = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      if (!avail) {
+        window.LuminaToast?.("No Face ID / Fingerprint sensor detected. Use PIN 0308.");
+        return false;
+      }
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      const userId = new TextEncoder().encode(window.LuminaFirebase?.profile?.uid || "wavely_admin");
+      const cred = await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: "Wavely Device Lock" },
+          user: { id: userId, name: "wavely-admin", displayName: "Wavely Admin" },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+          authenticatorSelection: {
+            authenticatorAttachment: "platform",
+            residentKey: "discouraged",
+            requireResidentKey: false,
+            userVerification: "required",
+          },
+          timeout: 60000,
+          attestation: "none",
+        },
+      });
+      if (cred?.rawId) {
+        localStorage.setItem(BIO_CRED_KEY, bufToB64(cred.rawId));
+        window.LuminaToast?.("Device Face ID / Fingerprint registered!");
+        return true;
+      }
+    } catch (e) {
+      window.LuminaToast?.("Biometric setup cancelled. You can use PIN 0308.");
+    }
+    return false;
+  }
+
+  async function verifyDeviceBiometric() {
+    const savedId = localStorage.getItem(BIO_CRED_KEY);
+    if (!savedId) {
+      const okReg = await registerDeviceBiometric();
+      return okReg;
+    }
+    if (!window.PublicKeyCredential || !navigator.credentials) {
+      window.LuminaToast?.("Biometrics unavailable. Enter PIN 0308.");
+      return false;
+    }
+    try {
+      const challenge = crypto.getRandomValues(new Uint8Array(32));
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge,
+          allowCredentials: [{ type: "public-key", id: b64ToBuf(savedId), transports: ["internal"] }],
+          userVerification: "required",
+          timeout: 60000,
+        },
+      });
+      return !!assertion;
+    } catch (_) {
+      window.LuminaToast?.("Biometric scan failed. Enter PIN 0308.");
+      return false;
+    }
+  }
+
+  // --- 3. Live Admin Panel Dashboard ---
+  let adminUsersCache = [];
+  let adminActiveTab = "all";
+
+  function fmtAdminDate(ts) {
+    if (!ts) return "—";
+    const d = new Date(Number(ts));
+    return d.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+
+  function renderAdminUsersList() {
+    const listEl = document.getElementById("wap-users-list");
+    if (!listEl) return;
+    const q = (document.getElementById("wap-search-input")?.value || "").trim().toLowerCase();
+    let rows = [...adminUsersCache];
+    if (adminActiveTab === "returnings") {
+      rows = rows.filter((u) => Number(u.loginCount || 0) >= 2)
+        .sort((a, b) => Number(b.lastLoginAt || b.lastSeen || 0) - Number(a.lastLoginAt || a.lastSeen || 0));
+    } else {
+      rows.sort((a, b) => Number(b.createdAt || b.lastLoginAt || b.lastSeen || 0) - Number(a.createdAt || a.lastLoginAt || a.lastSeen || 0));
+    }
+    if (q) {
+      rows = rows.filter((u) =>
+        String(u.name || "").toLowerCase().includes(q) ||
+        String(u.email || "").toLowerCase().includes(q) ||
+        String(u.phone || "").toLowerCase().includes(q) ||
+        String(u.username || "").toLowerCase().includes(q)
+      );
+    }
+    if (!rows.length) {
+      listEl.innerHTML = `<div class="muted" style="text-align:center;padding:24px;font-size:0.86rem;">No matching users found.</div>`;
+      return;
+    }
+    listEl.innerHTML = rows.map((u) => {
+      const disp = u.name || "Wavely User";
+      const dp = window.WavelyAvatar ? window.WavelyAvatar(u.dp, disp, u.uid) : (u.dp || "./assets/wavely-logo.png");
+      const visits = Number(u.loginCount || 1);
+      const isRet = visits >= 2;
+      const onlineNow = typeof window.WavelyIsUserOnline === "function" ? window.WavelyIsUserOnline(u.uid) : !!u.online;
+      return `
+        <div class="wap-user-card">
+          <img class="wap-user-dp" src="${dp}" alt="" />
+          <div class="wap-user-info">
+            <div class="wap-user-name">
+              <span>${disp.replace(/</g, "&lt;")}</span>
+              ${onlineNow ? '<span class="wap-badge">Online</span>' : ""}
+              ${isRet ? `<span class="wap-badge ret">Returning &bull; ${visits}x</span>` : '<span class="wap-badge" style="background:rgba(251,191,36,0.18);color:#fbbf24;">New</span>'}
+            </div>
+            <div class="wap-user-line"><i class="fa-solid fa-at"></i> ${String(u.username || "not_set").replace(/^@/, "")}</div>
+            <div class="wap-user-line"><i class="fa-solid fa-envelope"></i> ${u.email || "No email"}</div>
+            <div class="wap-user-line"><i class="fa-solid fa-phone"></i> ${u.phone || "No phone"}</div>
+            <div class="wap-user-line">Joined: ${fmtAdminDate(u.createdAt)} &bull; Last Active: ${fmtAdminDate(u.lastLoginAt || u.lastSeen)}</div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function openAdminDashboard() {
+    if (!isAuthorizedWavelyAdmin()) {
+      window.LuminaToast?.("Access denied.");
+      return;
+    }
+    document.getElementById("wavely-admin-gate-modal")?.classList.add("hidden");
+    document.getElementById("wavely-admin-panel-modal")?.classList.remove("hidden");
+    const listEl = document.getElementById("wap-users-list");
+    if (listEl) listEl.innerHTML = `<div class="muted" style="text-align:center;padding:24px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading live user analytics...</div>`;
+
+    const db = window.LuminaFirebase?.db;
+    if (!db) return;
+    try {
+      const snap = await db.ref("users").once("value");
+      const val = snap.val() || {};
+      adminUsersCache = Object.entries(val)
+        .filter(([uid, u]) => u && uid !== "u_admin")
+        .map(([uid, u]) => ({ uid, ...u }));
+
+      const now = Date.now();
+      const total = adminUsersCache.length;
+      const new7d = adminUsersCache.filter((u) => u.createdAt && (now - Number(u.createdAt)) <= 7 * 86400000).length;
+      const retCnt = adminUsersCache.filter((u) => Number(u.loginCount || 0) >= 2).length;
+      const onlineCnt = adminUsersCache.filter((u) =>
+        typeof window.WavelyIsUserOnline === "function" ? window.WavelyIsUserOnline(u.uid) : !!u.online
+      ).length;
+
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+      setTxt("wap-kpi-total", total);
+      setTxt("wap-kpi-new", new7d);
+      setTxt("wap-kpi-return", retCnt);
+      setTxt("wap-kpi-online", onlineCnt);
+      renderAdminUsersList();
+    } catch (_) {
+      if (listEl) listEl.innerHTML = `<div class="muted" style="text-align:center;padding:24px;">Could not load users. Tap refresh.</div>`;
+    }
+  }
+
+  function openAdminGate() {
+    if (!isAuthorizedWavelyAdmin()) {
+      window.LuminaToast?.("Admin Panel is restricted.");
+      return;
+    }
+    const pinIn = document.getElementById("wag-pin-input");
+    const errEl = document.getElementById("wag-pin-err");
+    if (pinIn) pinIn.value = "";
+    errEl?.classList.add("hidden");
+    const hasBio = !!localStorage.getItem(BIO_CRED_KEY);
+    const unlockBtn = document.getElementById("wag-bio-unlock-btn");
+    if (unlockBtn) {
+      unlockBtn.innerHTML = hasBio
+        ? '<i class="fa-solid fa-face-smile"></i> Unlock with Face ID / Fingerprint'
+        : '<i class="fa-solid fa-fingerprint"></i> Setup &amp; Unlock with Face ID / Fingerprint';
+    }
+    document.getElementById("wavely-admin-gate-modal")?.classList.remove("hidden");
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    // Contact Joined Popup buttons
+    document.getElementById("wcj-close-btn")?.addEventListener("click", () => {
+      document.getElementById("wavely-contact-joined-popup")?.classList.add("hidden");
+    });
+    document.getElementById("wcj-message-btn")?.addEventListener("click", () => {
+      document.getElementById("wavely-contact-joined-popup")?.classList.add("hidden");
+      if (activeJoinedUser) {
+        window.LuminaApp?.switchView?.("messages");
+        setTimeout(() => window.LuminaChat?.openDMWithUser?.(activeJoinedUser), 120);
+      }
+    });
+
+    // Admin Panel Gate & Dashboard controls
+    document.getElementById("tg-set-admin-panel")?.addEventListener("click", openAdminGate);
+    document.getElementById("close-admin-gate-modal")?.addEventListener("click", () => {
+      document.getElementById("wavely-admin-gate-modal")?.classList.add("hidden");
+    });
+    document.getElementById("wag-bio-register-btn")?.addEventListener("click", async () => {
+      const ok = await registerDeviceBiometric();
+      if (ok) openAdminDashboard();
+    });
+    document.getElementById("wag-bio-unlock-btn")?.addEventListener("click", async () => {
+      const ok = await verifyDeviceBiometric();
+      if (ok) openAdminDashboard();
+    });
+    const tryPinUnlock = () => {
+      const val = (document.getElementById("wag-pin-input")?.value || "").trim();
+      if (val === ADMIN_PIN) {
+        document.getElementById("wag-pin-err")?.classList.add("hidden");
+        openAdminDashboard();
+      } else {
+        document.getElementById("wag-pin-err")?.classList.remove("hidden");
+      }
+    };
+    document.getElementById("wag-pin-submit-btn")?.addEventListener("click", tryPinUnlock);
+    document.getElementById("wag-pin-input")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") tryPinUnlock();
+    });
+    document.getElementById("close-admin-panel-modal")?.addEventListener("click", () => {
+      document.getElementById("wavely-admin-panel-modal")?.classList.add("hidden");
+    });
+    document.getElementById("wap-refresh-btn")?.addEventListener("click", openAdminDashboard);
+    document.getElementById("wap-search-input")?.addEventListener("input", renderAdminUsersList);
+    document.querySelectorAll("[data-wap-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        adminActiveTab = btn.dataset.wapTab || "all";
+        document.querySelectorAll("[data-wap-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderAdminUsersList();
+      });
+    });
+
+    setTimeout(() => syncAdminButtonVisibility(), 900);
+    setTimeout(() => syncAdminButtonVisibility(), 2500);
+  });
+})();

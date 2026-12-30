@@ -2373,3 +2373,108 @@ body.wavely-splashing .bottom-nav {
   justify-content: center;
   padding-left: 2px;
 }
+
+/* === Wavely v3.9: Spacious Pinned Bar, Contact Joined Popup, Admin Panel & Add-to-Call Polish === */
+#chat-pinned-bar {
+  min-height: 48px !important;
+  padding: 10px 14px !important;
+  gap: 10px !important;
+  cursor: pointer;
+}
+#chat-pinned-bar #chat-pinned-text {
+  font-size: 0.9rem !important;
+  line-height: 1.35 !important;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-pinned-label {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--accent, #00e5a8);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 1px;
+}
+
+/* Contact Joined Wavely Top Floating Popup */
+.wcj-popup {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 390px);
+  padding: 14px 16px;
+  border-radius: 22px;
+  background: rgba(12, 20, 38, 0.94);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+  z-index: 1650;
+  animation: wavelyDropIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.wcj-popup.hidden { display: none !important; }
+.wcj-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.wcj-avatar { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; border: 2px solid #00e5a8; flex-shrink: 0; }
+.wcj-meta { flex: 1; min-width: 0; }
+.wcj-name { font-size: 0.98rem; font-weight: 800; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wcj-msg { font-size: 0.86rem; color: #7dd3fc; margin-top: 2px; font-weight: 600; }
+.wcj-actions { display: flex; gap: 8px; }
+
+/* Admin Gate & Dashboard */
+.wag-bio-ring {
+  width: 68px; height: 68px; border-radius: 50%; margin: 6px auto 4px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.9rem; color: #fbbf24;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+}
+.wap-kpi-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 6px;
+}
+.wap-kpi-card {
+  padding: 10px 6px; border-radius: 14px; text-align: center;
+  background: rgba(255, 255, 255, 0.055); border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.wap-kpi-val { font-size: 1.2rem; font-weight: 800; color: #f8fafc; }
+.wap-kpi-lbl { font-size: 0.68rem; color: rgba(226, 232, 240, 0.65); margin-top: 2px; }
+.wap-tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+.wap-tab-btn {
+  flex: 1; padding: 9px 10px; border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05); color: #cbd5e1;
+  font-size: 0.84rem; font-weight: 700; cursor: pointer;
+}
+.wap-tab-btn.active {
+  background: rgba(56, 189, 248, 0.2); border-color: rgba(56, 189, 248, 0.5); color: #ffffff;
+}
+.wap-users-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 18px; }
+.wap-user-card {
+  display: flex; align-items: flex-start; gap: 11px;
+  padding: 12px; border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.wap-user-dp { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.wap-user-info { flex: 1; min-width: 0; }
+.wap-user-name { font-size: 0.92rem; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wap-user-line { font-size: 0.76rem; color: rgba(226, 232, 240, 0.72); margin-top: 2px; word-break: break-all; }
+.wap-badge {
+  font-size: 0.66rem; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  background: rgba(74, 222, 128, 0.18); color: #4ade80;
+}
+.wap-badge.ret { background: rgba(56, 189, 248, 0.2); color: #38bdf8; }
+
+/* Add-to-Call Modal Polish */
+#nl-add-to-call-modal input {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+#nl-add-to-call-modal button {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}

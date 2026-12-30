@@ -19,8 +19,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.8" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=3.8" />
+  <link rel="stylesheet" href="./css/style.css?v=3.9" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=3.9" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -706,7 +706,7 @@
             <div class="wset-search-results hidden" id="settings-search-results"></div>
           </div>
 
-          <h2 class="wset-title">Settings <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.8</span></h2>
+          <h2 class="wset-title">Settings <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.9</span></h2>
 
           <!-- Compact WhatsApp-Style Profile Card (Tap to Open Edit Profile Screen) -->
           <button type="button" class="wset-profile-card" id="settings-profile-card">
@@ -720,6 +720,11 @@
 
           <!-- Group 1: QR, Accounts, Saved & Calls -->
           <div class="tg-settings-group" id="wset-group-1">
+            <button type="button" class="tg-settings-item hidden" id="tg-set-admin-panel">
+              <span class="tg-icon-sq" style="background:linear-gradient(135deg,#f59e0b,#ef4444);"><i class="fa-solid fa-shield-halved"></i></span>
+              <span>Admin Panel</span>
+              <span class="tg-item-right" style="color:#fbbf24;font-weight:700;">Biometric / PIN <i class="fa-solid fa-chevron-right"></i></span>
+            </button>
             <button type="button" class="tg-settings-item" id="tg-set-qr-row">
               <span class="tg-icon-sq" style="background:#00c896;"><i class="fa-solid fa-qrcode"></i></span>
               <span>My QR Code &amp; Chat Link</span>
@@ -1313,14 +1318,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.8"></script>
-  <script src="./js/theme-config.js?v=3.8"></script>
-  <script src="./js/image-cropper.js?v=3.8"></script>
-  <script src="./js/fx-engine.js?v=3.8"></script>
-  <script src="./js/chat-engine.js?v=3.8"></script>
+  <script src="./js/firebase-config.js?v=3.9"></script>
+  <script src="./js/theme-config.js?v=3.9"></script>
+  <script src="./js/image-cropper.js?v=3.9"></script>
+  <script src="./js/fx-engine.js?v=3.9"></script>
+  <script src="./js/chat-engine.js?v=3.9"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-  <script src="./js/app.js?v=3.8"></script>
-  <script src="./js/lumina-ai.js?v=3.8"></script>
+  <script src="./js/app.js?v=3.9"></script>
+  <script src="./js/lumina-ai.js?v=3.9"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1673,9 +1678,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=3.8"></script>
-  <script src="./js/media-cache-idb.js?v=3.8"></script>
-  <script src="./js/chat-nextlevel.js?v=3.8"></script>
+  <script src="./js/webrtc-calls.js?v=3.9"></script>
+  <script src="./js/media-cache-idb.js?v=3.9"></script>
+  <script src="./js/chat-nextlevel.js?v=3.9"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
@@ -1970,6 +1975,80 @@
         <button type="button" class="btn-primary full-width" id="wcp-allow-btn"><i class="fa-solid fa-check"></i> Allow Contacts Access</button>
         <button type="button" class="btn-glass full-width" id="wcp-deny-btn">Not Now</button>
       </div>
+    </div>
+  </div>
+
+
+  <!-- WAVELY CONTACT JOINED TOP POPUP ("Hello, I Also Joined With Wavely 👋") -->
+  <div id="wavely-contact-joined-popup" class="wcj-popup hidden" role="dialog" aria-live="polite">
+    <div class="wcj-head">
+      <img id="wcj-avatar" class="wcj-avatar" src="./assets/wavely-logo.png" alt="Contact" />
+      <div class="wcj-meta">
+        <div id="wcj-name" class="wcj-name">Contact Name</div>
+        <div class="wcj-msg">Hello, I Also Joined With Wavely 👋</div>
+      </div>
+    </div>
+    <div class="wcj-actions">
+      <button type="button" class="btn-primary sm" id="wcj-message-btn" style="flex:1;"><i class="fa-solid fa-comment-dots"></i> Message</button>
+      <button type="button" class="btn-glass sm" id="wcj-close-btn" style="flex:1;">Ok, Close</button>
+    </div>
+  </div>
+
+  <!-- WAVELY ADMIN SECURITY GATE (Device Face ID / Fingerprint + PIN 0308 Fallback) -->
+  <div id="wavely-admin-gate-modal" class="modal-backdrop hidden" style="z-index:1610;">
+    <div class="glass-card modal-card" style="max-width:360px;text-align:center;padding:24px 20px;">
+      <div class="modal-header" style="margin-bottom:10px;">
+        <h3><i class="fa-solid fa-shield-halved" style="color:#fbbf24;"></i> Admin Verification</h3>
+        <button type="button" class="icon-btn" id="close-admin-gate-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="wag-bio-ring"><i class="fa-solid fa-fingerprint"></i></div>
+      <p class="muted" id="wag-bio-hint" style="font-size:0.84rem;margin:10px 0 14px;">
+        Verify using your device Face ID / Fingerprint or enter the Admin PIN.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
+        <button type="button" class="btn-primary full-width" id="wag-bio-unlock-btn">
+          <i class="fa-solid fa-face-smile"></i> Unlock with Face ID / Fingerprint
+        </button>
+        <button type="button" class="btn-glass full-width" id="wag-bio-register-btn" style="font-size:0.82rem;">
+          <i class="fa-solid fa-key"></i> Register Device Face ID / Fingerprint
+        </button>
+      </div>
+      <div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:14px;">
+        <label style="display:block;font-size:0.78rem;color:var(--text-secondary);margin-bottom:8px;">Or enter 4-digit Admin PIN</label>
+        <div style="display:flex;gap:8px;">
+          <input type="password" inputmode="numeric" maxlength="4" id="wag-pin-input" placeholder="••••" style="flex:1;text-align:center;letter-spacing:0.45em;font-size:1.15rem;font-weight:800;" />
+          <button type="button" class="btn-primary" id="wag-pin-submit-btn">Unlock</button>
+        </div>
+        <div id="wag-pin-err" class="hidden" style="color:#f87171;font-size:0.78rem;margin-top:8px;font-weight:600;">Incorrect PIN. Try again.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WAVELY EXCLUSIVE ADMIN PANEL DASHBOARD -->
+  <div id="wavely-admin-panel-modal" class="modal-backdrop wavely-fullscreen-modal hidden" style="z-index:1620;">
+    <div class="glass-card modal-card" style="max-width:560px;overflow-y:auto;">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-shield-halved" style="color:#fbbf24;"></i> Wavely Admin Panel</h3>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="icon-btn" id="wap-refresh-btn" title="Refresh"><i class="fa-solid fa-rotate"></i></button>
+          <button type="button" class="icon-btn" id="close-admin-panel-modal"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      </div>
+      <div class="wap-kpi-grid">
+        <div class="wap-kpi-card"><div class="wap-kpi-val" id="wap-kpi-total">0</div><div class="wap-kpi-lbl">Total Users</div></div>
+        <div class="wap-kpi-card"><div class="wap-kpi-val" id="wap-kpi-new" style="color:#38bdf8;">0</div><div class="wap-kpi-lbl">New (7d)</div></div>
+        <div class="wap-kpi-card"><div class="wap-kpi-val" id="wap-kpi-return" style="color:#4ade80;">0</div><div class="wap-kpi-lbl">Returnings</div></div>
+        <div class="wap-kpi-card"><div class="wap-kpi-val" id="wap-kpi-online" style="color:#fbbf24;">0</div><div class="wap-kpi-lbl">Online Now</div></div>
+      </div>
+      <div class="chat-search-box" style="margin:12px 0 10px;">
+        <i class="fa-solid fa-magnifying-glass"></i>
+        <input type="text" id="wap-search-input" placeholder="Search by name, email, phone, @username..." />
+      </div>
+      <div class="wap-tabs">
+        <button type="button" class="wap-tab-btn active" data-wap-tab="all">All &amp; New Users</button>
+        <button type="button" class="wap-tab-btn" data-wap-tab="returnings">Returnings</button>
+      </div>
+      <div id="wap-users-list" class="wap-users-list"></div>
     </div>
   </div>
 
