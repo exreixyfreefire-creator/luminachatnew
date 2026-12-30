@@ -1248,12 +1248,15 @@ window.LuminaChat = (() => {
       document.getElementById("ri-edit-desc").value = room.description || room.pinnedText || "";
     }
 
-    // Exit Group Button (visible for members of groups)
+    // Leave Group / Leave Channel Button (visible for BOTH regular members AND admins!)
     const exitBtn = document.getElementById("ri-exit-group-btn");
+    const exitLbl = document.getElementById("ri-exit-group-label");
     if (exitBtn) {
-      const canExit = room.type === "group" && me?.uid;
+      const isGrpOrCh = room.type === "group" || room.type === "channel";
+      const canExit = isGrpOrCh && !!me?.uid;
+      if (exitLbl) exitLbl.textContent = room.type === "channel" ? "Leave Channel" : "Leave Group";
       exitBtn.classList.toggle("hidden", !canExit);
-      exitBtn.onclick = () => openExitGroupModal(room.id, disp.name);
+      exitBtn.onclick = () => openExitGroupModal(room.id, disp.name, room.type === "channel");
     }
 
     const rawMembers = Array.isArray(room.members)
@@ -2722,10 +2725,17 @@ window.LuminaChat = (() => {
     document.getElementById("wavely-confirm-delete-modal")?.classList.remove("hidden");
   }
 
-  function openExitGroupModal(roomId, groupName) {
+  function openExitGroupModal(roomId, groupName, isChannel = false) {
     pendingExitRoomId = roomId;
+    const titleEl = document.getElementById("weg-title");
     const sub = document.getElementById("weg-subtitle");
-    if (sub) sub.textContent = `Choose how you want to leave "${groupName || "this group"}".`;
+    const b1 = document.getElementById("weg-exit-only");
+    const b2 = document.getElementById("weg-exit-delete");
+    const kind = isChannel ? "Channel" : "Group";
+    if (titleEl) titleEl.textContent = `Leave ${kind}?`;
+    if (sub) sub.textContent = `Choose how you want to leave "${groupName || "this " + kind.toLowerCase()}".`;
+    if (b1) b1.textContent = `1. Leave ${kind}`;
+    if (b2) b2.textContent = `2. Leave & Delete ${kind} for Me`;
     document.getElementById("wavely-exit-group-modal")?.classList.remove("hidden");
   }
 
@@ -2736,9 +2746,22 @@ window.LuminaChat = (() => {
     document.getElementById("room-info-modal")?.classList.add("hidden");
     if (!roomId) return;
     const myUid = window.LuminaFirebase.profile?.uid;
+    const r = rooms[roomId];
     if (myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       await window.LuminaFirebase.db.ref(`rooms/${roomId}/members/${myUid}`).remove().catch(() => {});
       await window.LuminaFirebase.db.ref(`rooms/${roomId}/admins/${myUid}`).remove().catch(() => {});
+      // If leaving user was the last admin and other members remain, auto-promote the next member to admin
+      if (r) {
+        const remMembers = (Array.isArray(r.members) ? r.members : Object.keys(r.members || {}))
+          .filter((u) => u && u !== myUid && u !== "u_admin");
+        const remAdmins = Object.keys(r.admins || {}).filter((u) => u && u !== myUid && r.admins[u] === true);
+        if (remMembers.length > 0 && remAdmins.length === 0) {
+          await window.LuminaFirebase.db.ref(`rooms/${roomId}/admins/${remMembers[0]}`).set(true).catch(() => {});
+          if (r.createdBy === myUid) {
+            await window.LuminaFirebase.db.ref(`rooms/${roomId}/createdBy`).set(remMembers[0]).catch(() => {});
+          }
+        }
+      }
     }
     if (rooms[roomId]) {
       if (Array.isArray(rooms[roomId].members)) {
@@ -4207,6 +4230,7 @@ window.LuminaChat = (() => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           roomId,
+          messageId: msg.id,
           roomName: disp.name,
           senderId: msg.senderId,
           senderName: msg.senderName,

@@ -58,6 +58,7 @@ def send_high_priority_chat_push(
     mentions: Optional[List[str]] = None,
     bypass_mute_for_mentions: bool = True,
     is_all_mention: bool = False,
+    message_id: str = "",
 ):
     """Sends instant high-priority FCM push to all non-blocked room participants."""
     if not init_firebase_admin():
@@ -139,6 +140,9 @@ def send_high_priority_chat_push(
                     data={
                         "type": "chat",
                         "roomId": str(room_id),
+                        "messageId": str(message_id or ""),
+                        "recipientUid": str(uid),
+                        "pushType": "chat_message",
                         "senderId": str(sender_id),
                         "senderName": str(sender_name),
                         "isAllMention": "1" if is_all_mention else "0",
@@ -221,6 +225,8 @@ def send_incoming_call_push(
                 data={
                     "type": "incoming_call",
                     "callId": str(call_id),
+                    "recipientUid": str(target_uid),
+                    "pushType": "incoming_call",
                     "callType": str(call_type),
                     "callerId": str(caller_id),
                     "callerName": str(caller_name),

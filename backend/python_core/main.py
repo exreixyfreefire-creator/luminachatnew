@@ -67,6 +67,7 @@ app.include_router(lumina_ai_router)
 
 class ChatNotifyRequest(BaseModel):
     roomId: str
+    messageId: str = ""
     roomName: str
     senderId: str
     senderName: str
@@ -246,6 +247,7 @@ def notify_chat(req: ChatNotifyRequest, background_tasks: BackgroundTasks):
         req.mentions,
         req.bypassMuteForMentions,
         req.isAllMention,
+        req.messageId,
     )
     return {"status": "queued", "priority": "high"}
 

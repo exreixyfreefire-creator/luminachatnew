@@ -513,6 +513,18 @@
   }
 
   function attachCallSignalingListeners(callId) {
+    const _dbRA = getDb();
+    if (_dbRA) {
+      const ringAckRef = _dbRA.ref(`calls/${callId}/ringingAck`);
+      ringAckRef.on("value", (snap) => {
+        if (snap.val() === true && !callWasAnswered) {
+          if ($("nl-call-status-text")) $("nl-call-status-text").textContent = "Ringing...";
+        }
+      });
+      if (typeof callListeners !== "undefined" && Array.isArray(callListeners)) {
+        callListeners.push({ ref: ringAckRef, event: "value" });
+      }
+    }
     const db = getDb();
     const myUid = getMyUid();
     if (!db || !callId || !myUid) return;

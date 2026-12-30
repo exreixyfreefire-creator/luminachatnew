@@ -1,11 +1,12 @@
 /* ============================================================
-   WAVELY v2.1 — SERVICE WORKER (PWA + FCM PUSH)
+   WAVELY v3.3 — SERVICE WORKER (PWA + FCM PUSH + BACKGROUND DELIVERY/RING ACK)
    ============================================================ */
 
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js");
 
-const CACHE_NAME = "wavely-v3.2-shell";
+const CACHE_NAME = "wavely-v3.3-shell";
+const BACKEND_API = "https://luminachatnew.onrender.com";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -50,21 +51,56 @@ const SW_FIREBASE_CONFIG = {
   measurementId: "G-VCNWQQKRZQ"
 };
 
+function sendBackgroundAck(data) {
+  if (!data) return Promise.resolve();
+  // 1. Incoming Call Push received over mobile data -> flip caller UI from "Calling..." to "Ringing..."
+  if ((data.pushType === "incoming_call" || data.callId) && data.callId) {
+    return fetch(`${BACKEND_API}/api/v1/call/ring-ack`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        callId: String(data.callId),
+        recipientUid: String(data.recipientUid || "")
+      })
+    }).catch(() => {});
+  }
+  // 2. Chat Message Push received over mobile data -> flip sender message from 1 tick to 2 grey ticks (✓✓ Delivered)
+  if (data.roomId && data.messageId && data.recipientUid) {
+    return fetch(`${BACKEND_API}/api/v1/delivery/ack`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        roomId: String(data.roomId),
+        messageId: String(data.messageId),
+        recipientUid: String(data.recipientUid)
+      })
+    }).catch(() => {});
+  }
+  return Promise.resolve();
+}
+
 try {
   if (!firebase.apps.length) firebase.initializeApp(SW_FIREBASE_CONFIG);
   const messaging = firebase.messaging();
   messaging.onBackgroundMessage((payload) => {
     const data = payload.data || {};
     const notif = payload.notification || {};
-    const title = notif.title || data.title || "Wavely";
-    const body = notif.body || data.body || "New update available";
+    const isCall = data.pushType === "incoming_call" || !!data.callId;
+    const title = notif.title || data.title || (isCall ? "Incoming Wavely Call" : "Wavely");
+    const body = notif.body || data.body || (isCall ? "Tap to answer call" : "New message");
     const icon = data.senderDp || notif.icon || "./assets/icon-192.png";
-    self.registration.showNotification(title, {
+
+    // Immediately acknowledge delivery / ringing back to backend while phone is online in background!
+    sendBackgroundAck(data);
+
+    return self.registration.showNotification(title, {
       body,
       icon,
       badge: "./assets/icon-192.png",
-      tag: data.roomId || "lumina_alert",
+      tag: isCall ? ("call_" + data.callId) : (data.roomId || "wavely_alert"),
       renotify: true,
+      requireInteraction: isCall,
+      vibrate: isCall ? [300, 150, 300, 150, 300] : [120, 60, 120],
       data: { url: data.clickUrl || "./" }
     });
   });

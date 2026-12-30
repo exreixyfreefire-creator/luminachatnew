@@ -19,8 +19,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.2" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=3.2" />
+  <link rel="stylesheet" href="./css/style.css?v=3.3" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=3.3" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -683,7 +683,7 @@
 
       <section id="view-settings" class="app-view">
         <div class="view-container">
-          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.2</span></h2>
+          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.3</span></h2>
           <div class="glass-card profile-settings-card">
             <div class="cover-photo-wrap">
               <img id="settings-cover-preview" src="" alt="Cover" />
@@ -1111,6 +1111,10 @@
             <span><i class="fa-solid fa-photo-film"></i> Save Media to Gallery</span>
             <input type="checkbox" id="ri-save-gallery-toggle" style="width:18px;height:18px;accent-color:var(--accent);" />
           </label>
+          <button type="button" class="wavely-pro-row hidden" id="ri-exit-group-btn" style="color:#ff5f6d;border-color:rgba(255,95,109,0.28);background:rgba(255,95,109,0.08);">
+            <span><i class="fa-solid fa-right-from-bracket"></i> <span id="ri-exit-group-label">Leave Group</span></span>
+            <i class="fa-solid fa-chevron-right"></i>
+          </button>
         </div>
       </div>
       <button type="button" class="wavely-pro-row hidden" id="ri-admin-toggle-btn" style="margin-bottom:10px;">
@@ -1281,13 +1285,13 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.2"></script>
-  <script src="./js/theme-config.js?v=3.2"></script>
-  <script src="./js/image-cropper.js?v=3.2"></script>
-  <script src="./js/fx-engine.js?v=3.2"></script>
-  <script src="./js/chat-engine.js?v=3.2"></script>
-  <script src="./js/app.js?v=3.2"></script>
-  <script src="./js/lumina-ai.js?v=3.2"></script>
+  <script src="./js/firebase-config.js?v=3.3"></script>
+  <script src="./js/theme-config.js?v=3.3"></script>
+  <script src="./js/image-cropper.js?v=3.3"></script>
+  <script src="./js/fx-engine.js?v=3.3"></script>
+  <script src="./js/chat-engine.js?v=3.3"></script>
+  <script src="./js/app.js?v=3.3"></script>
+  <script src="./js/lumina-ai.js?v=3.3"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1639,9 +1643,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=3.2"></script>
-  <script src="./js/media-cache-idb.js?v=3.2"></script>
-  <script src="./js/chat-nextlevel.js?v=3.2"></script>
+  <script src="./js/webrtc-calls.js?v=3.3"></script>
+  <script src="./js/media-cache-idb.js?v=3.3"></script>
+  <script src="./js/chat-nextlevel.js?v=3.3"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
@@ -1773,8 +1777,8 @@
       <h3 style="margin:0 0 6px;">Exit Group?</h3>
       <p class="muted" id="weg-subtitle" style="font-size:0.85rem;margin-bottom:16px;">Choose how you want to leave this group.</p>
       <div style="display:flex;flex-direction:column;gap:9px;">
-        <button type="button" class="btn-glass full-width" id="weg-exit-only" style="color:#fbbf24;border-color:rgba(251,191,36,0.35);">1. Exit Group</button>
-        <button type="button" class="btn-glass full-width" id="weg-exit-delete" style="color:#ff5f6d;border-color:rgba(255,95,109,0.4);background:rgba(255,95,109,0.12);">2. Exit &amp; Delete Group for Me</button>
+        <button type="button" class="btn-glass full-width" id="weg-exit-only" style="color:#fbbf24;border-color:rgba(251,191,36,0.35);">1. Leave Group</button>
+        <button type="button" class="btn-glass full-width" id="weg-exit-delete" style="color:#ff5f6d;border-color:rgba(255,95,109,0.4);background:rgba(255,95,109,0.12);">2. Leave &amp; Delete Group for Me</button>
         <button type="button" class="btn-glass full-width" id="weg-cancel">Cancel</button>
       </div>
     </div>
