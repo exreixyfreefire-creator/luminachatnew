@@ -899,7 +899,7 @@ window.LuminaApp = (() => {
       b.classList.toggle("active", b.dataset.nav === viewName);
     });
     window.WavelySyncNavSlider?.(viewName);
-    if (viewName === "settings") { renderAccountSwitcher(); }
+    if (viewName === "settings") { renderAccountSwitcher(); window.WavelyRefreshSettingsProfile?.(); }
     window.LuminaNextLevel?.renderSyncHeader?.();
     updateBackButton();
     pushNavHistory();
@@ -3264,4 +3264,335 @@ document.addEventListener("click", (e) => {
     setTimeout(() => syncNavSlider(), 250);
     setTimeout(() => syncNavSlider(), 800);
   });
+})();
+
+// === Wavely v3.7: WhatsApp Settings Redesign, Live Route Search, Permanent QR Code & Contacts Permission ===
+(function () {
+  const BASE_CHAT_URL = "https://exreixyfreefire-creator.github.io/luminachatnew/";
+
+  function refreshSettingsProfileCard(prof) {
+    const p = prof || window.LuminaFirebase?.profile;
+    if (!p) return;
+    const dpEl = document.getElementById("settings-card-dp");
+    const nameEl = document.getElementById("settings-card-name");
+    const handleEl = document.getElementById("settings-card-handle");
+    const dispName = p.name || "Wavely User";
+    const resolvedDp = window.WavelyAvatar ? window.WavelyAvatar(p.dp, dispName, p.uid) : (p.dp || "./assets/wavely-logo.png");
+    if (dpEl) dpEl.src = resolvedDp;
+    if (nameEl) nameEl.textContent = dispName;
+    if (handleEl) {
+      const cleanU = String(p.username || "").replace(/^@+/, "");
+      handleEl.textContent = cleanU ? `@${cleanU}` : (p.email || "Tap to edit profile");
+    }
+    const perm = localStorage.getItem("wavely_contacts_perm");
+    const cStat = document.getElementById("tg-set-contacts-status");
+    if (cStat) {
+      cStat.innerHTML = perm === "granted"
+        ? '<span style="color:#4ade80;font-weight:700;">Allowed</span> <i class="fa-solid fa-chevron-right"></i>'
+        : 'Not Allowed <i class="fa-solid fa-chevron-right"></i>';
+    }
+  }
+  window.WavelyRefreshSettingsProfile = refreshSettingsProfileCard;
+
+  // --- Permanent Personal Chat QR Code Generator (Level H + Colored Wavely Logo Center) ---
+  function getPermanentChatLink() {
+    const p = window.LuminaFirebase?.profile || {};
+    const cleanU = String(p.username || "").replace(/^@+/, "").trim();
+    if (cleanU) return `${BASE_CHAT_URL}?chat=@${encodeURIComponent(cleanU)}`;
+    if (p.uid) return `${BASE_CHAT_URL}?chat_uid=${encodeURIComponent(p.uid)}`;
+    return BASE_CHAT_URL;
+  }
+
+  function renderPermanentQrCode() {
+    const canvas = document.getElementById("wavely-qr-canvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const p = window.LuminaFirebase?.profile || {};
+    const dispName = p.name || "Wavely User";
+    const cleanU = String(p.username || "").replace(/^@+/, "").trim();
+    const link = getPermanentChatLink();
+
+    const dpEl = document.getElementById("wqr-user-dp");
+    const nameEl = document.getElementById("wqr-user-name");
+    const handleEl = document.getElementById("wqr-user-handle");
+    if (dpEl) dpEl.src = window.WavelyAvatar ? window.WavelyAvatar(p.dp, dispName, p.uid) : (p.dp || "./assets/wavely-logo.png");
+    if (nameEl) nameEl.textContent = dispName;
+    if (handleEl) handleEl.textContent = cleanU ? `@${cleanU}` : dispName;
+
+    const size = 280;
+    canvas.width = size;
+    canvas.height = size;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, size, size);
+
+    if (typeof window.qrcode === "function") {
+      try {
+        const qr = window.qrcode(0, "H");
+        qr.addData(link);
+        qr.make();
+        const count = qr.getModuleCount();
+        const pad = 16;
+        const cell = (size - pad * 2) / count;
+
+        // Crisp dark-teal gradient modules for Wavely aesthetic + 100% camera contrast
+        const grad = ctx.createLinearGradient(0, 0, size, size);
+        grad.addColorStop(0, "#0b132b");
+        grad.addColorStop(0.55, "#0f172a");
+        grad.addColorStop(1, "#064e3b");
+        ctx.fillStyle = grad;
+
+        for (let r = 0; r < count; r++) {
+          for (let c = 0; c < count; c++) {
+            if (!qr.isDark(r, c)) continue;
+            const x = pad + c * cell;
+            const y = pad + r * cell;
+            const w = Math.ceil(cell);
+            const h = Math.ceil(cell);
+            const rad = Math.min(2.2, cell * 0.28);
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(x, y, w, h, rad);
+            else ctx.rect(x, y, w, h);
+            ctx.fill();
+          }
+        }
+      } catch (e) {
+        console.warn("QR draw error:", e);
+      }
+    }
+
+    // Centered Colored Wavely Icon Badge (sized cleanly inside Level-H 30% safe zone)
+    const drawCenterLogo = (img) => {
+      const box = 62;
+      const bx = (size - box) / 2;
+      const by = (size - box) / 2;
+      ctx.save();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx - 5, by - 5, box + 10, box + 10, 18);
+      else ctx.rect(bx - 5, by - 5, box + 10, box + 10);
+      ctx.fill();
+      if (img) {
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(bx, by, box, box, 14);
+        else ctx.rect(bx, by, box, box);
+        ctx.clip();
+        ctx.drawImage(img, bx, by, box, box);
+      } else {
+        const lg = ctx.createLinearGradient(bx, by, bx + box, by + box);
+        lg.addColorStop(0, "#00e5a8");
+        lg.addColorStop(1, "#0ea5e9");
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(bx, by, box, box, 14);
+        else ctx.rect(bx, by, box, box);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "900 34px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("W", size / 2, size / 2 + 2);
+      }
+      ctx.restore();
+    };
+
+    const logoImg = new Image();
+    logoImg.crossOrigin = "anonymous";
+    logoImg.onload = () => drawCenterLogo(logoImg);
+    logoImg.onerror = () => drawCenterLogo(null);
+    logoImg.src = "./assets/wavely-logo.png";
+  }
+
+  function openQrModal() {
+    renderPermanentQrCode();
+    document.getElementById("wavely-qr-modal")?.classList.remove("hidden");
+  }
+
+  // --- Phone Contacts Access Permission Popup ---
+  let pendingAfterContactsAllow = null;
+  function showContactsPermissionModal(onDone) {
+    pendingAfterContactsAllow = typeof onDone === "function" ? onDone : null;
+    document.getElementById("wavely-contacts-perm-modal")?.classList.remove("hidden");
+  }
+  window.WavelyPromptContactsPermission = showContactsPermissionModal;
+
+  async function handleAllowContacts() {
+    document.getElementById("wavely-contacts-perm-modal")?.classList.add("hidden");
+    try {
+      if (navigator.contacts && typeof navigator.contacts.select === "function") {
+        const picked = await navigator.contacts.select(["name", "tel"], { multiple: true });
+        if (Array.isArray(picked) && picked.length) {
+          localStorage.setItem("wavely_phone_contacts_cache", JSON.stringify(picked.slice(0, 200)));
+        }
+      }
+    } catch (_) {
+      // iOS Safari / desktop browsers without Contact Picker API still record user's Wavely permission cleanly
+    }
+    localStorage.setItem("wavely_contacts_perm", "granted");
+    refreshSettingsProfileCard();
+    window.LuminaToast?.("Contacts access allowed!");
+    if (pendingAfterContactsAllow) {
+      const cb = pendingAfterContactsAllow;
+      pendingAfterContactsAllow = null;
+      cb();
+    }
+  }
+
+  function handleDenyContacts() {
+    document.getElementById("wavely-contacts-perm-modal")?.classList.add("hidden");
+    localStorage.setItem("wavely_contacts_perm", "denied");
+    refreshSettingsProfileCard();
+    if (pendingAfterContactsAllow) {
+      const cb = pendingAfterContactsAllow;
+      pendingAfterContactsAllow = null;
+      cb();
+    }
+  }
+
+  // --- Live Settings Route Search Index ---
+  const SETTINGS_INDEX = [
+    { title: "Edit Profile", route: "Settings › Profile › Edit Profile", keys: "profile name username handle bio cover dp photo avatar phone", action: () => document.getElementById("wavely-edit-profile-modal")?.classList.remove("hidden") },
+    { title: "My QR Code & Chat Link", route: "Settings › Account › My QR Code", keys: "qr code share link scan chat url", action: () => openQrModal() },
+    { title: "Switch / Add Account", route: "Settings › Accounts › Account Switcher", keys: "account switch add multiple login", scrollTo: "wset-accounts-card" },
+    { title: "Saved Messages", route: "Settings › Chats › Saved Messages", keys: "saved notes self chat bookmarks", clickId: "tg-set-saved-msgs" },
+    { title: "Recent Calls", route: "Settings › Calls › Recent Calls", keys: "calls voice video history", clickId: "tg-set-recent-calls" },
+    { title: "Wallpapers & Appearance", route: "Settings › Appearance › Wallpapers & Themes", keys: "wallpaper theme color accent dark light opacity appearance", clickId: "tg-set-appearance" },
+    { title: "Privacy and Security", route: "Settings › Privacy › Privacy & Security", keys: "privacy security blocked users hide phone email dp bio", clickId: "tg-set-privacy" },
+    { title: "Phone Contacts Access", route: "Settings › Contacts › Phone Contacts Permission", keys: "contacts phone sync permission allow", action: () => showContactsPermissionModal() },
+    { title: "Last Seen & Online Privacy", route: "Settings › Privacy › Last Seen", keys: "last seen online status visibility", scrollTo: "wset-row-lastseen" },
+    { title: "Read Receipts", route: "Settings › Privacy › Read Receipts", keys: "read receipts blue ticks seen", scrollTo: "wset-row-receipts" },
+    { title: "Push Notifications", route: "Settings › Notifications › Push Alerts", keys: "push notifications sound alerts", scrollTo: "wset-row-push" },
+    { title: "Theme Mode (Dark / Light)", route: "Settings › Appearance › Theme Mode", keys: "dark light mode theme", scrollTo: "wset-row-theme" },
+    { title: "Data and Storage", route: "Settings › Storage › Data & Storage", keys: "data storage video cache media", scrollTo: "wset-storage-row" },
+    { title: "Sign Out", route: "Settings › Account › Sign Out", keys: "sign out logout exit", scrollTo: "wset-row-signout" },
+    { title: "Delete Account", route: "Settings › Account › Delete Account", keys: "delete remove erase account permanently", scrollTo: "wset-row-delete-acc" },
+  ];
+
+  function bindSettingsV37() {
+    // Profile Card -> Open Edit Profile Modal
+    document.getElementById("settings-profile-card")?.addEventListener("click", () => {
+      document.getElementById("wavely-edit-profile-modal")?.classList.remove("hidden");
+    });
+    document.getElementById("close-edit-profile-modal")?.addEventListener("click", () => {
+      document.getElementById("wavely-edit-profile-modal")?.classList.add("hidden");
+    });
+    document.getElementById("save-profile-btn")?.addEventListener("click", () => {
+      setTimeout(() => refreshSettingsProfileCard(), 350);
+    });
+
+    // QR Code Triggers
+    document.getElementById("settings-qr-trigger")?.addEventListener("click", openQrModal);
+    document.getElementById("tg-set-qr-row")?.addEventListener("click", openQrModal);
+    document.getElementById("close-wavely-qr-modal")?.addEventListener("click", () => {
+      document.getElementById("wavely-qr-modal")?.classList.add("hidden");
+    });
+    document.getElementById("wqr-share-btn")?.addEventListener("click", () => {
+      const link = getPermanentChatLink();
+      const name = window.LuminaFirebase?.profile?.name || "Wavely";
+      window.WavelyShareText?.(name, `Chat with me on Wavely: ${link}`, link);
+    });
+    document.getElementById("wqr-download-btn")?.addEventListener("click", () => {
+      const canvas = document.getElementById("wavely-qr-canvas");
+      if (!canvas) return;
+      const a = document.createElement("a");
+      a.download = `Wavely_QR_${(window.LuminaFirebase?.profile?.username || "me").replace(/^@/, "")}.png`;
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+      window.LuminaToast?.("QR Code saved!");
+    });
+
+    // Expandable Settings Live Search Bar
+    const sTrigger = document.getElementById("settings-search-trigger");
+    const sWrap = document.getElementById("settings-search-wrap");
+    const sInput = document.getElementById("settings-search-input");
+    const sClose = document.getElementById("settings-search-close");
+    const sResults = document.getElementById("settings-search-results");
+
+    const closeSearch = () => {
+      sWrap?.classList.add("hidden");
+      sResults?.classList.add("hidden");
+      if (sInput) sInput.value = "";
+    };
+    sTrigger?.addEventListener("click", () => {
+      if (!sWrap) return;
+      const opening = sWrap.classList.contains("hidden");
+      sWrap.classList.toggle("hidden", !opening);
+      if (opening) setTimeout(() => sInput?.focus(), 60);
+      else closeSearch();
+    });
+    sClose?.addEventListener("click", closeSearch);
+
+    sInput?.addEventListener("input", () => {
+      const q = (sInput.value || "").trim().toLowerCase();
+      if (!q || !sResults) {
+        sResults?.classList.add("hidden");
+        return;
+      }
+      const hits = SETTINGS_INDEX.filter((item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.route.toLowerCase().includes(q) ||
+        item.keys.includes(q)
+      );
+      if (!hits.length) {
+        sResults.innerHTML = `<div class="muted" style="padding:12px 14px;font-size:0.84rem;">No matching settings found.</div>`;
+        sResults.classList.remove("hidden");
+        return;
+      }
+      sResults.innerHTML = hits.map((h, idx) => `
+        <button type="button" class="wset-search-hit" data-wset-hit="${idx}">
+          <div>
+            <div class="wset-hit-title">${h.title}</div>
+            <div class="wset-hit-route">${h.route}</div>
+          </div>
+          <i class="fa-solid fa-chevron-right" style="opacity:0.5;font-size:0.8rem;"></i>
+        </button>
+      `).join("");
+      sResults.classList.remove("hidden");
+      sResults.querySelectorAll("[data-wset-hit]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = hits[Number(btn.dataset.wsetHit)];
+          closeSearch();
+          if (!item) return;
+          if (item.action) {
+            item.action();
+          } else if (item.clickId) {
+            document.getElementById(item.clickId)?.click();
+          } else if (item.scrollTo) {
+            const target = document.getElementById(item.scrollTo);
+            if (target) {
+              target.scrollIntoView({ behavior: "smooth", block: "center" });
+              target.classList.remove("wset-highlight-flash");
+              void target.offsetWidth;
+              target.classList.add("wset-highlight-flash");
+            }
+          }
+        });
+      });
+    });
+
+    // Phone Contacts Permission Triggers
+    document.getElementById("tg-set-contacts-sync")?.addEventListener("click", () => showContactsPermissionModal());
+    document.getElementById("wcp-allow-btn")?.addEventListener("click", handleAllowContacts);
+    document.getElementById("wcp-deny-btn")?.addEventListener("click", handleDenyContacts);
+
+    // Re-prompt on '+' (New Chat) if contacts permission has not been granted yet
+    document.addEventListener("click", (e) => {
+      const plusBtn = e.target.closest?.("#new-chat-btn, #fab-new-chat");
+      if (!plusBtn) return;
+      if (localStorage.getItem("wavely_contacts_perm") !== "granted") {
+        setTimeout(() => showContactsPermissionModal(), 220);
+      }
+    }, true);
+
+    // Prompt once on first login if never asked before
+    setTimeout(() => {
+      const prof = window.LuminaFirebase?.profile;
+      const perm = localStorage.getItem("wavely_contacts_perm");
+      if (prof?.uid && !perm) {
+        showContactsPermissionModal();
+      }
+      refreshSettingsProfileCard();
+    }, 2400);
+  }
+
+  document.addEventListener("DOMContentLoaded", bindSettingsV37);
 })();

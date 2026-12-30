@@ -635,29 +635,29 @@ window.LuminaFirebase = (() => {
         hideEmail: !!acc.hideEmail,
         isAdmin: isSuperAdmin(acc.email)
       };
-      if (isLive && db && acc.uid) {
-        try {
-          const snap = await Promise.race([
-            db.ref(`users/${acc.uid}`).once("value"),
-            new Promise((resolve) => setTimeout(() => resolve(null), 2200))
-          ]);
-          const remote = snap && snap.val ? snap.val() : null;
-          if (remote) {
-            nextProfile = {
-              ...nextProfile,
-              ...remote,
-              uid: acc.uid,
-              isAdmin: isSuperAdmin(remote.email || acc.email)
-            };
-          }
-        } catch (_) {}
-      }
+      // Switch IMMEDIATELY in 0ms using cached profile so chats render in milliseconds!
       currentProfile = nextProfile;
       try { localStorage.setItem("lumina_active_switch_uid", nextProfile.uid); } catch (_) {}
       saveAccountToSwitcher(currentProfile, "google");
       setupRealtimePresence(currentProfile.uid);
-      ensureDefaultChannelMembership(currentProfile.uid).catch(() => {});
       window.LuminaApp?.onAccountSwitched?.(currentProfile);
+
+      // Silently refresh remote profile metadata in the background without blocking UI
+      if (isLive && db && acc.uid) {
+        db.ref(`users/${acc.uid}`).once("value").then((snap) => {
+          const remote = snap && snap.val ? snap.val() : null;
+          if (remote && currentProfile && currentProfile.uid === acc.uid) {
+            currentProfile = {
+              ...currentProfile,
+              ...remote,
+              uid: acc.uid,
+              isAdmin: isSuperAdmin(remote.email || acc.email)
+            };
+            saveAccountToSwitcher(currentProfile, "google");
+            window.WavelyRefreshSettingsProfile?.(currentProfile);
+          }
+        }).catch(() => {});
+      }
     } finally {
       _googlePopupBusy = false;
     }

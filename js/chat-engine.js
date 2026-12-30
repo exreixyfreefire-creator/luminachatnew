@@ -226,6 +226,7 @@ window.LuminaChat = (() => {
   let hiddenMsgIds = {};
   let manualUnreadRooms = {};
   let lastReadByRoom = {};
+  const sessionUnreadAnchorByRoom = {};
 
   let mentionQueryStart = -1;
   let initializedAt = Date.now();
@@ -438,11 +439,15 @@ window.LuminaChat = (() => {
     seedDefaultData(profile);
     loadScopedLocalState(profile.uid);
 
-    // Millisecond Instant Account Switch: hydrate this account's cached rooms & messages immediately (<5ms)!
+    // Millisecond Instant Account Switch: hydrate cached rooms, last messages, contacts & directory in <5ms!
+    currentAccountUid = profile.uid;
     try {
       const snapRaw = localStorage.getItem(`wavely_instant_acct_${profile.uid}`);
       if (snapRaw) {
         const snap = JSON.parse(snapRaw);
+        if (snap.usersDirectory && typeof snap.usersDirectory === "object") {
+          usersDirectory = { ...usersDirectory, ...snap.usersDirectory };
+        }
         if (snap.rooms && typeof snap.rooms === "object") rooms = snap.rooms;
         if (snap.messagesByRoom && typeof snap.messagesByRoom === "object") messagesByRoom = snap.messagesByRoom;
         if (snap.myContacts && typeof snap.myContacts === "object") myContacts = snap.myContacts;
@@ -478,15 +483,57 @@ window.LuminaChat = (() => {
         rooms = nextRooms;
         renderChatList();
         updateGlobalUnreadBadge();
-        try {
-          localStorage.setItem(`wavely_instant_acct_${targetUid}`, JSON.stringify({
-            rooms,
-            messagesByRoom: {},
-            myContacts
-          }));
-        } catch (_) {}
+        persistInstantAccountSnapshot(targetUid);
       }).catch(() => {});
     }
+  }
+
+  
+  let _snapSaveTimer = null;
+  function persistInstantAccountSnapshot(uidOverride) {
+    const uid = uidOverride || window.LuminaFirebase?.profile?.uid;
+    if (!uid) return;
+    clearTimeout(_snapSaveTimer);
+    _snapSaveTimer = setTimeout(() => {
+      try {
+        const compactMsgs = {};
+        Object.entries(messagesByRoom || {}).forEach(([rid, arr]) => {
+          if (!Array.isArray(arr) || !arr.length) return;
+          compactMsgs[rid] = arr.slice(-5).map((m) => ({
+            id: m.id,
+            senderId: m.senderId,
+            senderName: m.senderName,
+            text: String(m.text || "").slice(0, 160),
+            ts: m.ts,
+            type: m.type,
+            deliveredAt: m.deliveredAt,
+            seenAt: m.seenAt,
+            deletedForEveryone: !!m.deletedForEveryone,
+            isSticker: !!m.isSticker,
+            audioUrl: m.audioUrl ? "1" : "",
+            attachmentName: m.attachmentName || "",
+          }));
+        });
+        const compactUsers = {};
+        Object.entries(usersDirectory || {}).forEach(([u, obj]) => {
+          if (!obj) return;
+          compactUsers[u] = {
+            uid: u,
+            name: obj.name || "",
+            username: obj.username || "",
+            dp: (obj.dp && !String(obj.dp).startsWith("data:")) ? obj.dp : "",
+            online: !!obj.online,
+            lastSeen: obj.lastSeen || 0,
+          };
+        });
+        localStorage.setItem(`wavely_instant_acct_${uid}`, JSON.stringify({
+          rooms,
+          messagesByRoom: compactMsgs,
+          myContacts,
+          usersDirectory: compactUsers,
+        }));
+      } catch (_) {}
+    }, 350);
   }
 
   function seedDefaultData(profile) {
@@ -3275,6 +3322,7 @@ window.LuminaChat = (() => {
   }
 
   function renderChatList() {
+    persistInstantAccountSnapshot();
     const container = document.getElementById("chat-list-container");
     if (!container) return;
     const q = (document.getElementById("chat-search-input")?.value || "").toLowerCase();
@@ -3588,6 +3636,16 @@ window.LuminaChat = (() => {
 
     renderPinnedMessageBanner(roomId);
 
+    const preOpenUnread = getUnreadCount(roomId);
+    if (preOpenUnread > 0) {
+      sessionUnreadAnchorByRoom[roomId] = {
+        lastReadTs: lastReadByRoom[roomId] || 0,
+        count: preOpenUnread,
+      };
+    } else {
+      delete sessionUnreadAnchorByRoom[roomId];
+    }
+
     refreshActiveRoomHeader();
     updateMuteIcon();
     renderMessages(roomId, true);
@@ -3657,6 +3715,7 @@ window.LuminaChat = (() => {
   }
 
   function closeRoom() {
+    if (activeRoomId) delete sessionUnreadAnchorByRoom[activeRoomId];
     clearMyChatActivity();
     stopAllChatMedia(true);
     const listEl = document.getElementById("chat-messages-list");
@@ -3823,8 +3882,9 @@ window.LuminaChat = (() => {
     if (!listEl) return;
     const msgs = getVisibleMessages(roomId);
     const myUid = window.LuminaFirebase.profile?.uid;
-    const lastRead = lastReadByRoom[roomId] || 0;
-    const unreadCount = getUnreadCount(roomId);
+    const unreadAnchor = sessionUnreadAnchorByRoom[roomId] || null;
+    const lastRead = unreadAnchor ? unreadAnchor.lastReadTs : (lastReadByRoom[roomId] || 0);
+    const unreadCount = unreadAnchor ? unreadAnchor.count : getUnreadCount(roomId);
 
     let unreadBannerInserted = false;
     const htmlParts = [];
@@ -3880,7 +3940,7 @@ window.LuminaChat = (() => {
 
       if (!unreadBannerInserted && unreadCount > 0 && (m.ts || 0) > lastRead && m.senderId !== myUid) {
         unreadBannerInserted = true;
-        htmlParts.push(`<div class="unread-divider" id="unread-banner-anchor">You have Unread Messages (${unreadCount})</div>`);
+        htmlParts.push(`<div class="unread-divider" id="unread-banner-anchor">Unread Messages (${unreadCount})</div>`);
       }
 
       const mine = m.senderId === myUid;
@@ -4522,7 +4582,12 @@ window.LuminaChat = (() => {
       ...payload
     });
 
+    delete sessionUnreadAnchorByRoom[targetRoomId];
     if (payload.text === undefined && input) input.value = ""; window._resetChatInputHeight?.();
+    if (targetRoomId === activeRoomId) {
+      requestAnimationFrame(() => scrollToBottom(true));
+      setTimeout(() => scrollToBottom(true), 70);
+    }
     clearMyChatActivity(null, targetRoomId);
     replyingTo = null;
     document.getElementById("reply-preview-bar")?.classList.add("hidden");

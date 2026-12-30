@@ -1759,8 +1759,9 @@
     if (deepLinkHandled || !prof?.uid) return;
     const params = new URLSearchParams(window.location.search);
     const chatParam = (params.get("chat") || "").trim();
+    const chatUidParam = (params.get("chat_uid") || "").trim();
     const joinParam = (params.get("join") || "").trim();
-    if (!chatParam && !joinParam) return;
+    if (!chatParam && !chatUidParam && !joinParam) return;
     deepLinkHandled = true;
 
     // Clean URL query params cleanly so reload doesn't re-trigger
@@ -1772,7 +1773,17 @@
     const db = window.LuminaFirebase?.db;
     if (!db) return;
 
-    if (chatParam) {
+    if (chatUidParam) {
+      try {
+        const snap = await db.ref(`users/${chatUidParam}`).once("value");
+        const u = snap.val();
+        if (u) {
+          setTimeout(() => window.LuminaChat?.openDMWithUser?.({ uid: chatUidParam, ...u }), 450);
+        } else {
+          window.LuminaToast?.("User not found on Wavely.");
+        }
+      } catch (_) {}
+    } else if (chatParam) {
       const cleanUname = chatParam.replace(/^@/, "").toLowerCase();
       try {
         const snap = await db.ref("users").once("value");

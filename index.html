@@ -19,8 +19,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.6" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=3.6" />
+  <link rel="stylesheet" href="./css/style.css?v=3.7" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=3.7" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -685,52 +685,46 @@
       </section>
 
       <section id="view-settings" class="app-view">
-        <div class="view-container">
-          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.6</span></h2>
-          <div class="glass-card profile-settings-card">
-            <div class="cover-photo-wrap">
-              <img id="settings-cover-preview" src="" alt="Cover" />
-              <label for="settings-cover-file" class="cover-edit-btn"><i class="fa-solid fa-image"></i> Change Cover</label>
-              <input type="file" id="settings-cover-file" class="hidden" accept="image/*" />
-            </div>
-            <div class="profile-edit-row" style="margin-top:14px;">
-              <div class="dp-upload-wrap">
-                <img id="settings-dp-preview" src="./assets/wavely-logo.png" alt="DP" />
-                <label for="settings-dp-file" class="dp-edit-badge"><i class="fa-solid fa-camera"></i></label>
-                <input type="file" id="settings-dp-file" class="hidden" accept="image/*" />
-              </div>
-              <div class="profile-fields">
-                <div class="input-group"><label>Display Name</label><input type="text" id="settings-display-name" /></div>
-                <div class="input-group"><label>Username (@handle)</label><input type="text" id="settings-username" /></div>
-                <div class="form-grid-2">
-                  <div class="input-group">
-                    <label>Phone Number</label>
-                    <input type="tel" id="settings-phone" placeholder="Enter phone number" />
-                    <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:6px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
-                      <input type="checkbox" id="settings-hide-phone" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
-                      <span>Hide my phone number</span>
-                    </label>
-                    <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:5px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
-                      <input type="checkbox" id="settings-hide-email" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
-                      <span>Hide my email address</span>
-                    </label>
-                  </div>
-                </div>
-                <div class="input-group"><label>Bio</label><input type="text" id="settings-bio" placeholder="Hello, I'm feeling loved on Wavely." /></div>
-                <button class="btn-primary" id="save-profile-btn">Save Profile</button>
-              </div>
-            </div>
+        <div class="view-container wavely-settings-screen">
+          <!-- WhatsApp iOS 26 Style Top Bar: Search (left) + QR Code (right) -->
+          <div class="wset-topbar">
+            <button type="button" class="wset-circle-btn" id="settings-search-trigger" title="Search Settings" aria-label="Search Settings">
+              <i class="fa-solid fa-magnifying-glass"></i>
+            </button>
+            <button type="button" class="wset-circle-btn" id="settings-qr-trigger" title="My Wavely QR Code" aria-label="My Wavely QR Code">
+              <i class="fa-solid fa-qrcode"></i>
+            </button>
           </div>
 
-          <div class="glass-card">
-            <div class="section-header-row" style="margin-bottom:10px;">
-              <h3>Account Switcher (Up to 3 Accounts)</h3>
-              <button class="btn-glass" id="add-switch-account-btn"><i class="fa-solid fa-user-plus"></i> Add Account</button>
+          <!-- Expandable Settings Search Bar with Live Route Results -->
+          <div class="wset-search-wrap hidden" id="settings-search-wrap">
+            <div class="chat-search-box" style="margin:0;">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input type="text" id="settings-search-input" placeholder="Search settings (e.g. privacy, QR, theme, profile)..." autocomplete="off" />
+              <button type="button" class="icon-btn" id="settings-search-close" title="Close Search" style="width:28px;height:28px;"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <div id="account-switcher-list" class="account-switcher-list"></div>
+            <div class="wset-search-results hidden" id="settings-search-results"></div>
           </div>
-          <!-- Telegram-Style Organized Liquid Glass Settings -->
-          <div class="tg-settings-group">
+
+          <h2 class="wset-title">Settings <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.7</span></h2>
+
+          <!-- Compact WhatsApp-Style Profile Card (Tap to Open Edit Profile Screen) -->
+          <button type="button" class="wset-profile-card" id="settings-profile-card">
+            <img id="settings-card-dp" class="wset-profile-avatar" src="./assets/wavely-logo.png" alt="Profile" />
+            <div class="wset-profile-meta">
+              <div class="wset-profile-name" id="settings-card-name">Wavely User</div>
+              <div class="wset-profile-handle" id="settings-card-handle">@username</div>
+            </div>
+            <span class="wset-profile-chev"><i class="fa-solid fa-chevron-right"></i></span>
+          </button>
+
+          <!-- Group 1: QR, Accounts, Saved & Calls -->
+          <div class="tg-settings-group" id="wset-group-1">
+            <button type="button" class="tg-settings-item" id="tg-set-qr-row">
+              <span class="tg-icon-sq" style="background:#00c896;"><i class="fa-solid fa-qrcode"></i></span>
+              <span>My QR Code &amp; Chat Link</span>
+              <span class="tg-item-right">Permanent QR <i class="fa-solid fa-chevron-right"></i></span>
+            </button>
             <button type="button" class="tg-settings-item" id="tg-set-saved-msgs">
               <span class="tg-icon-sq" style="background:#0a84ff;"><i class="fa-solid fa-bookmark"></i></span>
               <span>Saved Messages</span>
@@ -741,55 +735,70 @@
               <span>Recent Calls</span>
               <span class="tg-item-right"><i class="fa-solid fa-chevron-right"></i></span>
             </button>
+          </div>
+
+          <!-- Account Switcher Card -->
+          <div class="glass-card" id="wset-accounts-card" style="margin-bottom:14px;">
+            <div class="section-header-row" style="margin-bottom:10px;">
+              <h3>Accounts (Up to 3)</h3>
+              <button class="btn-glass" id="add-switch-account-btn"><i class="fa-solid fa-user-plus"></i> Add Account</button>
+            </div>
+            <div id="account-switcher-list" class="account-switcher-list"></div>
+          </div>
+
+          <!-- Group 2: Appearance, Privacy, Contacts, Storage -->
+          <div class="tg-settings-group" id="wset-group-2">
             <button type="button" class="tg-settings-item" id="tg-set-appearance">
               <span class="tg-icon-sq" style="background:#38bdf8;"><i class="fa-solid fa-palette"></i></span>
               <span>Wallpapers &amp; Appearance</span>
-              <span class="tg-item-right">Chat &amp; List Opacity <i class="fa-solid fa-chevron-right"></i></span>
+              <span class="tg-item-right">Themes &amp; Opacity <i class="fa-solid fa-chevron-right"></i></span>
             </button>
-          </div>
-
-          <div class="tg-settings-group">
             <button type="button" class="tg-settings-item" id="tg-set-privacy">
               <span class="tg-icon-sq" style="background:#64748b;"><i class="fa-solid fa-lock"></i></span>
               <span>Privacy and Security</span>
               <span class="tg-item-right">Last Seen, DP, Bio, Blocked <i class="fa-solid fa-chevron-right"></i></span>
             </button>
-            <div class="tg-settings-item" style="cursor:default;">
+            <button type="button" class="tg-settings-item" id="tg-set-contacts-sync">
+              <span class="tg-icon-sq" style="background:#8b5cf6;"><i class="fa-solid fa-address-book"></i></span>
+              <span>Phone Contacts Access</span>
+              <span class="tg-item-right" id="tg-set-contacts-status">Manage <i class="fa-solid fa-chevron-right"></i></span>
+            </button>
+            <div class="tg-settings-item" id="wset-storage-row" style="cursor:default;">
               <span class="tg-icon-sq" style="background:#f97316;"><i class="fa-solid fa-database"></i></span>
               <div style="flex:1;">
                 <div>Data and Storage</div>
-                <div class="muted" style="font-size:0.74rem;">Videos up to 1 GB (Trim supported) • Documents unlimited</div>
+                <div class="muted" style="font-size:0.74rem;">Videos up to 1 GB (Trim supported) &bull; Documents unlimited</div>
               </div>
             </div>
           </div>
 
-          <div class="glass-card settings-list-card">
-            <div class="setting-row">
-              <div><strong>Last Seen & Online Privacy</strong><p>Control who can see your online status</p></div>
+          <!-- Group 3: Quick Privacy, Notifications, Theme & Account Danger Zone -->
+          <div class="glass-card settings-list-card" id="settings-quick-controls-card">
+            <div class="setting-row" id="wset-row-lastseen">
+              <div><strong>Last Seen &amp; Online Privacy</strong><p>Control who can see your online status</p></div>
               <select id="privacy-last-seen" class="speed-select">
                 <option value="everyone">Everyone</option>
                 <option value="contacts">My Contacts</option>
                 <option value="nobody">Nobody</option>
               </select>
             </div>
-            <div class="setting-row">
+            <div class="setting-row" id="wset-row-receipts">
               <div><strong>Read Receipts</strong><p>Show blue ticks when you read messages</p></div>
               <input type="checkbox" id="privacy-read-receipts" checked />
             </div>
-            <div class="setting-row">
-              <div><strong>Push Notifications</strong><p>Instant alerts with sender DP & @mention bypass</p></div>
+            <div class="setting-row" id="wset-row-push">
+              <div><strong>Push Notifications</strong><p>Instant alerts with sender DP &amp; @mention bypass</p></div>
               <button class="btn-glass" id="enable-push-btn">Enable</button>
             </div>
-
-            <div class="setting-row">
+            <div class="setting-row" id="wset-row-theme">
               <div><strong>Theme Mode</strong><p>Switch between Midnight Dark and Crystal Light</p></div>
               <button class="btn-glass" id="toggle-theme-btn"><i class="fa-solid fa-moon"></i> Dark</button>
             </div>
-            <div class="setting-row">
+            <div class="setting-row" id="wset-row-signout">
               <div><strong>Sign Out</strong><p>Sign out from this device</p></div>
               <button class="btn-danger" id="signout-btn">Sign Out</button>
             </div>
-            <div class="setting-row" style="border-top:1px solid rgba(239,68,68,0.22);margin-top:6px;padding-top:14px;">
+            <div class="setting-row" id="wset-row-delete-acc" style="border-top:1px solid rgba(239,68,68,0.22);margin-top:6px;padding-top:14px;">
               <div>
                 <strong style="color:#f87171;">Delete Account</strong>
                 <p>Permanently erase your account, chats &amp; release your username</p>
@@ -1304,13 +1313,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.6"></script>
-  <script src="./js/theme-config.js?v=3.6"></script>
-  <script src="./js/image-cropper.js?v=3.6"></script>
-  <script src="./js/fx-engine.js?v=3.6"></script>
-  <script src="./js/chat-engine.js?v=3.6"></script>
-  <script src="./js/app.js?v=3.6"></script>
-  <script src="./js/lumina-ai.js?v=3.6"></script>
+  <script src="./js/firebase-config.js?v=3.7"></script>
+  <script src="./js/theme-config.js?v=3.7"></script>
+  <script src="./js/image-cropper.js?v=3.7"></script>
+  <script src="./js/fx-engine.js?v=3.7"></script>
+  <script src="./js/chat-engine.js?v=3.7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="./js/app.js?v=3.7"></script>
+  <script src="./js/lumina-ai.js?v=3.7"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1663,9 +1673,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=3.6"></script>
-  <script src="./js/media-cache-idb.js?v=3.6"></script>
-  <script src="./js/chat-nextlevel.js?v=3.6"></script>
+  <script src="./js/webrtc-calls.js?v=3.7"></script>
+  <script src="./js/media-cache-idb.js?v=3.7"></script>
+  <script src="./js/chat-nextlevel.js?v=3.7"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
@@ -1876,6 +1886,89 @@
           <i class="fa-solid fa-chevron-right"></i>
         </button>
         <button type="button" class="btn-glass full-width" id="wma-cancel" style="margin-top:4px;">Close</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- WAVELY EDIT PROFILE FULL-SCREEN MODAL (Opened from Settings Profile Card) -->
+  <div id="wavely-edit-profile-modal" class="modal-backdrop wavely-fullscreen-modal hidden" style="z-index:1505;">
+    <div class="glass-card modal-card" style="max-width:480px;overflow-y:auto;">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-user-pen"></i> Edit Profile</h3>
+        <button type="button" class="icon-btn" id="close-edit-profile-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="profile-settings-card" style="padding:0;background:transparent;border:none;box-shadow:none;">
+        <div class="cover-photo-wrap">
+          <img id="settings-cover-preview" src="" alt="Cover" />
+          <label for="settings-cover-file" class="cover-edit-btn"><i class="fa-solid fa-image"></i> Change Cover</label>
+          <input type="file" id="settings-cover-file" class="hidden" accept="image/*" />
+        </div>
+        <div class="profile-edit-row" style="margin-top:14px;">
+          <div class="dp-upload-wrap">
+            <img id="settings-dp-preview" src="./assets/wavely-logo.png" alt="DP" />
+            <label for="settings-dp-file" class="dp-edit-badge"><i class="fa-solid fa-camera"></i></label>
+            <input type="file" id="settings-dp-file" class="hidden" accept="image/*" />
+          </div>
+          <div class="profile-fields">
+            <div class="input-group"><label>Display Name</label><input type="text" id="settings-display-name" /></div>
+            <div class="input-group"><label>Username (@handle)</label><input type="text" id="settings-username" /></div>
+            <div class="form-grid-2">
+              <div class="input-group">
+                <label>Phone Number</label>
+                <input type="tel" id="settings-phone" placeholder="Enter phone number" />
+                <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:6px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
+                  <input type="checkbox" id="settings-hide-phone" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
+                  <span>Hide my phone number</span>
+                </label>
+                <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:5px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
+                  <input type="checkbox" id="settings-hide-email" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
+                  <span>Hide my email address</span>
+                </label>
+              </div>
+            </div>
+            <div class="input-group"><label>Bio</label><input type="text" id="settings-bio" placeholder="Hello, I'm feeling loved on Wavely." /></div>
+            <button class="btn-primary full-width" id="save-profile-btn"><i class="fa-solid fa-floppy-disk"></i> Save Profile</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WAVELY PERMANENT PERSONAL CHAT QR CODE MODAL -->
+  <div id="wavely-qr-modal" class="modal-backdrop wavely-fullscreen-modal hidden" style="z-index:1530;">
+    <div class="glass-card modal-card" style="max-width:420px;text-align:center;">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-qrcode"></i> My Wavely QR Code</h3>
+        <button type="button" class="icon-btn" id="close-wavely-qr-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="wqr-card">
+        <img id="wqr-user-dp" class="wqr-avatar" src="./assets/wavely-logo.png" alt="Profile" />
+        <div id="wqr-user-name" class="wqr-name">Wavely User</div>
+        <div id="wqr-user-handle" class="wqr-handle">@username</div>
+        <div class="wqr-canvas-frame">
+          <canvas id="wavely-qr-canvas" width="280" height="280"></canvas>
+        </div>
+        <p class="muted" style="font-size:0.78rem;margin:10px 0 14px;">Scan this permanent QR code with any camera to open a direct chat with you on Wavely.</p>
+        <div style="display:flex;gap:10px;">
+          <button type="button" class="btn-primary" id="wqr-share-btn" style="flex:1;"><i class="fa-solid fa-share-nodes"></i> Share Link</button>
+          <button type="button" class="btn-glass" id="wqr-download-btn" style="flex:1;"><i class="fa-solid fa-download"></i> Save QR</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WAVELY PHONE CONTACTS ACCESS PERMISSION POPUP -->
+  <div id="wavely-contacts-perm-modal" class="modal-backdrop hidden" style="z-index:1560;">
+    <div class="glass-card modal-card" style="max-width:360px;text-align:center;padding:24px 20px;">
+      <div class="wcp-icon-ring"><i class="fa-solid fa-address-book"></i></div>
+      <h3 style="margin:10px 0 8px;">Access Phone Contacts?</h3>
+      <p class="muted" style="font-size:0.86rem;line-height:1.45;margin-bottom:18px;">
+        Allow Wavely to access your phone contacts so you can instantly find friends who are already on Wavely and start chatting faster.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="btn-primary full-width" id="wcp-allow-btn"><i class="fa-solid fa-check"></i> Allow Contacts Access</button>
+        <button type="button" class="btn-glass full-width" id="wcp-deny-btn">Not Now</button>
       </div>
     </div>
   </div>

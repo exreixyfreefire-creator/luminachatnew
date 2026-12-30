@@ -2890,6 +2890,60 @@ ${rawInput}`
           `${taskLabel} — වැඩේ සම්පූර්ණයි ✓`
         );
       } catch (err) {
+        // Wavely v3.7 Bulletproof Fast AI Fallback: if Render backend is sleeping/404/unreachable, answer immediately via fast OpenAI-compatible fallback!
+        if (!abortCtrl?.signal?.aborted && !targetText.trim() && text && text.trim()) {
+          try {
+            const fbMsgs = [
+              {
+                role: "system",
+                content: "You are Wavely AI, a fast, smart, friendly assistant built by Januzz for the Wavely messaging app. Reply directly in the exact language the user uses (Sinhala, English, or Tamil). Be clear, accurate, and concise."
+              },
+              ...(history || []).slice(-6).map((h) => ({
+                role: h.role === "assistant" ? "assistant" : "user",
+                content: String(h.text || h.content || "").slice(0, 1500)
+              })),
+              { role: "user", content: text.trim() }
+            ];
+            const fbRes = await fetch("https://text.pollinations.ai/openai", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ model: "openai", messages: fbMsgs, seed: Date.now() % 10000 }),
+              signal: abortCtrl ? abortCtrl.signal : undefined,
+            });
+            if (fbRes.ok) {
+              const fbJson = await fbRes.json();
+              const fbAnswer = fbJson?.choices?.[0]?.message?.content || "";
+              if (fbAnswer && fbAnswer.trim()) {
+                clearTimeout(fetchTimer);
+                clearTimeout(wakeHintTimer);
+                targetText = fbAnswer.trim();
+                displayedText = targetText;
+                if (typeof wavelyAiRevealLTR === "function") {
+                  wavelyAiRevealLTR(bubble, targetText);
+                } else {
+                  bubble.innerHTML = renderMarkdown(targetText);
+                }
+                if (typeof finalizeAssistantMsg === "function") {
+                  finalizeAssistantMsg();
+                } else {
+                  const s = activeSession();
+                  if (s) {
+                    const lastM = s.messages[s.messages.length - 1];
+                    if (lastM && lastM.role === "assistant") {
+                      lastM.text = targetText;
+                    } else {
+                      s.messages.push({ role: "assistant", text: targetText, ts: Date.now() });
+                    }
+                    saveSessions();
+                  }
+                }
+                scrollToBottom();
+                return;
+              }
+            }
+          } catch (_) {}
+        }
+
         hadError = true;
         streamFinished = true;
         clearTimeout(fetchTimer);

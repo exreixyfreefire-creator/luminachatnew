@@ -42,25 +42,25 @@ except ImportError:
 router = APIRouter(prefix="/api/ai", tags=["Wavely AI"])
 
 MODEL_MAP = {
-    "fast": "gemini-3.8-flash",
-    "balanced": "gemini-3.8-flash",
+    "fast": "gemini-2.5-flash",
+    "balanced": "gemini-2.5-flash",
     "deep": "gemini-2.5-pro",
 }
 FALLBACK_CHAINS = {
     "fast": [
-        ("gemini-3.8-flash", False),
         ("gemini-2.5-flash", False),
         ("gemini-2.5-flash-lite", False),
+        ("gemini-1.5-flash", False),
     ],
     "balanced": [
-        ("gemini-3.8-flash", False),
         ("gemini-2.5-flash", False),
         ("gemini-2.5-flash-lite", False),
+        ("gemini-2.5-pro", False),
     ],
     "deep": [
         ("gemini-2.5-pro", True),
-        ("gemini-3.8-flash", True),
         ("gemini-2.5-flash", True),
+        ("gemini-2.5-flash-lite", False),
     ],
 }
 IMAGE_MODEL = "gemini-2.5-flash-image"
