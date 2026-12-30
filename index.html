@@ -71,7 +71,12 @@
             </div>
             <div class="input-group">
               <label for="login-password">Password</label>
-              <input type="password" id="login-password" placeholder="Enter your password" autocomplete="current-password" />
+              <div class="wavely-pwd-wrap">
+                <input type="password" id="login-password" placeholder="Enter your password" autocomplete="current-password" />
+                <button type="button" class="wavely-pwd-toggle" data-pwd-target="login-password" aria-label="Show password" title="Show password">
+                  <i class="fa-regular fa-eye"></i>
+                </button>
+              </div>
             </div>
             <div style="display:flex;justify-content:flex-end;align-items:center;margin:-4px 0 14px;font-size:0.8rem;">
               <button type="button" class="auth-text-link" id="auth-forgot-pwd-btn">Forgot password?</button>
@@ -88,21 +93,9 @@
               <label for="auth-username">Username <span class="req-star">*</span></label>
               <input type="text" id="auth-username" placeholder="Enter your chat username" autocomplete="username" />
             </div>
-            <div class="form-grid-2">
-              <div class="input-group">
-                <label for="auth-phone">Phone Number <span class="req-star">*</span></label>
-                <input type="tel" id="auth-phone" placeholder="07XXXXXXXX" maxlength="10" inputmode="numeric" />
-              </div>
-              <div class="input-group">
-                <label for="auth-batch-year">Study Year <span class="req-star">*</span></label>
-                <select id="auth-batch-year">
-                  <option value="">Select year</option>
-                  <option value="2026">2026 A/L</option>
-                  <option value="2027">2027 A/L</option>
-                  <option value="2028">2028 A/L</option>
-                  <option value="2029">2029 A/L</option>
-                </select>
-              </div>
+            <div class="input-group">
+              <label for="auth-phone">Phone Number <span class="req-star">*</span></label>
+              <input type="tel" id="auth-phone" placeholder="07XXXXXXXX" maxlength="10" inputmode="numeric" />
             </div>
             <div class="input-group">
               <label for="auth-email">Email Address <span class="req-star">*</span></label>
@@ -110,7 +103,21 @@
             </div>
             <div class="input-group">
               <label for="auth-password">Create Password <span class="req-star">*</span></label>
-              <input type="password" id="auth-password" placeholder="At least 6 characters" autocomplete="new-password" />
+              <div class="wavely-pwd-wrap">
+                <input type="password" id="auth-password" placeholder="At least 6 characters" autocomplete="new-password" />
+                <button type="button" class="wavely-pwd-toggle" data-pwd-target="auth-password" aria-label="Show password" title="Show password">
+                  <i class="fa-regular fa-eye"></i>
+                </button>
+              </div>
+            </div>
+            <div class="input-group">
+              <label for="auth-password-confirm">Confirm Password <span class="req-star">*</span></label>
+              <div class="wavely-pwd-wrap">
+                <input type="password" id="auth-password-confirm" placeholder="Re-enter your password" autocomplete="new-password" />
+                <button type="button" class="wavely-pwd-toggle" data-pwd-target="auth-password-confirm" aria-label="Show password" title="Show password">
+                  <i class="fa-regular fa-eye"></i>
+                </button>
+              </div>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:12px;margin:2px 0 12px;">
               <label class="hide-phone-check" style="display:flex;align-items:center;gap:6px;font-size:0.78rem;color:var(--text-secondary);cursor:pointer;user-select:none;">

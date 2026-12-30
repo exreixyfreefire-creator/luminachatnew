@@ -72,14 +72,14 @@ window.LuminaLogLoginActivity = async function (userProfile, isNewSignup) {
    ============================================================ */
 
 const LUMINA_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyAAt77-RKWikFuPcF5lS9SDhGiTrvdcUEU",
+  apiKey: "AIzaSyAAt77-RKW1kFuPcf51S9SbHgiTrvdcUEU",
   authDomain: "lumina-chat-app-691eb.firebaseapp.com",
   databaseURL: "https://lumina-chat-app-691eb-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "lumina-chat-app-691eb",
   storageBucket: "lumina-chat-app-691eb.firebasestorage.app",
   messagingSenderId: "1045454812141",
-  appId: "1:1045454812141:web:423f79a5d0020f0aed2de4",
-  measurementId: "G-VCNMQQKRZQ"
+  appId: "1:1045454812141:web:423f79a5d8020f0aed2de4",
+  measurementId: "G-VCNWQQKRZQ"
 };
 
 const LUMINA_VAPID_KEY = "BLPyrQcmsx8NZaRiJWn56aLXPUTWwurRmFDszmJ6zQAuOoiE33VJGMFw6pHsSq-hR1KWry7rvNBfqcxEHaUeKoY";

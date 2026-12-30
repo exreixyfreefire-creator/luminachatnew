@@ -2255,11 +2255,12 @@ window.LuminaApp = (() => {
         const batchYear = (document.getElementById("auth-batch-year")?.value || "").trim();
         const email = (document.getElementById("auth-email")?.value || "").trim().toLowerCase();
         const password = document.getElementById("auth-password")?.value || "";
+        const confirmPassword = document.getElementById("auth-password-confirm")?.value || "";
         const hidePhone = !!document.getElementById("auth-hide-phone")?.checked;
         const hideEmail = !!document.getElementById("auth-hide-email")?.checked;
         const pinVal = (document.getElementById("signup-pin-input")?.value || "").replace(/\D/g, "");
 
-        if (!name || !username || !phone || !batchYear || !email || !password) {
+        if (!name || !username || !phone || !email || !password || !confirmPassword) {
           return showErr("Please fill in all required fields.");
         }
         if (!/^07\d{8}$/.test(phone)) {
@@ -2268,6 +2269,9 @@ window.LuminaApp = (() => {
         }
         if (password.length < 6) {
           return showErr("Password must be at least 6 characters.");
+        }
+        if (password !== confirmPassword) {
+          return showErr("Passwords do not match. Please re-enter.");
         }
         signupChosenPin = "";
         signupRawPassword = password;
@@ -3029,3 +3033,21 @@ window.LuminaApp = (() => {
     initClassesPullDownSearch();
   }
 
+
+// === Wavely Password Visibility Toggle (FontAwesome Icons) ===
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest?.(".wavely-pwd-toggle");
+  if (!btn) return;
+  const targetId = btn.getAttribute("data-pwd-target");
+  const input = targetId ? document.getElementById(targetId) : null;
+  if (!input) return;
+  const isHidden = input.type === "password";
+  input.type = isHidden ? "text" : "password";
+  const icon = btn.querySelector("i");
+  if (icon) {
+    icon.classList.toggle("fa-eye", !isHidden);
+    icon.classList.toggle("fa-eye-slash", isHidden);
+  }
+  btn.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+  btn.setAttribute("title", isHidden ? "Hide password" : "Show password");
+});
