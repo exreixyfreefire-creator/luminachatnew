@@ -43,7 +43,7 @@
     return window.LuminaFirebase?.auth?.currentUser?.uid || window.LuminaFirebase?.getProfile?.()?.uid || "";
   }
   function getMyProfile() {
-    return window.LuminaFirebase?.getProfile?.() || { uid: getMyUid(), name: "User", dp: "./assets/wavely-logo.png" };
+    return window.LuminaFirebase?.profile || window.LuminaFirebase?.getProfile?.() || { uid: getMyUid(), name: "User", dp: "./assets/wavely-logo.png" };
   }
   function getDb() {
     return window.LuminaFirebase?.db || null;
@@ -297,8 +297,19 @@
     const db = getDb();
     const myUid = getMyUid();
     const me = getMyProfile();
-    if (!db || !myUid || !targetUser?.uid) {
-      window.LuminaToast?.("Cannot start call right now.");
+    if (!targetUser || !targetUser.uid) {
+      targetUser = window.LuminaChat?.getActivePeerUser?.() || targetUser;
+    }
+    if (!db || !myUid) {
+      window.LuminaToast?.("Please wait until Wavely connects.");
+      return;
+    }
+    if (!targetUser?.uid) {
+      window.LuminaToast?.("Select a direct chat to place a call.");
+      return;
+    }
+    if (targetUser.uid === myUid) {
+      window.LuminaToast?.("You cannot call yourself.");
       return;
     }
 

@@ -498,12 +498,12 @@
           </button>
           <div class="home-theme-popover hidden" id="home-theme-popover" role="menu" style="right:0;left:auto;"></div>
         </div>
-        <button class="icon-btn" id="global-refresh-btn" title="Refresh All Data"><i class="fa-solid fa-arrows-rotate"></i></button>
-        <button class="icon-btn" id="notif-bell-btn" title="Notifications">
+        <button class="icon-btn hidden" id="global-refresh-btn" title="Refresh"><i class="fa-solid fa-arrows-rotate"></i></button>
+        <button class="icon-btn hidden" id="notif-bell-btn" title="Notifications">
           <i class="fa-solid fa-bell"></i>
           <span class="badge-dot hidden" id="notif-badge"></span>
         </button>
-        <button class="avatar-btn" id="top-profile-btn" title="Profile">
+        <button class="avatar-btn hidden" id="top-profile-btn" title="Profile">
           <img id="top-user-dp" src="./assets/wavely-logo.png" alt="Profile" />
         </button>
       </div>
@@ -1116,6 +1116,16 @@
         <img id="ri-dp" class="popup-avatar clickable-zoom" src="./assets/wavely-logo.png" alt="Group DP" style="width:82px;height:82px;margin:-42px auto 8px;display:block;border-radius:50%;object-fit:cover;position:relative;z-index:2;border:3px solid var(--bg-base);" />
         <h3 id="ri-name" style="margin-bottom:4px;">Wavely</h3>
         <p id="ri-desc" class="muted" style="font-size:0.86rem;"></p>
+        <div class="wavely-profile-settings-rows" style="margin:12px 0;">
+          <button type="button" class="wavely-pro-row" id="ri-disappear-btn">
+            <span><i class="fa-solid fa-clock-rotate-left"></i> Disappearing Messages</span>
+            <span class="muted" id="ri-disappear-val">Off</span>
+          </button>
+          <label class="wavely-pro-row" style="cursor:pointer;">
+            <span><i class="fa-solid fa-photo-film"></i> Save Media to Gallery</span>
+            <input type="checkbox" id="ri-save-gallery-toggle" style="width:18px;height:18px;accent-color:var(--accent);" />
+          </label>
+        </div>
       </div>
       <div id="ri-admin-edit-box" class="hidden" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:12px;margin-bottom:14px;">
         <h4 style="font-size:0.88rem;margin-bottom:8px;"><i class="fa-solid fa-shield-halved"></i> Admin Controls</h4>
@@ -1242,8 +1252,10 @@
       <div class="lb-more-wrap">
         <button type="button" class="wa-mc-circle-btn" id="lb-more-btn" aria-label="More options"><i class="fa-solid fa-ellipsis-vertical"></i></button>
         <div id="lb-more-menu" class="lb-more-menu hidden">
-          <button type="button" class="lb-menu-item hidden" id="lb-save-btn"><i class="fa-solid fa-download"></i> <span id="lb-save-label">Save Photo</span></button>
+          <button type="button" class="lb-menu-item" id="lb-save-btn"><i class="fa-solid fa-download"></i> <span id="lb-save-label">Save to Gallery</span></button>
           <button type="button" class="lb-menu-item hidden" id="lb-save-all-btn"><i class="fa-solid fa-images"></i> <span>Save All</span></button>
+          <button type="button" class="lb-menu-item" id="lb-forward-btn"><i class="fa-solid fa-share"></i> <span>Forward</span></button>
+          <button type="button" class="lb-menu-item" id="lb-sticker-btn"><i class="fa-solid fa-note-sticky"></i> <span>Create a Sticker</span></button>
           <button type="button" class="lb-menu-item danger hidden" id="lb-del-me-btn"><i class="fa-solid fa-trash-can"></i> <span>Delete for Me</span></button>
           <button type="button" class="lb-menu-item danger hidden" id="lb-del-all-btn"><i class="fa-solid fa-trash"></i> <span>Delete for Everyone</span></button>
         </div>
@@ -1427,7 +1439,21 @@
         <div style="margin-bottom:6px;"><span class="muted">Username:</span> <strong id="nl-rp-username"></strong></div>
         <div><span class="muted">Bio:</span> <span id="nl-rp-bio"></span></div>
       </div>
-      <div class="nl-profile-tabs">
+      <div class="wavely-profile-settings-rows">
+          <button type="button" class="wavely-pro-row" id="nl-rp-edit-contact-btn">
+            <span><i class="fa-solid fa-user-pen"></i> Edit / Save Contact</span>
+            <i class="fa-solid fa-chevron-right muted"></i>
+          </button>
+          <button type="button" class="wavely-pro-row" id="nl-rp-disappear-btn">
+            <span><i class="fa-solid fa-clock-rotate-left"></i> Disappearing Messages</span>
+            <span class="muted" id="nl-rp-disappear-val">Off</span>
+          </button>
+          <label class="wavely-pro-row" style="cursor:pointer;">
+            <span><i class="fa-solid fa-photo-film"></i> Save Media to Gallery</span>
+            <input type="checkbox" id="nl-rp-save-gallery-toggle" style="width:18px;height:18px;accent-color:var(--accent);" />
+          </label>
+        </div>
+        <div class="nl-profile-tabs">
         <button type="button" class="nl-profile-tab active" data-rptab="media">Media</button>
         <button type="button" class="nl-profile-tab" data-rptab="voices">Voices</button>
         <button type="button" class="nl-profile-tab" data-rptab="links">Links</button>
@@ -1587,5 +1613,87 @@
   <script src="./js/webrtc-calls.js?v=2.0"></script>
   <script src="./js/media-cache-idb.js?v=2.0"></script>
   <script src="./js/chat-nextlevel.js?v=2.0"></script>
+
+  <!-- Account Switched Confirmation Modal -->
+  <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
+    <div class="glass-card" style="max-width:340px;width:90%;text-align:center;padding:26px 22px;border-radius:26px;">
+      <div style="width:62px;height:62px;border-radius:50%;margin:0 auto 14px;background:rgba(0,229,168,0.16);border:1.5px solid rgba(0,229,168,0.45);display:flex;align-items:center;justify-content:center;font-size:1.5rem;color:#00e5a8;">
+        <i class="fa-solid fa-check"></i>
+      </div>
+      <h3 style="margin:0 0 6px;font-size:1.18rem;">Account Switched</h3>
+      <p id="wavely-switched-username" style="margin:0 0 18px;font-size:0.95rem;color:var(--accent);font-weight:700;">To @username</p>
+      <button type="button" id="wavely-switched-ok-btn" class="btn-primary full-width" style="border-radius:14px;">OK</button>
+    </div>
+  </div>
+
+  <!-- Disappearing Messages Duration Modal -->
+  <div id="wavely-disappear-modal" class="modal-backdrop hidden" style="z-index:250;">
+    <div class="glass-card" style="max-width:360px;width:92%;padding:22px;border-radius:24px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h3 style="margin:0;font-size:1.05rem;"><i class="fa-solid fa-clock-rotate-left" style="color:var(--accent);margin-right:6px;"></i> Disappearing Messages</h3>
+        <button type="button" class="icon-btn" id="close-wavely-disappear"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <p class="muted" style="font-size:0.82rem;margin:0 0 14px;">Messages in this chat will automatically disappear after the chosen timer.</p>
+      <div class="wavely-disappear-opts" id="wavely-disappear-opts">
+        <label class="wavely-radio-row"><input type="radio" name="wavely_disappear_days" value="0" checked /><span>Off</span></label>
+        <label class="wavely-radio-row"><input type="radio" name="wavely_disappear_days" value="1" /><span>24 Hours (1 Day)</span></label>
+        <label class="wavely-radio-row"><input type="radio" name="wavely_disappear_days" value="7" /><span>7 Days</span></label>
+        <label class="wavely-radio-row"><input type="radio" name="wavely_disappear_days" value="30" /><span>30 Days</span></label>
+        <label class="wavely-radio-row"><input type="radio" name="wavely_disappear_days" value="90" /><span>90 Days</span></label>
+      </div>
+      <button type="button" id="wavely-disappear-confirm-btn" class="btn-primary full-width" style="margin-top:14px;border-radius:14px;">Confirm</button>
+    </div>
+  </div>
+
+  <!-- Full-Screen Never Share With Contact Picker -->
+  <div id="wavely-never-share-modal" class="modal-backdrop wavely-fullscreen-modal hidden" style="z-index:255;">
+    <div class="wavely-fs-sheet">
+      <div class="wavely-fs-header">
+        <button type="button" class="icon-btn" id="close-wavely-never-share"><i class="fa-solid fa-arrow-left"></i></button>
+        <h3 id="wavely-ns-title" style="margin:0;font-size:1.05rem;">Never Share With</h3>
+        <button type="button" class="btn-primary sm" id="wavely-ns-ok-btn" style="padding:7px 16px;border-radius:12px;">OK</button>
+      </div>
+      <div style="padding:10px 16px;">
+        <input type="text" id="wavely-ns-search" placeholder="Search contacts or @username..." style="width:100%;padding:10px 14px;border-radius:14px;border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.06);color:#fff;" />
+      </div>
+      <div id="wavely-ns-list" class="wavely-fs-body"></div>
+    </div>
+  </div>
+
+  <!-- 2-Step New Group / New Channel Modal -->
+  <div id="wavely-create-space-modal" class="modal-backdrop wavely-fullscreen-modal hidden" style="z-index:245;">
+    <div class="wavely-fs-sheet">
+      <div class="wavely-fs-header">
+        <button type="button" class="icon-btn" id="close-wavely-space-modal"><i class="fa-solid fa-arrow-left"></i></button>
+        <h3 id="wavely-space-title" style="margin:0;font-size:1.05rem;">New Group</h3>
+        <span style="width:36px;"></span>
+      </div>
+      <div class="wavely-fs-body" style="padding:18px;">
+        <div id="wavely-space-step-1">
+          <div class="input-group">
+            <label for="wavely-space-name" id="wavely-space-name-label">Group Name <span class="req-star">*</span></label>
+            <input type="text" id="wavely-space-name" placeholder="Enter name..." />
+          </div>
+          <button type="button" id="wavely-space-next-btn" class="btn-primary full-width" style="margin-top:12px;border-radius:14px;">Next <i class="fa-solid fa-arrow-right"></i></button>
+        </div>
+        <div id="wavely-space-step-2" class="hidden">
+          <div class="input-group">
+            <label for="wavely-space-desc">Description (links become clickable)</label>
+            <textarea id="wavely-space-desc" rows="4" placeholder="Add a description or paste a link (https://...)"></textarea>
+          </div>
+          <div id="wavely-space-desc-preview" class="muted" style="font-size:0.82rem;margin:-4px 0 14px;line-height:1.45;word-break:break-word;"></div>
+          <div id="wavely-space-members-wrap" style="margin-bottom:14px;">
+            <label style="display:block;font-size:0.82rem;font-weight:600;margin-bottom:8px;">Add Members (optional)</label>
+            <div id="wavely-space-members-list" style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button type="button" id="wavely-space-back-btn" class="btn-glass" style="flex:1;border-radius:14px;">Back</button>
+            <button type="button" id="wavely-space-create-btn" class="btn-primary" style="flex:2;border-radius:14px;">Create</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>

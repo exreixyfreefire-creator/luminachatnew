@@ -1561,20 +1561,20 @@
           <h1 class="lai-welcome-title">Welcome to Wavely AI</h1>
           <div class="lai-welcome-name">What can I help with, ${esc(name)}? ${isAdmin ? "🛡️" : ""}</div>
           <div class="lai-suggest-list">
-            <button class="lai-suggest-btn" data-q="Physics Optics පාඩම කොහෙද තියෙන්නේ? මාව ඒ පාඩමට ගෙනියන්න">
-              <span>🧭</span><span>Physics Optics පාඩම හොයලා එතනට යන්න</span>
+            <button class="lai-suggest-btn" data-q="මට පාට සෙට් එකක් දෙන්න Wavely UI එකේ පාට මාරු කරගන්න">
+              <i class="fa-solid fa-palette" style="color:#00e5a8;"></i><span>Wavely UI එකේ පාට ඔයාට කැමති පාටකට මාරු කරන්න</span>
             </button>
             <button class="lai-suggest-btn" data-task="Build a sleek modern liquid glass portfolio website with dark mode">
-              <span>🌐</span><span>Task: Modern Portfolio Website එකක් හදන්න</span>
+              <i class="fa-solid fa-globe" style="color:#38bdf8;"></i><span>Modern Website එකක් හදන්න</span>
             </button>
-            <button class="lai-suggest-btn" data-q="මට පාට සෙට් එකක් දෙන්න ලුමිනා එකේ UI එකේ පාට මාරු කරගන්න">
-              <span>🎨</span><span>Wavely UI එකේ පාට ඔයාට කැමති පාටකට මාරු කරන්න</span>
+            <button class="lai-suggest-btn" data-q="මට ලස්සන, smart chat reply එකක් හෝ caption එකක් ලියලා දෙන්න">
+              <i class="fa-solid fa-pen-nib" style="color:#a78bfa;"></i><span>Smart Message / Caption එකක් ලියාගන්න</span>
             </button>
-            <button class="lai-suggest-btn" data-q="මට Classes ටැබ් වලට දාගන්න Liquid Glass Graphic Card Designs 10 දෙන්න">
-              <span>✨</span><span>Classes Tabs වලට Liquid Glass Card Design 10න් කැමති එකක් දාගන්න</span>
+            <button class="lai-suggest-btn" data-q="මට අලුත් creative idea එකක් හෝ coding උදව්වක් ඕනේ">
+              <i class="fa-solid fa-code" style="color:#fbbf24;"></i><span>Coding & Creative Ideas ගන්න</span>
             </button>
-            <button class="lai-suggest-btn" data-video="A cinematic 3D animation of light dispersing through a crystal prism">
-              <span>🎬</span><span>3D Prism Video එකක් Generate කරන්න</span>
+            <button class="lai-suggest-btn" data-q="ඕනෙම දෙයක් සිංහලෙන් හරි English වලින් හරි පැහැදිලි කරගන්න">
+              <i class="fa-solid fa-wand-magic-sparkles" style="color:#f472b6;"></i><span>Wavely AI එක්ක ඕනෙම දෙයක් අහන්න</span>
             </button>
           </div>
         </div>

@@ -922,3 +922,38 @@ async def serve_oracle_media(file_path: str):
         path=str(target),
         headers={"Cache-Control": "public, max-age=31536000, immutable"},
     )
+
+
+@app.get("/api/media/proxy-download")
+async def proxy_download_media(url: str, filename: str = "Wavely_Media"):
+    """CORS-safe media download proxy so iOS/Android/Desktop can save directly to Gallery."""
+    import urllib.parse as _urlparse
+    import urllib.request as _urlreq
+    parsed = _urlparse.urlparse((url or "").strip())
+    host = (parsed.hostname or "").lower()
+    allowed_suffixes = (".r2.dev", ".r2.cloudflarestorage.com", ".firebasestorage.googleapis.com", ".onrender.com")
+    if parsed.scheme not in ("http", "https") or not any(host.endswith(s) for s in allowed_suffixes):
+        raise HTTPException(status_code=400, detail="Unsupported media host")
+
+    def _fetch():
+        req = _urlreq.Request(url, headers={"User-Agent": "Wavely-Media-Proxy/1.0"})
+        with _urlreq.urlopen(req, timeout=30) as resp:
+            ctype = resp.headers.get("Content-Type") or "application/octet-stream"
+            data = resp.read()
+            return data, ctype
+
+    try:
+        data, ctype = await asyncio.to_thread(_fetch)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not fetch media: {exc}")
+
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", filename or "Wavely_Media")[:120]
+    return Response(
+        content=data,
+        media_type=ctype,
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "public, max-age=86400",
+        },
+    )

@@ -28,7 +28,7 @@ window.LuminaLogLoginActivity = async function (userProfile, isNewSignup) {
       username: userProfile.username || "student",
       email: userProfile.email || "",
       phone: userProfile.phone || "",
-      batchYear: userProfile.batchYear || "2027"
+      batchYear: ""
     };
 
     if (isNewSignup) {
@@ -128,7 +128,7 @@ window.LuminaFirebase = (() => {
     if (!configured) {
       isLive = false;
       currentUser = { uid: "local_01", email: LUMINA_SUPER_ADMIN_EMAIL, displayName: "Wavely Admin", photoURL: "./assets/wavely-logo.png" };
-      currentProfile = { uid: "local_01", name: "Wavely Admin", username: "januzz", phone: "", batchYear: "2027", email: LUMINA_SUPER_ADMIN_EMAIL, dp: "./assets/wavely-logo.png", cover: "", bio: "Wavely", isAdmin: true };
+      currentProfile = { uid: "local_01", name: "Wavely Admin", username: "januzz", phone: "", batchYear: "", email: LUMINA_SUPER_ADMIN_EMAIL, dp: "./assets/wavely-logo.png", cover: "", bio: "Wavely", isAdmin: true };
       saveAccountToSwitcher(currentProfile, "google");
       notifyReady(currentUser, currentProfile);
       return;
@@ -270,7 +270,7 @@ window.LuminaFirebase = (() => {
               email: user.email || "",
               dp: user.photoURL || "./assets/wavely-logo.png",
               cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-              bio: "Wavely User",
+              bio: "Hello, I'm feeling loved on Wavely.",
               isAdmin: isSuperAdmin(user.email)
             },
             needsOnboarding: false
@@ -286,7 +286,7 @@ window.LuminaFirebase = (() => {
           email: user.email || "",
           dp: user.photoURL || "./assets/wavely-logo.png",
           cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-          bio: "Wavely User",
+          bio: "Hello, I'm feeling loved on Wavely.",
           isAdmin: isSuperAdmin(user.email)
         };
       }
@@ -305,7 +305,7 @@ window.LuminaFirebase = (() => {
               email: matched.email || "",
               dp: matched.dp || "./assets/wavely-logo.png",
               cover: matched.cover || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-              bio: matched.bio || "Wavely User",
+              bio: (matched.bio && !/A\/L/i.test(matched.bio)) ? matched.bio : "Hello, I'm feeling loved on Wavely.",
               isAdmin: isSuperAdmin(matched.email)
             };
             if (db) {
@@ -472,6 +472,8 @@ window.LuminaFirebase = (() => {
         pendingSignupData = null;
       }
       await userRef.update(updates).catch(() => {});
+      const unameIdx = (updates.username || existing.username || "").toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, "");
+      if (unameIdx) db.ref(`usernames/${unameIdx}`).set(user.uid).catch(() => {});
       return {
         profile: { ...existing, ...updates, uid: user.uid, isAdmin: isSuperAdmin(user.email || existing.email) },
         needsOnboarding: false
@@ -495,13 +497,14 @@ window.LuminaFirebase = (() => {
       email: user.email || "",
       dp: user.photoURL || "./assets/wavely-logo.png",
       cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-      bio: p.batchYear ? `A/L ${p.batchYear} Student` : "Wavely User",
+      bio: "Hello, I'm feeling loved on Wavely.",
       createdAt: Date.now(),
       lastSeen: firebase.database.ServerValue.TIMESTAMP,
       online: true,
       isAdmin: isSuperAdmin(user.email)
     };
     await userRef.set(newProfile).catch(() => {});
+    if (cleanUsername) await db.ref(`usernames/${cleanUsername.toLowerCase()}`).set(user.uid).catch(() => {});
     const needsOnboarding = !p.phone && !p.batchYear;
     return { profile: newProfile, needsOnboarding };
   }
@@ -587,7 +590,7 @@ window.LuminaFirebase = (() => {
         email: acc.email || "",
         dp: acc.dp || "./assets/wavely-logo.png",
         cover: acc.cover || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-        bio: acc.bio || "Wavely User",
+        bio: (acc.bio && !/A\/L/i.test(acc.bio)) ? acc.bio : "Hello, I'm feeling loved on Wavely.",
         batchYear: acc.batchYear || "",
         phone: acc.phone || "",
         hidePhone: !!acc.hidePhone,
@@ -726,6 +729,7 @@ window.LuminaFirebase = (() => {
     get db() { return db; },
     get user() { return currentUser; },
     get profile() { return currentProfile; },
+    getProfile: () => currentProfile,
     set profile(p) { currentProfile = p; }
   };
 })();

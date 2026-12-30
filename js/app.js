@@ -77,9 +77,16 @@ window.LuminaDirectSave = async (url, filename = "lumina_media", kind = "File", 
       const r = await fetch(url);
       blob = await r.blob();
     } else {
-      const r = await fetch(url, { mode: "cors" });
-      if (!r.ok) throw new Error("fetch_failed");
-      blob = await r.blob();
+      try {
+        const r = await fetch(url, { mode: "cors" });
+        if (!r.ok) throw new Error("cors_failed");
+        blob = await r.blob();
+      } catch (_) {
+        const proxyUrl = `https://luminachatnew.onrender.com/api/media/proxy-download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename || "Wavely_Media")}`;
+        const pr = await fetch(proxyUrl);
+        if (!pr.ok) throw new Error("proxy_failed");
+        blob = await pr.blob();
+      }
     }
 
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -219,6 +226,33 @@ window.LuminaLightbox = (() => {
       const isVid = cur.type?.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(cur.name || cur.url || "");
       await window.LuminaDirectSave(cur.url, cur.name || (isVid ? `Wavely_Video_${Date.now()}.mp4` : `Wavely_Photo_${Date.now()}.jpg`), isVid ? "video" : "image");
     });
+    document.getElementById("lb-forward-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeMoreMenu();
+      const cur = state.items[state.index];
+      if (!cur) return;
+      const isVid = cur.type === "video" || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(cur.url || "");
+      const fwdMsg = state.msg || {
+        text: state.caption || "",
+        attachmentUrl: cur.url,
+        attachmentName: cur.name || (isVid ? "Wavely_Video.mp4" : "Wavely_Photo.jpg"),
+        attachmentType: isVid ? "video/mp4" : "image/jpeg"
+      };
+      close();
+      window.LuminaChat?.openForwardModal?.(fwdMsg);
+    });
+    document.getElementById("lb-sticker-btn")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      closeMoreMenu();
+      const cur = state.items[state.index];
+      if (!cur) return;
+      const isVid = cur.type === "video" || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(cur.url || "");
+      if (isVid) {
+        window.LuminaToast?.("Open a photo to create a sticker.");
+        return;
+      }
+      await window.LuminaChat?.addCustomStickerFromUrl?.(cur.url);
+    });
     document.getElementById("lb-save-all-btn")?.addEventListener("click", async (e) => {
       e.stopPropagation();
       hideMenu();
@@ -299,7 +333,8 @@ window.LuminaLightbox = (() => {
         caption: srcOrOpts.caption || "",
         canDeleteEveryone: !!srcOrOpts.canDeleteEveryone,
         onDeleteMe: srcOrOpts.onDeleteMe || null,
-        onDeleteEveryone: srcOrOpts.onDeleteEveryone || null
+        onDeleteEveryone: srcOrOpts.onDeleteEveryone || null,
+          msg: srcOrOpts.msg || null
       };
     }
     render();
@@ -754,17 +789,17 @@ window.LuminaApp = (() => {
   }
 
   function showSwitchSuccessPopup(profile) {
-    const label = profile?.username || profile?.name || profile?.email || "User";
-    document.getElementById("lumina-switch-popup")?.remove();
-    const pop = document.createElement("div");
-    pop.id = "lumina-switch-popup";
-    pop.className = "switch-success-popup";
-    pop.innerHTML = `<i class="fa-solid fa-circle-check"></i> <span>Successfully switched "${escapeHtml(label)}"</span>`;
-    document.body.appendChild(pop);
-    setTimeout(() => {
-      pop.classList.add("fade-out");
-      setTimeout(() => pop.remove(), 200);
-    }, 1000);
+    const rawUname = (profile?.username || profile?.name || "user").replace(/^@/, "");
+    const modal = document.getElementById("wavely-account-switched-modal");
+    const unameEl = document.getElementById("wavely-switched-username");
+    const okBtn = document.getElementById("wavely-switched-ok-btn");
+    if (modal && unameEl) {
+      unameEl.textContent = `To @${rawUname}`;
+      modal.classList.remove("hidden");
+      if (okBtn) okBtn.onclick = () => modal.classList.add("hidden");
+      return;
+    }
+    window.LuminaToast?.(`Account Switched to @${rawUname}`);
   }
 
   function onAccountSwitched(profile) {
@@ -783,10 +818,8 @@ window.LuminaApp = (() => {
   function updateBackButton() {
     const btn = document.getElementById("ios-back-btn");
     if (!btn) return;
-    const isDeepHome = activeView === "home" && !!navState.year;
-    const isOtherView = activeView !== "home";
-    const isChatRoom = window.LuminaChat?.isRoomOpen?.();
-    btn.classList.toggle("hidden", !(isDeepHome || isOtherView || isChatRoom));
+    // Never show Back button on main bottom-nav tabs (Status, Chats, Calls, Settings)
+    btn.classList.add("hidden");
   }
 
   function handleAppleBack() {
@@ -978,7 +1011,7 @@ window.LuminaApp = (() => {
         renderClassesStage();
         renderHomeFooterWidgets();
         window.LuminaChat?.renderChatList?.();
-        window.LuminaToast?.("Refreshed latest recordings, papers & chats!");
+        window.LuminaToast?.("Wavely refreshed!");
       } catch {
         window.LuminaToast?.("Refresh failed. Check your connection.");
       }
@@ -2273,6 +2306,20 @@ window.LuminaApp = (() => {
         if (password !== confirmPassword) {
           return showErr("Passwords do not match. Please re-enter.");
         }
+        // Strict unique @username check in Firebase RTDB
+        try {
+          const db = window.LuminaFirebase?.db;
+          if (db) {
+            const idxSnap = await db.ref(`usernames/${username}`).once("value");
+            if (idxSnap.exists()) {
+              return showErr(`@${username} is already taken. Please choose another username.`);
+            }
+            const usersSnap = await db.ref("users").orderByChild("username").equalTo(username).once("value");
+            if (usersSnap.exists()) {
+              return showErr(`@${username} is already taken. Please choose another username.`);
+            }
+          }
+        } catch (_) {}
         signupChosenPin = "";
         signupRawPassword = password;
 
@@ -3051,3 +3098,88 @@ document.addEventListener("click", (e) => {
   btn.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
   btn.setAttribute("title", isHidden ? "Hide password" : "Show password");
 });
+
+// === Wavely Theme Color Per-User Persistence & Bottom-Nav Sync ===
+(function () {
+  const origSetColor = window.LuminaApp?.applyUiColor;
+  document.addEventListener("click", (e) => {
+    const sw = e.target.closest?.("[data-color-id], .theme-color-swatch, .home-theme-option");
+    if (!sw) return;
+    setTimeout(() => {
+      const saved = localStorage.getItem("lumina_ui_color");
+      const uid = window.LuminaFirebase?.profile?.uid || window.LuminaFirebase?.user?.uid;
+      if (saved && uid && window.LuminaFirebase?.db) {
+        localStorage.setItem(`wavely_ui_color_${uid}`, saved);
+        window.LuminaFirebase.db.ref(`users/${uid}/uiColor`).set(saved).catch(() => {});
+      }
+    }, 120);
+  });
+
+  window.LuminaFirebase?.onReady?.(async (user, prof) => {
+    const uid = prof?.uid || user?.uid;
+    if (!uid) return;
+    let color = localStorage.getItem(`wavely_ui_color_${uid}`) || localStorage.getItem("lumina_ui_color");
+    if (!color && window.LuminaFirebase?.db) {
+      try {
+        const snap = await window.LuminaFirebase.db.ref(`users/${uid}/uiColor`).once("value");
+        if (snap.val()) color = snap.val();
+      } catch (_) {}
+    }
+    if (color && window.LuminaApp?.applyUiColor) {
+      window.LuminaApp.applyUiColor(color);
+    }
+  });
+})();
+
+// === Wavely Horizontal Swipe Navigation Between Bottom-Nav Tabs ===
+(function () {
+  const TAB_ORDER = ["status", "messages", "calls", "settings", "ai"];
+  let sx = 0, sy = 0, tracking = false;
+
+  document.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    // Ignore when inside an open chat room, any open modal, or horizontal chip scroller
+    if (window.LuminaChat?.isRoomOpen?.()) return;
+    if (document.querySelector(".modal-backdrop:not(.hidden)")) return;
+    if (e.target.closest?.(".chat-filters, .nl-profile-tabs, .wa-album-strip, input, textarea, select")) return;
+    sx = e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+    tracking = true;
+  }, { passive: true });
+
+  document.addEventListener("touchend", (e) => {
+    if (!tracking) return;
+    tracking = false;
+    const t = e.changedTouches?.[0];
+    if (!t) return;
+    const dx = t.clientX - sx;
+    const dy = t.clientY - sy;
+    if (Math.abs(dx) < 68 || Math.abs(dy) > Math.abs(dx) * 0.65) return;
+
+    const aiShell = document.getElementById("lai-shell");
+    const isAiOpen = aiShell && aiShell.classList.contains("open");
+    let curTab = "messages";
+    if (isAiOpen) {
+      curTab = "ai";
+    } else {
+      const activeBtn = document.querySelector(".bottom-nav .nav-item.active");
+      curTab = activeBtn?.dataset?.nav || "messages";
+    }
+    const idx = TAB_ORDER.indexOf(curTab);
+    if (idx < 0) return;
+
+    // Swipe left (dx < 0) -> next tab; Swipe right (dx > 0) -> previous tab
+    const nextIdx = dx < 0 ? idx + 1 : idx - 1;
+    if (nextIdx < 0 || nextIdx >= TAB_ORDER.length) return;
+    const nextTab = TAB_ORDER[nextIdx];
+
+    if (isAiOpen && nextTab !== "ai") {
+      document.getElementById("lai-back-lumina")?.click();
+    }
+    if (nextTab === "ai") {
+      window.LuminaAI?.open?.();
+    } else {
+      window.LuminaApp?.switchView?.(nextTab);
+    }
+  }, { passive: true });
+})();

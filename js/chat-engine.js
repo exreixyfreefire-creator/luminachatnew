@@ -1021,7 +1021,7 @@ window.LuminaChat = (() => {
     const subEl = document.getElementById("active-room-sub");
     if (!subEl) return;
 
-    const disappearTag = room.disappearMs ? ` • ⏱ ${room.disappearMs === 86400000 ? "24h" : "7d"}` : "";
+    const disappearTag = room.disappearMs ? ` • ${Math.round(Number(room.disappearMs) / 86400000)}d timer` : "";
     const remoteActs = getActiveRemoteActivities(activeRoomId);
     const dotsHtml = `<span class="tg-activity-dots"><i></i><i></i><i></i></span>`;
 
@@ -1050,7 +1050,11 @@ window.LuminaChat = (() => {
       if (remoteActs.length) {
         subEl.innerHTML = `<span class="tg-activity-badge">${dotsHtml} ${escapeHtml(formatGroupActivityText(remoteActs))}</span>${disappearTag}`;
       } else {
-        subEl.textContent = `${(room.members || []).length} participants • Tap for info${disappearTag}`;
+        const memList = Array.isArray(room.members) ? room.members : Object.keys(room.members || {});
+        const onlineCnt = memList.filter((u) => formatPresence(u) === "Online").length;
+        subEl.textContent = onlineCnt > 0
+          ? `${onlineCnt} ${onlineCnt === 1 ? "member" : "members"} online${disappearTag}`
+          : `${memList.length} members${disappearTag}`;
       }
     }
     updateBlockedUI();
@@ -1195,7 +1199,14 @@ window.LuminaChat = (() => {
     dpEl.src = disp.dp;
     dpEl.onclick = () => window.LuminaLightbox?.open(disp.dp);
     document.getElementById("ri-name").textContent = disp.name;
-    document.getElementById("ri-desc").textContent = room.description || room.pinnedText || "Wavely Community";
+    const _riDescEl = document.getElementById("ri-desc");
+    if (_riDescEl) {
+      const _rawDesc = room.description || room.pinnedText || "No description yet.";
+      _riDescEl.innerHTML = escapeHtml(_rawDesc).replace(/(https?:\/\/[^\s<]+|www\.[^\s<]+)/gi, (u) => {
+        const href = /^https?:\/\//i.test(u) ? u : "https://" + u;
+        return `<a class="wavely-link" href="${href}" target="_blank" rel="noopener noreferrer">${u}</a>`;
+      });
+    }
 
     const me = window.LuminaFirebase.profile;
     const canEdit = isRoomAdmin(room, me);
@@ -2544,8 +2555,16 @@ window.LuminaChat = (() => {
   }
 
   function clearChatMessages(roomId) {
-    clearedAtByRoom[roomId] = Date.now();
+    const nowTs = Date.now();
+    clearedAtByRoom[roomId] = nowTs;
     localStorage.setItem(lsKey("lumina_cleared_at"), JSON.stringify(clearedAtByRoom));
+    if (rooms[roomId]) {
+      rooms[roomId].lastMessage = "";
+      rooms[roomId].lastSenderName = "";
+      rooms[roomId].lastMessageTs = 0;
+    }
+    messagesByRoom[roomId] = [];
+    scheduleCacheSave();
     if (activeRoomId === roomId) renderMessages(roomId, false);
     renderChatList();
     window.LuminaToast?.("Chat cleared!");
@@ -2813,7 +2832,7 @@ window.LuminaChat = (() => {
         ? (isDeletedLast
           ? `This Message Deleted By "${getDeletedByDisplayName(last)}"`
           : (last.text || (last.isSticker || last.stickerUrl ? (last.stickerType === "video" ? "🔊 Sound Sticker" : "🎭 Sticker") : last.audioUrl ? "🎤 Voice message" : last.attachmentName ? `📎 ${last.attachmentName}` : "Media")))
-        : (r.lastMessage || "Tap to start chatting");
+        : ((clearedAtByRoom[r.id] && (!r.lastMessageTs || r.lastMessageTs <= clearedAtByRoom[r.id])) ? "Tap to start chatting" : (r.lastMessage || "Tap to start chatting"));
       const preview = senderPrefix ? `${senderPrefix}${rawPreview}` : rawPreview;
       const roomActs = getActiveRemoteActivities(r.id);
       const isRoomActiveNow = roomActs.length > 0;
@@ -2822,7 +2841,22 @@ window.LuminaChat = (() => {
         : `${isDeletedLast ? "" : sentTickHtml}${escapeHtml(preview)}`;
       return `
         <div class="chat-item ${activeRoomId === r.id ? "active" : ""}" data-room-id="${r.id}">
-          <img src="${disp.dp}" alt="${escapeHtml(disp.name)}" />
+          <div class="chat-avatar-wrap ${(() => {
+            if (!isDmRoom(r, r.id)) return "";
+            const oUid = getOtherUserIdInDM(r);
+            const hasSt = oUid && statusesList.some((s) => s.uid === oUid && (Date.now() - Number(s.ts || 0)) < 86400000);
+            return hasSt ? "has-status-ring" : "";
+          })()}">
+            <img class="chat-avatar" src="${disp.dp}" alt="${escapeHtml(disp.name)}" />
+            ${(() => {
+              if (!isDmRoom(r, r.id)) return "";
+              const oUid = getOtherUserIdInDM(r);
+              if (!oUid) return "";
+              const onlineNow = formatPresence(oUid) === "Online";
+              return onlineNow ? '<span class="wavely-online-dot" title="Online"></span>' : "";
+            })()}
+            ${(r.disappearMs && Number(r.disappearMs) > 0) ? '<span class="wavely-disappear-badge" title="Disappearing messages on"><i class="fa-solid fa-clock-rotate-left"></i></span>' : ""}
+          </div>
           <div class="chat-item-body">
             <div class="chat-item-top">
               <span class="chat-item-name">${escapeHtml(disp.name)} ${r.verified ? '<i class="fa-solid fa-circle-check" style="color:var(--accent);font-size:0.75rem;"></i>' : ""} ${mutedRooms[r.id] ? '<i class="fa-solid fa-bell-slash muted" style="font-size:0.72rem;"></i>' : ""}</span>
@@ -3292,15 +3326,17 @@ window.LuminaChat = (() => {
             <span class="vn-time">${durStr}</span>
           </div>`;
       } else if (m.attachmentUrl) {
-        if (m.attachmentType?.startsWith("image/")) {
-          mediaHtml = `<img src="${m.attachmentUrl}" class="clickable-zoom" data-open-photo-msg="${m.id}" style="max-width:240px;border-radius:12px;margin-top:6px;display:block;cursor:zoom-in;" />`;
-        } else if (m.attachmentType?.startsWith("video/")) {
+        const _attType = String(m.attachmentType || "").toLowerCase();
+        const _attName = String(m.attachmentName || m.attachmentUrl || "");
+        const _isImgAtt = _attType === "image" || _attType.startsWith("image/") || /\.(png|jpe?g|webp|gif|heic|bmp)(\?|$)/i.test(_attName);
+        const _isVidAtt = _attType === "video" || _attType.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)(\?|$)/i.test(_attName);
+        if (_isImgAtt) {
+          mediaHtml = `<div class="wavely-media-card" data-open-photo-msg="${m.id}"><img src="${m.attachmentUrl}" class="clickable-zoom" loading="lazy" alt="Photo" /></div>`;
+        } else if (_isVidAtt) {
           mediaHtml = `
-            <div style="margin-top:6px;position:relative;cursor:pointer;" data-open-video-msg="${m.id}">
-              <video data-blob-video="${m.attachmentUrl}" muted playsinline webkit-playsinline preload="metadata" style="max-width:250px;max-height:260px;border-radius:12px;display:block;background:#000;"></video>
-              <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;">
-                <span style="width:46px;height:46px;border-radius:50%;background:rgba(0,0,0,0.58);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.1rem;"><i class="fa-solid fa-play"></i></span>
-              </div>
+            <div class="wavely-media-card" data-open-video-msg="${m.id}">
+              <video data-blob-video="${m.attachmentUrl}" src="${m.attachmentUrl}#t=0.1" muted playsinline webkit-playsinline preload="metadata"></video>
+              <div class="wavely-video-play-badge"><span><i class="fa-solid fa-play"></i></span></div>
             </div>`;
         } else if (m.attachmentType?.startsWith("audio/") || /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(m.attachmentName || "")) {
           mediaHtml = `
@@ -4864,7 +4900,7 @@ window.LuminaChat = (() => {
       name: fallbackUser.name || "Wavely User",
       dp: fallbackUser.dp || "./assets/wavely-logo.png",
       username: fallbackUser.username || "student",
-      bio: fallbackUser.bio || "Wavely Member"
+      bio: (fallbackUser.bio && !/A\/L/i.test(fallbackUser.bio)) ? fallbackUser.bio : "Hello, I'm feeling loved on Wavely."
     } : null);
     if (user) showProfileModal(user);
   }
@@ -4879,9 +4915,9 @@ window.LuminaChat = (() => {
     const metaParts = [`@${user.username || "student"}`];
     if (!user.isRoom && !user.hidePhone && user.phone) metaParts.push(user.phone);
     if (!user.isRoom && !user.hideEmail && user.email) metaParts.push(user.email);
-    if (user.batchYear) metaParts.push(`${user.batchYear} A/L`);
+    
     document.getElementById("popup-user-handle").textContent = metaParts.join(" • ");
-    document.getElementById("popup-user-bio").textContent = user.bio || "Wavely Member";
+    document.getElementById("popup-user-bio").textContent = (user.bio && !/A\/L/i.test(user.bio)) ? user.bio : "Hello, I'm feeling loved on Wavely.";
 
     coverEl.onclick = () => window.LuminaLightbox?.open(coverEl.src);
     dpEl.onclick = () => window.LuminaLightbox?.open(dpEl.src);
@@ -6067,6 +6103,93 @@ window.LuminaChat = (() => {
     closeMessageInfoModal,
     uploadFileToR2,
     syncMyAvatarToRooms,
-    getUsersDirectory: () => usersDirectory
+    getUsersDirectory: () => usersDirectory,
+    getMyContacts: () => myContacts,
+    getActiveRoom: () => (activeRoomId ? rooms[activeRoomId] : null),
+    getActivePeerUid: () => {
+      const r = activeRoomId ? rooms[activeRoomId] : null;
+      return (r && isDmRoom(r, r.id)) ? getOtherUserIdInDM(r) : null;
+    },
+    getActivePeerUser: () => {
+      const r = activeRoomId ? rooms[activeRoomId] : null;
+      if (!r || !isDmRoom(r, r.id)) return null;
+      const oUid = getOtherUserIdInDM(r);
+      if (!oUid) return null;
+      const u = usersDirectory[oUid] || {};
+      const disp = getRoomDisplayInfo(r);
+      return { ...u, uid: oUid, name: u.name || disp.name || "User", dp: u.dp || disp.dp || "./assets/wavely-logo.png" };
+    },
+    openForwardModal: (m) => { if (typeof openForwardModal === "function") openForwardModal(m); },
+    openSaveContactModal: (u) => { if (typeof openSaveContactModal === "function") openSaveContactModal(u); },
+    broadcastChatActivity: (label) => {
+      try {
+        const db = window.LuminaFirebase?.db;
+        const me = window.LuminaFirebase?.profile;
+        if (!db || !me?.uid || !activeRoomId) return;
+        if (label) {
+          db.ref(`chatActivity/${activeRoomId}/${me.uid}`).set({ uid: me.uid, name: me.name || "User", label, ts: Date.now() }).catch(() => {});
+        } else {
+          db.ref(`chatActivity/${activeRoomId}/${me.uid}`).remove().catch(() => {});
+        }
+      } catch (_) {}
+    },
+    setRoomDisappearing: async (roomId, days) => {
+      if (!roomId) return;
+      const ms = Number(days || 0) * 86400000;
+      if (rooms[roomId]) rooms[roomId].disappearMs = ms;
+      const db = window.LuminaFirebase?.db;
+      const me = window.LuminaFirebase?.profile;
+      if (db) {
+        await db.ref(`rooms/${roomId}/disappearMs`).set(ms).catch(() => {});
+        const pillText = ms > 0
+          ? `${me?.name || "You"} turned on disappearing messages (${days} ${Number(days) === 1 ? "day" : "days"})`
+          : `${me?.name || "You"} turned off disappearing messages`;
+        await db.ref(`messages/${roomId}`).push({
+          type: "system",
+          subtype: "disappearing",
+          text: pillText,
+          senderId: "system",
+          senderName: "System",
+          ts: Date.now()
+        }).catch(() => {});
+      }
+      renderChatList();
+      if (activeRoomId === roomId) refreshActiveRoomHeader();
+    },
+    addCustomStickerFromUrl: async (imgUrl) => {
+      try {
+        window.LuminaToast?.("Creating sticker...");
+        let blob = null;
+        try {
+          const r = await fetch(imgUrl, { mode: "cors" });
+          if (r.ok) blob = await r.blob();
+        } catch (_) {}
+        if (!blob) {
+          const pr = await fetch(`https://luminachatnew.onrender.com/api/media/proxy-download?url=${encodeURIComponent(imgUrl)}&filename=sticker.png`);
+          if (!pr.ok) throw new Error("fetch_fail");
+          blob = await pr.blob();
+        }
+        const bmp = await createImageBitmap(blob);
+        const canvas = document.createElement("canvas");
+        canvas.width = 512; canvas.height = 512;
+        const ctx = canvas.getContext("2d");
+        const scale = Math.min(512 / bmp.width, 512 / bmp.height);
+        const nw = bmp.width * scale, nh = bmp.height * scale;
+        ctx.drawImage(bmp, (512 - nw) / 2, (512 - nh) / 2, nw, nh);
+        const webpBlob = await new Promise((res) => canvas.toBlob(res, "image/webp", 0.9));
+        const file = new File([webpBlob], `wavely_sticker_${Date.now()}.webp`, { type: "image/webp" });
+        const uploadedUrl = await uploadFileToR2(file, "stickers");
+        const uid = window.LuminaFirebase?.profile?.uid;
+        if (uid && window.LuminaFirebase?.db && uploadedUrl) {
+          await window.LuminaFirebase.db.ref(`users/${uid}/customStickers`).push({ url: uploadedUrl, ts: Date.now() });
+        }
+        favoriteStickers = [{ url: uploadedUrl, type: "image" }, ...(favoriteStickers || [])].slice(0, 60);
+        localStorage.setItem(lsKey("lumina_fav_stickers"), JSON.stringify(favoriteStickers));
+        renderStickerGrid();
+        window.LuminaToast?.("Sticker created and added to your stickers!");
+      } catch (e) {
+        window.LuminaToast?.("Could not create sticker from this image.");
+      }
+    }
   };
 })();
