@@ -1,5 +1,5 @@
 /* ============================================================
-   LUMINA EDU LK v2.3 — MAIN APPLICATION CONTROLLER
+   WAVELY v2.1 — MAIN APPLICATION CONTROLLER
    - Clean Paper Section Names + "Watch Discussion via YouTube" button
    - 1-Click 3-Account Switcher (Google select_account & Email) + Clean Reset
    - Instant real-time Firebase sync for Classes & Config
@@ -133,7 +133,7 @@ window.LuminaDirectSaveAlbum = async (items = []) => {
         const r = await fetch(it.url, { mode: "cors" });
         if (!r.ok) continue;
         const b = await r.blob();
-        files.push(new File([b], it.name || `Lumina_Album_${i + 1}.jpg`, { type: b.type || "image/jpeg" }));
+        files.push(new File([b], it.name || `Wavely_Album_${i + 1}.jpg`, { type: b.type || "image/jpeg" }));
       }
       if (files.length && navigator.canShare({ files })) {
         await navigator.share({ files });
@@ -148,7 +148,7 @@ window.LuminaDirectSaveAlbum = async (items = []) => {
 
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    await window.LuminaDirectSave(it.url, it.name || `Lumina_Album_${i + 1}.jpg`, "album", true, { skipDupCheck: true, forceDownload: true });
+    await window.LuminaDirectSave(it.url, it.name || `Wavely_Album_${i + 1}.jpg`, "album", true, { skipDupCheck: true, forceDownload: true });
     await new Promise((r) => setTimeout(r, 220));
   }
   window.LuminaToast?.("Album saved successfully");
@@ -217,7 +217,7 @@ window.LuminaLightbox = (() => {
       const cur = state.items[state.index];
       if (!cur) return;
       const isVid = cur.type?.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(cur.name || cur.url || "");
-      await window.LuminaDirectSave(cur.url, cur.name || (isVid ? `Lumina_Video_${Date.now()}.mp4` : `Lumina_Photo_${Date.now()}.jpg`), isVid ? "video" : "image");
+      await window.LuminaDirectSave(cur.url, cur.name || (isVid ? `Wavely_Video_${Date.now()}.mp4` : `Wavely_Photo_${Date.now()}.jpg`), isVid ? "video" : "image");
     });
     document.getElementById("lb-save-all-btn")?.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -291,10 +291,10 @@ window.LuminaLightbox = (() => {
     if (!srcOrOpts) return;
     bindControls();
     if (typeof srcOrOpts === "string") {
-      state = { items: [{ url: srcOrOpts, name: "Lumina_Photo.jpg" }], index: 0, caption: "", canDeleteEveryone: false, onDeleteMe: null, onDeleteEveryone: null };
+      state = { items: [{ url: srcOrOpts, name: "Wavely_Photo.jpg" }], index: 0, caption: "", canDeleteEveryone: false, onDeleteMe: null, onDeleteEveryone: null };
     } else {
       state = {
-        items: Array.isArray(srcOrOpts.items) && srcOrOpts.items.length ? srcOrOpts.items : [{ url: srcOrOpts.url, name: srcOrOpts.name || "Lumina_Photo.jpg", type: srcOrOpts.type || "" }],
+        items: Array.isArray(srcOrOpts.items) && srcOrOpts.items.length ? srcOrOpts.items : [{ url: srcOrOpts.url, name: srcOrOpts.name || "Wavely_Photo.jpg", type: srcOrOpts.type || "" }],
         index: Number(srcOrOpts.index) || 0,
         caption: srcOrOpts.caption || "",
         canDeleteEveryone: !!srcOrOpts.canDeleteEveryone,
@@ -326,7 +326,7 @@ window.LuminaPDFViewer = {
 };
 
 window.LuminaApp = (() => {
-  const DEFAULT_BACKEND_URL = "https://lumina-edu-lk-core.onrender.com";
+  const DEFAULT_BACKEND_URL = "https://luminachatnew.onrender.com";
   let navState = { year: null, category: null, teacherId: null, paperSubtype: null, lessonId: null };
   let activeView = "messages";
   let liveResources = {};
@@ -690,10 +690,10 @@ window.LuminaApp = (() => {
 
   function getInfoBoxConfig() {
     const defaults = {
-      title: "Welcome to Lumina Edu LK",
-      en: "Welcome to Lumina Edu LK! Enjoy our fast built-in PDF viewer, upgraded recording player, and Lumina Note Sharing channel.",
-      si: "නවතම Lumina Edu LK වෙත සාදරයෙන් පිළිගනිමු! වේගවත් PDF Viewer පහසුකම, නවීන Recording Player එක සහ Lumina Note Sharing චැනලය දැන් ඔබට භාවිතා කළ හැක.",
-      ta: "புதிய Lumina Edu LK தளத்திற்கு வரவேற்கிறோம்! வேகமான PDF பார்வையாளர், மேம்படுத்தப்பட்ட வீடியோ பிளேயர் மற்றும் Lumina Note Sharing சேனலை இப்போது பயன்படுத்தலாம்.",
+      title: "Welcome to Wavely",
+      en: "Welcome to Wavely! Enjoy fast Liquid Glass messaging, voice & video calls, and Wavely AI.",
+      si: "Wavely වෙත සාදරයෙන් පිළිගනිමු! වේගවත් messaging, voice & video calls සහ Wavely AI දැන් ඔබට භාවිතා කළ හැක.",
+      ta: "Wavely-க்கு வரவேற்கிறோம்! வேகமான செய்தி, அழைப்புகள் மற்றும் Wavely AI இப்போது உங்களுக்காக.",
       enabled: true,
       version: 2
     };
@@ -737,8 +737,8 @@ window.LuminaApp = (() => {
   }
 
   function applyProfileToUI(profile) {
-    document.getElementById("top-user-dp").src = profile.dp || "./assets/lumina-logo.png";
-    document.getElementById("settings-dp-preview").src = profile.dp || "./assets/lumina-logo.png";
+    document.getElementById("top-user-dp").src = profile.dp || "./assets/wavely-logo.png";
+    document.getElementById("settings-dp-preview").src = profile.dp || "./assets/wavely-logo.png";
     if (profile.cover) document.getElementById("settings-cover-preview").src = profile.cover;
     document.getElementById("settings-display-name").value = profile.name || "";
     document.getElementById("settings-username").value = profile.username || "";
@@ -836,7 +836,7 @@ window.LuminaApp = (() => {
       if (typeof window.LuminaAI?.open === "function") {
         window.LuminaAI.open();
       } else {
-        window.LuminaToast?.("Lumina AI is loading...");
+        window.LuminaToast?.("Wavely AI is loading...");
       }
       return;
     }
@@ -874,7 +874,7 @@ window.LuminaApp = (() => {
   function renderClassesStage() { /* removed in standalone Chat+AI mode */ }
 
   async function downloadTuteDirect(url, name) {
-    const safeName = (name || "Lumina_Tute").replace(/[^a-zA-Z0-9 _.-]/g, "").trim() + ".pdf";
+    const safeName = (name || "Wavely_File").replace(/[^a-zA-Z0-9 _.-]/g, "").trim() + ".pdf";
     window.LuminaToast?.(`Downloading ${safeName}...`);
     try {
       const res = await fetch(url);
@@ -934,9 +934,9 @@ window.LuminaApp = (() => {
       const handleStr = acc.username ? `@${acc.username} • ` : "";
       return `
         <div class="account-switch-row" style="${isCurrent ? "border-color:rgba(10,132,255,0.45);background:rgba(10,132,255,0.08);" : ""}">
-          <img src="${acc.dp || "./assets/lumina-logo.png"}" alt="" />
+          <img src="${acc.dp || "./assets/wavely-logo.png"}" alt="" />
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:700;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${acc.name || "Lumina User"}</div>
+            <div style="font-weight:700;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${acc.name || "Wavely User"}</div>
             <div class="muted" style="font-size:0.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${handleStr}${acc.email || ""}</div>
           </div>
           ${isCurrent
@@ -1436,7 +1436,7 @@ window.LuminaApp = (() => {
       }
       applyProfileToUI({ ...p, ...updates });
       document.getElementById("onboarding-modal").classList.add("hidden");
-      window.LuminaToast?.(`Welcome to Lumina Edu LK, @${username}!`);
+      window.LuminaToast?.(`Welcome to Wavely, @${username}!`);
     });
   }
 
@@ -1474,9 +1474,9 @@ window.LuminaApp = (() => {
     const getApiBase = () => {
       try {
         const cfg = typeof getIntegrationsConfig === "function" ? getIntegrationsConfig() : null;
-        return String(cfg?.backendUrl || DEFAULT_BACKEND_URL || "https://lumina-edu-lk-core.onrender.com").replace(/\/+$/, "");
+        return String(cfg?.backendUrl || DEFAULT_BACKEND_URL || "https://luminachatnew.onrender.com").replace(/\/+$/, "");
       } catch (_) {
-        return "https://lumina-edu-lk-core.onrender.com";
+        return "https://luminachatnew.onrender.com";
       }
     };
 
@@ -1686,7 +1686,7 @@ window.LuminaApp = (() => {
             const id = "ibio_" + (seq++);
             pending[id] = resolve;
             try {
-              window.webkit.messageHandlers.luminaBiometric.postMessage({ id, reason: String(reason || "Unlock Lumina Edu LK") });
+              window.webkit.messageHandlers.luminaBiometric.postMessage({ id, reason: String(reason || "Unlock Wavely") });
             } catch (e) {
               delete pending[id];
               resolve({ success: false, error: e.message || "iOS Face ID bridge error" });
@@ -1710,7 +1710,7 @@ window.LuminaApp = (() => {
             const id = "abio_" + (seq++);
             pending[id] = resolve;
             try {
-              window.LuminaAndroidBio.authenticate(id, String(reason || "Unlock Lumina Edu LK"));
+              window.LuminaAndroidBio.authenticate(id, String(reason || "Unlock Wavely"));
             } catch (e) {
               delete pending[id];
               resolve({ success: false, error: e.message || "Android biometric bridge error" });
@@ -1735,7 +1735,7 @@ window.LuminaApp = (() => {
     const createPlatformBiometric = async (uidSeed, emailLabel, displayLabel) => {
       // 1. Native iOS IPA (Face ID / Touch ID) & Android APK (BiometricPrompt) bridge
       if (hasNativeBiometricBridge()) {
-        const res = await window.LuminaNativeBiometric.authenticate("Register Face ID / Fingerprint for Lumina Edu LK");
+        const res = await window.LuminaNativeBiometric.authenticate("Register Face ID / Fingerprint for Wavely");
         if (!res || !res.success) {
           throw new Error(res?.error || "Face ID / Fingerprint verification cancelled.");
         }
@@ -1744,7 +1744,7 @@ window.LuminaApp = (() => {
 
       // 2. Standard WebAuthn (Safari / Chrome browsers)
       if (!window.PublicKeyCredential || !navigator.credentials?.create) {
-        throw new Error("Face ID / Fingerprint requires the latest Lumina IPA/APK app or a supported browser. You can also set a 4–6 digit PIN below.");
+        throw new Error("Face ID / Fingerprint requires the latest Wavely app or a supported browser. You can also set a 4–6 digit PIN below.");
       }
       const challenge = new Uint8Array(32);
       window.crypto.getRandomValues(challenge);
@@ -1753,11 +1753,11 @@ window.LuminaApp = (() => {
         const cred = await navigator.credentials.create({
           publicKey: {
             challenge,
-            rp: { name: "Lumina Edu LK", id: window.location.hostname },
+            rp: { name: "Wavely", id: window.location.hostname },
             user: {
               id: userIdBytes,
-              name: emailLabel || "student@lumina.lk",
-              displayName: displayLabel || "Lumina Student",
+              name: emailLabel || "user@wavely.app",
+              displayName: displayLabel || "Wavely User",
             },
             pubKeyCredParams: [
               { type: "public-key", alg: -7 },
@@ -1775,7 +1775,7 @@ window.LuminaApp = (() => {
         return bufToB64(cred.rawId);
       } catch (err) {
         if (err?.name === "NotAllowedError" && /iphone|ipad|android/i.test(navigator.userAgent)) {
-          throw new Error("WebView blocks WebAuthn. Please install the updated Lumina IPA/APK for native Face ID / Fingerprint, or set a 4–6 digit PIN below.");
+          throw new Error("WebView blocks WebAuthn. Please install the updated Wavely app for native Face ID / Fingerprint, or set a 4–6 digit PIN below.");
         }
         throw err;
       }
@@ -1806,7 +1806,7 @@ window.LuminaApp = (() => {
           } catch (_) {}
         }
         const merged = { ...dbExisting, ...localPend, ...profilePayload };
-        const cleanName = (merged.name && merged.name !== "Lumina Student")
+        const cleanName = (merged.name && merged.name !== "Wavely User")
           ? merged.name
           : (localPend.name || dbExisting.name || fbUser.displayName || (fbUser.email ? fbUser.email.split("@")[0] : "Student"));
         const cleanUsername = (merged.username || (fbUser.email || "student").split("@")[0]).replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
@@ -1820,7 +1820,7 @@ window.LuminaApp = (() => {
           hideEmail: !!merged.hideEmail,
           batchYear: merged.batchYear || "2027",
           bio: merged.bio || `A/L ${merged.batchYear || "2027"} Student`,
-          dp: merged.dp || "./assets/lumina-logo.png",
+          dp: merged.dp || "./assets/wavely-logo.png",
           cover: merged.cover || "",
           emailVerified: true,
           online: true,
@@ -1960,7 +1960,7 @@ window.LuminaApp = (() => {
         if (fbUser) {
           try {
             const idToken = await fbUser.getIdToken(true);
-            const delRes = await fetch("https://lumina-edu-lk-core.onrender.com/api/auth/delete-account", {
+            const delRes = await fetch("https://luminachatnew.onrender.com/api/auth/delete-account", {
               method: "POST",
               headers: { "Authorization": `Bearer ${idToken}` }
             });
@@ -2146,8 +2146,8 @@ window.LuminaApp = (() => {
       if (btn) btn.disabled = true;
       try {
         const { user } = await resolveBiometricsTargetUser();
-        const credIdB64 = await createPlatformBiometric(user.uid, user.email, user.displayName || "Lumina Student");
-        await registerQuickOnBackend(user, "biometric", { credIdB64, name: user.displayName || "Lumina Student" });
+        const credIdB64 = await createPlatformBiometric(user.uid, user.email, user.displayName || "Wavely User");
+        await registerQuickOnBackend(user, "biometric", { credIdB64, name: user.displayName || "Wavely User" });
         if (st) { st.style.color = "#4ade80"; st.textContent = "✓ Face ID / Fingerprint saved successfully!"; }
         window.LuminaToast?.("Face ID / Fingerprint saved!");
         if (bioSetupFromLogin) {
@@ -2155,7 +2155,7 @@ window.LuminaApp = (() => {
           const bottomNav = document.querySelector(".bottom-nav, nav.mobile-nav, #bottom-nav");
           if (bottomNav) bottomNav.style.display = "";
           document.getElementById("biometrics-setup-overlay")?.classList.add("hidden");
-          await finishAuthenticatedLogin(user, { email: user.email, name: user.displayName || "Lumina Student" }, false);
+          await finishAuthenticatedLogin(user, { email: user.email, name: user.displayName || "Wavely User" }, false);
         }
       } catch (err) {
         if (st) { st.style.color = "#f87171"; st.textContent = err?.message || "Could not register biometrics."; }
@@ -2182,7 +2182,7 @@ window.LuminaApp = (() => {
       try {
         const { user, rawPwd } = await resolveBiometricsTargetUser();
         const pinHash = await sha256Hex(`${user.uid}:${p1}`);
-        await registerQuickOnBackend(user, "pin", { pinHash, name: user.displayName || "Lumina Student" });
+        await registerQuickOnBackend(user, "pin", { pinHash, name: user.displayName || "Wavely User" });
         saveDeviceCreds(user.email, rawPwd, p1);
         if (st) { st.style.color = "#4ade80"; st.textContent = "✓ PIN saved successfully!"; }
         window.LuminaToast?.("PIN saved for 1-tap login!");
@@ -2191,7 +2191,7 @@ window.LuminaApp = (() => {
           const bottomNav = document.querySelector(".bottom-nav, nav.mobile-nav, #bottom-nav");
           if (bottomNav) bottomNav.style.display = "";
           document.getElementById("biometrics-setup-overlay")?.classList.add("hidden");
-          await finishAuthenticatedLogin(user, { email: user.email, name: user.displayName || "Lumina Student" }, false);
+          await finishAuthenticatedLogin(user, { email: user.email, name: user.displayName || "Wavely User" }, false);
         }
       } catch (err) {
         if (st) { st.style.color = "#f87171"; st.textContent = err?.message || "Could not save PIN."; }
@@ -2203,8 +2203,8 @@ window.LuminaApp = (() => {
     // Mandatory Biometric button INSIDE Sign Up form
     document.getElementById("signup-bio-register-btn")?.addEventListener("click", async () => {
       clearAlerts();
-      const email = (document.getElementById("auth-email")?.value || "").trim().toLowerCase() || "student@lumina.lk";
-      const name = (document.getElementById("auth-name")?.value || "").trim() || "Lumina Student";
+      const email = (document.getElementById("auth-email")?.value || "").trim().toLowerCase() || "user@wavely.app";
+      const name = (document.getElementById("auth-name")?.value || "").trim() || "Wavely User";
       const statusEl = document.getElementById("signup-bio-status");
       try {
         signupBioCredIdB64 = await createPlatformBiometric("signup_" + email, email, name);
@@ -2281,7 +2281,7 @@ window.LuminaApp = (() => {
               throw new Error(`Username "@${username}" is already taken. Please choose another username.`);
             }
           }
-          // CRITICAL FIX: Save pending profile BEFORE createUser so onAuthStateChanged never falls back to "Lumina Student"!
+          // CRITICAL FIX: Save pending profile BEFORE createUser so onAuthStateChanged never falls back to "Wavely User"!
           const pendingProf = { name, username, phone, hidePhone, hideEmail, batchYear, email, bio: `A/L ${batchYear} Student` };
           localStorage.setItem("lumina_pending_v10_profile", JSON.stringify(pendingProf));
 
@@ -2330,9 +2330,9 @@ window.LuminaApp = (() => {
           }
           if (!user.emailVerified) {
             await callAuthApi("/api/auth/send-otp", { email: user.email, name: savedProf.name || user.displayName || "Student", purpose: "signup", uid: user.uid });
-            enterVerifyStep(user, { ...savedProf, email: user.email, name: savedProf.name || user.displayName || "Lumina Student" }, false, "Verification Code Sent, Please Check Your Emails");
+            enterVerifyStep(user, { ...savedProf, email: user.email, name: savedProf.name || user.displayName || "Wavely User" }, false, "Verification Code Sent, Please Check Your Emails");
           } else {
-            await finishAuthenticatedLogin(user, { ...savedProf, email: user.email, name: savedProf.name || user.displayName || "Lumina Student" }, false);
+            await finishAuthenticatedLogin(user, { ...savedProf, email: user.email, name: savedProf.name || user.displayName || "Wavely User" }, false);
           }
         } catch (err) {
           showErr(err?.code === "auth/invalid-credential" || err?.code === "auth/wrong-password"
@@ -2492,7 +2492,7 @@ window.LuminaApp = (() => {
           const snap = await window.LuminaFirebase.db.ref(`users/${user.uid}`).once("value");
           savedProf = snap.val() || {};
         } catch (_) {}
-        await finishAuthenticatedLogin(user, { ...savedProf, email: user.email || vault.email, name: savedProf.name || vault.name || "Lumina Student" }, false);
+        await finishAuthenticatedLogin(user, { ...savedProf, email: user.email || vault.email, name: savedProf.name || vault.name || "Wavely User" }, false);
       } catch (err) {
         hideLoggingInPopup();
         showErr(err?.message || "Quick login failed. Please log in with Email & Password.");
@@ -2525,7 +2525,7 @@ window.LuminaApp = (() => {
       // 1. Native iOS IPA (Face ID / Touch ID) or Android APK (BiometricPrompt)
       if (hasNativeBiometricBridge()) {
         try {
-          const res = await window.LuminaNativeBiometric.authenticate(`Unlock ${vault.name || "Lumina Edu LK"}`);
+          const res = await window.LuminaNativeBiometric.authenticate(`Unlock ${vault.name || "Wavely"}`);
           if (!res || !res.success) throw new Error(res?.error || "Face ID / Fingerprint scan cancelled.");
           upsertQuickAccount(vault);
           await executeQuickFirebaseLogin(vault);
@@ -2545,7 +2545,7 @@ window.LuminaApp = (() => {
           openQuickPinForVault(vault);
           return;
         }
-        showErr("Please unlock inside the Lumina app or add a PIN in Settings.");
+        showErr("Please unlock inside the Wavely app or add a PIN in Settings.");
         return;
       }
       // 3. Standard WebAuthn browser verification
@@ -2598,7 +2598,7 @@ window.LuminaApp = (() => {
         btn.innerHTML = `
           <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#f59e0b);color:#111;font-weight:800;font-size:1rem;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${initial}</div>
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:700;font-size:0.92rem;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${String(acc.name || "Lumina Student").replace(/</g, "&lt;")}</div>
+            <div style="font-weight:700;font-size:0.92rem;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${String(acc.name || "Wavely User").replace(/</g, "&lt;")}</div>
             <div style="font-size:0.76rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${String(acc.email || "").replace(/</g, "&lt;")}</div>
             <div style="font-size:0.7rem;color:var(--accent);font-weight:700;margin-top:2px;">${badges.join(" • ") || "Quick Login"}</div>
           </div>
@@ -2895,10 +2895,10 @@ window.LuminaApp = (() => {
       ov.style.cssText = "position:fixed;inset:0;z-index:999999;background:radial-gradient(circle at top,#0b1d3a,#040814 75%);display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,sans-serif;color:#f8fafc;";
       ov.innerHTML = `
         <div style="width:100%;max-width:400px;background:rgba(15,23,42,0.86);border:1px solid rgba(56,189,248,0.35);border-radius:26px;padding:28px 24px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.6);backdrop-filter:blur(20px);">
-          <img src="./assets/lumina-logo.png" alt="Lumina Edu LK" style="width:68px;height:68px;border-radius:18px;margin-bottom:14px;box-shadow:0 10px 28px rgba(56,189,248,0.35);" />
-          <h2 style="margin:0 0 8px;font-size:1.35rem;">Lumina Chat & AI Sign-In</h2>
+          <img src="./assets/wavely-logo.png" alt="Wavely" style="width:68px;height:68px;border-radius:18px;margin-bottom:14px;box-shadow:0 10px 28px rgba(56,189,248,0.35);" />
+          <h2 style="margin:0 0 8px;font-size:1.35rem;">Wavely Sign-In</h2>
           <p id="nh-status" style="margin:0 0 20px;font-size:0.9rem;color:#cbd5e1;line-height:1.5;">
-            ඔයාගේ Google account එක select කරලා Lumina Edu LK Desktop App එකට ආරක්ෂිතව log වෙන්න.
+            ඔයාගේ Google account එක select කරලා Wavely Desktop App එකට ආරක්ෂිතව log වෙන්න.
           </p>
           <button id="nh-google-btn" type="button" style="width:100%;padding:13px 18px;border-radius:999px;border:none;background:linear-gradient(135deg,#0ea5e9,#2563eb);color:#fff;font-weight:700;font-size:0.95rem;cursor:pointer;box-shadow:0 10px 26px rgba(14,165,233,0.4);">
             Continue with Google
@@ -2923,7 +2923,7 @@ window.LuminaApp = (() => {
           let r = null;
           for (let attempt = 0; attempt < 4; attempt++) {
             try {
-              r = await fetch("https://lumina-edu-lk-core.onrender.com/api/auth/native-relay", {
+              r = await fetch("https://luminachatnew.onrender.com/api/auth/native-relay", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ sid, id_token: idToken, access_token: accessToken }),
@@ -2933,8 +2933,8 @@ window.LuminaApp = (() => {
             btn.textContent = `Waking server (${attempt + 2}/4)...`;
             await new Promise((res) => setTimeout(res, 2500));
           }
-          if (!r || !r.ok) throw new Error("Could not reach Lumina server. Please try again.");
-          status.innerHTML = `<span style="color:#4ade80;font-weight:700;">✅ Successfully signed in!</span><br/>දැන් මේ tab එක close කරලා Lumina Edu LK App එකට යන්න.`;
+          if (!r || !r.ok) throw new Error("Could not reach Wavely server. Please try again.");
+          status.innerHTML = `<span style="color:#4ade80;font-weight:700;">✅ Successfully signed in!</span><br/>දැන් මේ tab එක close කරලා Wavely App එකට යන්න.`;
           btn.textContent = "Done — Close Tab";
           btn.disabled = false;
           btn.onclick = () => window.close();

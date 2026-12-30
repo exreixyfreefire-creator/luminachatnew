@@ -1,5 +1,5 @@
 """
-Lumina Edu LK v5.0 — Firebase Cloud Messaging (FCM) Push Notification Engine
+Wavely v5.0 — Firebase Cloud Messaging (FCM) Push Notification Engine
 - Delivers instant chat notifications with circular sender DP, name & message text
 - Filters strictly to room members (DMs / Groups / Channels)
 - Supports both {tokenKey: true} and {tokenKey: {token: "..."}} RTDB schemas
@@ -16,7 +16,7 @@ from firebase_admin import credentials, db, messaging
 FIREBASE_CRED_RAW = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "serviceAccountKey.json")
 FIREBASE_DB_URL = os.getenv(
     "FIREBASE_DATABASE_URL",
-    "https://lumina-edu-lk-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "https://lumina-chat-app-691eb-default-rtdb.asia-southeast1.firebasedatabase.app",
 )
 
 _initialized = False
@@ -114,7 +114,7 @@ def send_chat_and_mention_notifications(
     users_snap = db.reference("users").get() or {}
     room_snap = db.reference(f"rooms/{room_id}").get() or {}
     room_type = room_snap.get("type", "")
-    is_channel = room_id in ("lumina_edu_lk", "lumina_note_sharing") or room_type == "channel"
+    is_channel = room_type == "channel"
 
     raw_members = room_snap.get("members") or {}
     if isinstance(raw_members, list):

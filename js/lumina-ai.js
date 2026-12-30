@@ -1,6 +1,6 @@
 /* ============================================================
    LUMINA AI v5.7 — PURE GEMINI-STYLE LIQUID GLASS + ADMIN AGENT
-   Built exclusively for Lumina Edu LK (Zero unrelated changes)
+   Wavely AI — Built exclusively for Wavely
    - Fixed iPhone Top-Bar spacing (zero overlap)
    - Pure Gemini Chat UI (subtle dark user pill + borderless AI editorial stream)
    - Smooth word-by-word typing animation with glowing prism cursor
@@ -13,7 +13,7 @@
 (() => {
   if (window.LuminaAI) return;
 
-  const API_BASE = "https://lumina-edu-lk-core.onrender.com";
+  const API_BASE = "https://luminachatnew.onrender.com";
   function getActiveUid() {
     return (
       window.LuminaFirebase?.profile?.uid ||
@@ -61,7 +61,7 @@
       to { opacity: 1; transform: translate3d(-50%, 0, 0) scale(1); }
     }
 
-    /* Exclusive Lumina AI Floating Logo Button + Label (Hidden on Splash & Chat) */
+    /* Exclusive Wavely AI Floating Logo Button + Label (Hidden on Splash & Chat) */
     .lai-fab-wrap {
       position: fixed;
       right: 16px;
@@ -238,7 +238,7 @@
       font-size: 11px;
     }
 
-    /* Full-Screen Lumina AI Shell */
+    /* Full-Screen Wavely AI Shell */
     .lai-shell {
       position: fixed;
       inset: 0;
@@ -270,7 +270,7 @@
       transform: translate3d(0, 0, 0) scale(1);
     }
 
-    /* Completion Notification Banner (Works even after closing Lumina AI) */
+    /* Completion Notification Banner (Works even after closing Wavely AI) */
     .lai-notif-banner {
       position: fixed;
       top: calc(14px + env(safe-area-inset-top, 0px));
@@ -1147,27 +1147,27 @@
       <div class="lai-notif-banner" id="lai-notif-banner" role="status">
         <span class="lai-notif-dot">✦</span>
         <div style="flex:1;min-width:0;">
-          <div id="lai-notif-title" style="font-size:13px;font-weight:700;color:#e0f2fe;">Lumina AI ✓</div>
+          <div id="lai-notif-title" style="font-size:13px;font-weight:700;color:#e0f2fe;">Wavely AI ✓</div>
           <div id="lai-notif-body" style="font-size:12px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Task completed</div>
         </div>
       </div>
 
       <div class="lai-fab-wrap lai-hidden" id="lai-fab-wrap">
-        <button class="lai-fab" id="lai-fab-btn" title="Open Lumina AI" aria-label="Open Lumina AI">
-          <img src="./assets/lumina-ai-logo.png" alt="Lumina AI" />
+        <button class="lai-fab" id="lai-fab-btn" title="Open Wavely AI" aria-label="Open Wavely AI">
+          <img src="./assets/wavely-ai-logo.png" alt="Wavely AI" />
         </button>
-        <span class="lai-fab-label">Lumina AI</span>
+        <span class="lai-fab-label">Wavely AI</span>
       </div>
 
-      <div class="lai-shell" id="lai-shell" role="dialog" aria-label="Lumina AI">
+      <div class="lai-shell" id="lai-shell" role="dialog" aria-label="Wavely AI">
         <header class="lai-topbar">
           <div class="lai-top-left">
-            <button class="lai-back-btn" id="lai-back-lumina" title="Back to Lumina Edu LK">← Lumina Edu</button>
+            <button class="lai-back-btn" id="lai-back-lumina" title="Back to Wavely">← Wavely</button>
             <button class="lai-circle-btn" id="lai-drawer-open" title="Menu & History">☰</button>
           </div>
 
           <button class="lai-model-pill" id="lai-model-cycle" title="Switch speed & accuracy">
-            Lumina <span class="lai-tier" id="lai-model-label">Pro ⌄</span>
+            Wavely <span class="lai-tier" id="lai-model-label">Pro ⌄</span>
           </button>
 
           <div class="lai-top-right">
@@ -1204,7 +1204,7 @@
           <div class="lai-composer">
             <input type="file" id="lai-file-input" multiple accept="image/*,.pdf,audio/*,video/*,.zip" hidden />
             <button class="lai-circle-btn" id="lai-plus-btn" title="Tools, Photo, Video, Files">＋</button>
-            <textarea class="lai-input" id="lai-input" rows="1" placeholder="Ask Lumina AI..."></textarea>
+            <textarea class="lai-input" id="lai-input" rows="1" placeholder="Ask Wavely AI..."></textarea>
             <button class="lai-mini-btn" id="lai-vlang-btn" type="button" title="Switch Voice Language (Sinhala / English / Tamil)" style="padding:5px 8px;font-size:11px;font-weight:800;border-radius:999px;flex-shrink:0;">සිං</button>
             <button class="lai-mic-btn" id="lai-mic-btn" title="Voice Typing (Sinhala / English)" aria-label="Voice Typing">
               <svg class="lai-mic-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1229,7 +1229,7 @@
         <div class="lai-drawer-backdrop" id="lai-drawer-backdrop"></div>
         <aside class="lai-drawer" id="lai-drawer">
           <div class="lai-drawer-head">
-            <span class="lai-drawer-brand">Lumina AI</span>
+            <span class="lai-drawer-brand">Wavely AI</span>
             <div class="lai-drawer-pill-btns">
               <button id="lai-search-toggle" title="Search">🔍</button>
               <button id="lai-drawer-close" title="Close">✕</button>
@@ -1265,7 +1265,7 @@
 
         <div class="lai-submodal" id="lai-submodal">
           <div class="lai-submodal-head">
-            <strong id="lai-submodal-title" style="font-size:16px;">Lumina AI</strong>
+            <strong id="lai-submodal-title" style="font-size:16px;">Wavely AI</strong>
             <button class="lai-circle-btn" id="lai-submodal-close">✕</button>
           </div>
           <div class="lai-submodal-body" id="lai-submodal-body"></div>
@@ -1320,7 +1320,7 @@
     // Completion Notification System (In-App Liquid Glass + OS Notification)
     // ------------------------------------------------------------------
     function notifyCompletion(title, bodyText) {
-      notifTitle.textContent = `Lumina AI • ${title}`;
+      notifTitle.textContent = `Wavely AI • ${title}`;
       notifBody.textContent = bodyText;
       notifBanner.classList.add("show");
       clearTimeout(notifTimer);
@@ -1328,7 +1328,7 @@
 
       if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
         try {
-          new Notification(`Lumina AI — ${title}`, {
+          new Notification(`Wavely AI — ${title}`, {
             body: bodyText,
             icon: "./assets/icon-192.png",
           });
@@ -1415,7 +1415,7 @@
       if (mediaMode === "image") inputEl.placeholder = "හදන්න ඕනෙ photo එක විස්තර කරන්න...";
       else if (mediaMode === "video") inputEl.placeholder = "හදන්න ඕනෙ video එක විස්තර කරන්න...";
       else if (workspaceMode === "task") inputEl.placeholder = "Website හදන්න, පාඩම් හොයන්න, Admin site edits...";
-      else inputEl.placeholder = "Ask Lumina AI...";
+      else inputEl.placeholder = "Ask Wavely AI...";
     }
 
     function updateModelPill() {
@@ -1558,7 +1558,7 @@
               </svg>
             </div>
           </div>
-          <h1 class="lai-welcome-title">Welcome To Lumina AI</h1>
+          <h1 class="lai-welcome-title">Welcome to Wavely AI</h1>
           <div class="lai-welcome-name">What can I help with, ${esc(name)}? ${isAdmin ? "🛡️" : ""}</div>
           <div class="lai-suggest-list">
             <button class="lai-suggest-btn" data-q="Physics Optics පාඩම කොහෙද තියෙන්නේ? මාව ඒ පාඩමට ගෙනියන්න">
@@ -1568,7 +1568,7 @@
               <span>🌐</span><span>Task: Modern Portfolio Website එකක් හදන්න</span>
             </button>
             <button class="lai-suggest-btn" data-q="මට පාට සෙට් එකක් දෙන්න ලුමිනා එකේ UI එකේ පාට මාරු කරගන්න">
-              <span>🎨</span><span>Lumina UI එකේ පාට ඔයාට කැමති පාටකට මාරු කරන්න</span>
+              <span>🎨</span><span>Wavely UI එකේ පාට ඔයාට කැමති පාටකට මාරු කරන්න</span>
             </button>
             <button class="lai-suggest-btn" data-q="මට Classes ටැබ් වලට දාගන්න Liquid Glass Graphic Card Designs 10 දෙන්න">
               <span>✨</span><span>Classes Tabs වලට Liquid Glass Card Design 10න් කැමති එකක් දාගන්න</span>
@@ -1720,7 +1720,7 @@
       nbBtn.className = "lai-mini-btn";
       nbBtn.textContent = "📓 Save to Notebook";
       nbBtn.onclick = () => {
-        const title = prompt("Notebook නම දෙන්න:", notebooks[0]?.title || "My Lumina Notes");
+        const title = prompt("Notebook නම දෙන්න:", notebooks[0]?.title || "My Wavely Notes");
         if (!title) return;
         let existing = notebooks.find((n) => n.title.toLowerCase() === title.trim().toLowerCase());
         if (existing) { existing.content = `${existing.content}\n\n---\n${rawText}`; existing.updatedAt = Date.now(); }
@@ -1779,7 +1779,7 @@
         if (!skipFirebase && uid && uid !== "guest" && window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
           window.LuminaFirebase.db.ref(`users/${uid}/uiCustomColor`).remove().catch(() => {});
         }
-        if (!silent) window.LuminaToast?.("Lumina Edu UI පාට Default එකට මාරු කළා!");
+        if (!silent) window.LuminaToast?.("Wavely UI පාට Default එකට මාරු කළා!");
         return;
       }
       const grad = `linear-gradient(135deg, ${palette.accent} 0%, ${palette.accent2} 100%)`;
@@ -1799,7 +1799,7 @@
       if (!skipFirebase && uid && uid !== "guest" && window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
         window.LuminaFirebase.db.ref(`users/${uid}/uiCustomColor`).set(palette).catch(() => {});
       }
-      if (!silent) window.LuminaToast?.(`🎨 Lumina Edu UI පාට ${palette.name} වලට මාරු කළා!`);
+      if (!silent) window.LuminaToast?.(`🎨 Wavely UI පාට ${palette.name} වලට මාරු කළා!`);
     }
 
     function reapplySavedColor() {
@@ -1872,7 +1872,7 @@
       } else if (action === "navigate_multi_options") {
         const opts = Array.isArray(args.options) ? args.options : [];
         card.innerHTML = `
-          <div class="lai-action-title">📚 ${esc(args.title || "Lumina Edu LK Classes")}</div>
+          <div class="lai-action-title">📚 ${esc(args.title || "Wavely")}</div>
           <div class="lai-action-sub">${esc(args.subtitle || "ඔයාට යන්න ඕන Class එක පහළින් click කරන්න:")}</div>
           <div class="lai-color-grid"></div>`;
         const grid = card.querySelector(".lai-color-grid");
@@ -1899,8 +1899,8 @@
       } else if (action === "suggest_ui_colors") {
         let shownCount = 5;
         card.innerHTML = `
-          <div class="lai-action-title">🎨 Lumina Edu LK — UI Color Switcher</div>
-          <div class="lai-action-sub">${esc(args.summary || "කැමති පාටක් උඩ click කළ ගමන් මුළු Lumina Edu LK ඇප් එකේම UI පාට මාරු වෙනවා!")}</div>
+          <div class="lai-action-title">🎨 Wavely — UI Color Switcher</div>
+          <div class="lai-action-sub">${esc(args.summary || "කැමති පාටක් උඩ click කළ ගමන් මුළු Wavely ඇප් එකේම UI පාට මාරු වෙනවා!")}</div>
           <div class="lai-color-grid"></div>
           <div class="lai-action-row" style="margin-top:12px;">
             <button type="button" class="lai-mini-btn lai-more-colors-btn" style="padding:7px 13px;">🎨 Want More Colors</button>
@@ -1939,7 +1939,7 @@
       } else if (action === "suggest_card_designs") {
         const list = (window.LuminaSyllabus?.cardGraphicDesigns || []).filter((d) => d.id !== "classic");
         card.innerHTML = `
-          <div class="lai-action-title">✨ Lumina Classes — Liquid Glass Card Designs (Your Account Only)</div>
+          <div class="lai-action-title">✨ Wavely — Liquid Glass Card Designs (Your Account Only)</div>
           <div class="lai-action-sub">${esc(args.summary || "පහළ තියෙන Liquid Glass & Animated Graphic Design 10න් කැමති එකක් click කරපු ගමන් ඔයාගේ account එකේ Classes ටැබ් ටික විතරක් ලස්සනට මාරු වෙනවා!")}</div>
           <div class="lai-color-grid" style="margin-top:10px;"></div>
           <div class="lai-action-row" style="margin-top:12px;">
@@ -1980,9 +1980,9 @@
         };
       } else if (action === "navigate_to_lesson") {
         card.innerHTML = `
-          <div class="lai-action-title">📚 ${esc(args.display_title || args.lesson_name || "Lumina Class")}</div>
+          <div class="lai-action-title">📚 ${esc(args.display_title || args.lesson_name || "Wavely")}</div>
           <div class="lai-action-sub">${esc(args.summary || `${args.subject || ""} • ${args.year || "2026"} ${args.category || "theory"}`)}</div>
-          <div class="lai-action-row"><button class="lai-action-cta">🚀 Open in Lumina Edu</button></div>`;
+          <div class="lai-action-row"><button class="lai-action-cta">🚀 Open in Wavely</button></div>`;
         card.querySelector(".lai-action-cta").onclick = () => {
           closeShell();
           window.LuminaApp?.navigateToLesson?.({
@@ -2082,7 +2082,7 @@
                     file_path: proposedPatch.file_path,
                     new_content: proposedPatch.new_content,
                     sha: proposedPatch.sha,
-                    commit_message: args.commit_message || "Surgical site update via Lumina AI",
+                    commit_message: args.commit_message || "Surgical site update via Wavely AI",
                   }),
                 });
                 if (!cRes.ok) throw new Error(await cRes.text());
@@ -2259,7 +2259,7 @@
 
     function openSettingsModal() {
       closeDrawer();
-      openSubmodal("⚙️ Lumina AI Settings", (body) => {
+      openSubmodal("⚙️ Wavely AI Settings", (body) => {
         body.innerHTML = `
           <div style="display:flex;flex-direction:column;gap:12px;max-width:520px;">
             <label style="display:flex;justify-content:space-between;padding:12px;border-radius:14px;background:rgba(255,255,255,0.06);">
@@ -2450,7 +2450,7 @@
     // ------------------------------------------------------------------
 
     // ------------------------------------------------------------------
-    // @ Mention Autocomplete & Direct Messaging from Lumina AI Input Bar
+    // @ Mention Autocomplete & Direct Messaging from Wavely AI Input Bar
     // ------------------------------------------------------------------
     const mentionMenu = document.getElementById("lai-mention-menu");
     const dmBanner = document.getElementById("lai-dm-banner");
@@ -2513,7 +2513,7 @@
       ).slice(0, 8);
 
       if (!users.length) {
-        mentionMenu.innerHTML = `<div style="padding:10px 12px;font-size:12.5px;color:#94a3b8;">No matching Lumina Chat users found</div>`;
+        mentionMenu.innerHTML = `<div style="padding:10px 12px;font-size:12.5px;color:#94a3b8;">No matching Wavely users found</div>`;
         mentionMenu.classList.add("open");
         return;
       }
@@ -2523,7 +2523,7 @@
           <div class="lai-mention-ava">${u.avatar ? `<img src="${esc(u.avatar)}" alt="" />` : esc((u.name || "U")[0].toUpperCase())}</div>
           <div style="min-width:0;">
             <div style="font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(u.name)}</div>
-            <div style="font-size:11.5px;color:#94a3b8;">@${esc(u.username)} · Lumina Chat</div>
+            <div style="font-size:11.5px;color:#94a3b8;">@${esc(u.username)} · Wavely</div>
           </div>
         </button>
       `).join("");
@@ -2583,7 +2583,7 @@ ${rawInput}`
         if (result?.ok) {
           const card = document.createElement("div");
           card.className = "lai-action-card";
-          card.innerHTML = `<div class="lai-action-title">💬 Sent to ${esc(result.name || target.name)}</div><div class="lai-action-row"><button class="lai-action-cta">Open Lumina Chat</button></div>`;
+          card.innerHTML = `<div class="lai-action-title">💬 Sent to ${esc(result.name || target.name)}</div><div class="lai-action-row"><button class="lai-action-cta">Open Wavely</button></div>`;
           card.querySelector(".lai-action-cta").onclick = () => { closeShell(); window.LuminaApp?.switchView?.("messages"); };
           turn.body.appendChild(card);
         }
@@ -2606,10 +2606,10 @@ ${rawInput}`
         inputEl.value = "";
         session.messages.push({ role: "user", text: rawInput });
         appendUserTurn(rawInput, session.messages.length - 1);
-        const replyText = "මෙන්න Lumina Edu LK ඇප් එකේ UI එකට ලස්සනම පාට 5ක්! ඕනෑම පාටක් click කළ ගමන් මුළු ඇප් එකේම UI පාට ඒ පාටට හැරෙනවා.";
+        const replyText = "මෙන්න Wavely ඇප් එකේ UI එකට ලස්සනම පාට 5ක්! ඕනෑම පාටක් click කළ ගමන් මුළු ඇප් එකේම UI පාට ඒ පාටට හැරෙනවා.";
         const actionObj = {
           action: "suggest_ui_colors",
-          args: { summary: "කැමති පාටක් උඩ click කළ ගමන් මුළු Lumina Edu LK ඇප් එකේම UI පාට මාරු වෙනවා!" }
+          args: { summary: "කැමති පාටක් උඩ click කළ ගමන් මුළු Wavely ඇප් එකේම UI පාට මාරු වෙනවා!" }
         };
         session.messages.push({ role: "model", text: replyText, actions: [actionObj] });
         if (session.title === "New Chat") session.title = "UI Color Switcher";
@@ -2626,7 +2626,7 @@ ${rawInput}`
         inputEl.value = "";
         session.messages.push({ role: "user", text: rawInput });
         appendUserTurn(rawInput, session.messages.length - 1);
-        const replyText = "මෙන්න ඔයාගේ **Lumina Classes** ටැබ් වලට දාගන්න පුළුවන් **Liquid Glass & Animated Graphic Designs 10**! කැමති එකක් උඩ click කරපු ගමන් **ඔයාගේ account එකේ විතරක්** එවෙලෙම apply වෙනවා (පහළ navigation bar එක වෙනස් වෙන්නේ නෑ).";
+        const replyText = "මෙන්න ඔයාගේ **Wavely** ටැබ් වලට දාගන්න පුළුවන් **Liquid Glass & Animated Graphic Designs 10**! කැමති එකක් උඩ click කරපු ගමන් **ඔයාගේ account එකේ විතරක්** එවෙලෙම apply වෙනවා (පහළ navigation bar එක වෙනස් වෙන්නේ නෑ).";
         const actionObj = {
           action: "suggest_card_designs",
           args: { summary: "කැමති Liquid Glass Graphic Design එකක් තෝරන්න — ඔයාගේ account එකේ Classes ටැබ් ටික විතරක් එවෙලෙම මාරු වෙනවා!" }
@@ -2654,7 +2654,7 @@ ${rawInput}`
       session.workspaceMode = workspaceMode;
       session.updatedAt = Date.now();
       if (session.title === "New Chat" && text) session.title = text.slice(0, 44);
-      const taskLabel = session.title || "Lumina AI Task";
+      const taskLabel = session.title || "Wavely AI Task";
 
       inputEl.value = "";
       inputEl.style.height = "auto";
@@ -2755,7 +2755,7 @@ ${rawInput}`
 
       const wakeHintTimer = setTimeout(() => {
         if (!targetText && !streamFinished && !hadError) {
-          turn.body.innerHTML = `<span style="font-size:12.5px;color:#94a3b8;opacity:0.9;">⚡ Waking up Lumina server...</span> <span class="lai-typing-caret"></span>`;
+          turn.body.innerHTML = `<span style="font-size:12.5px;color:#94a3b8;opacity:0.9;">⚡ Waking up Wavely server...</span> <span class="lai-typing-caret"></span>`;
         }
       }, 4500);
 
@@ -2913,7 +2913,7 @@ ${rawInput}`
               prefs.speedMode = targetMode;
               saveJson(keyPrefs(), prefs);
               updateModelPill();
-              window.LuminaToast?.(`Switched to Lumina ${targetMode === "fast" ? "Fast" : "Pro"}`);
+              window.LuminaToast?.(`Switched to Wavely ${targetMode === "fast" ? "Fast" : "Pro"}`);
             }
             turn.wrap.remove();
             inputEl.value = failedPrompt;

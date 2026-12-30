@@ -1,7 +1,7 @@
 """
-Lumina Chat & AI — Standalone FastAPI Backend Server
+Wavely — Standalone FastAPI Backend Server
 Includes:
-  - Lumina AI Router (/api/ai/*)
+  - Wavely AI Router (/api/ai/*)
   - Direct Media Upload to Cloudflare R2 + FFmpeg optimization (Chat Photos/Videos/Stickers/Voice)
   - Non-blocking Background FCM Push Notifications (/api/v1/notify/chat)
   - Full Auth, Email OTP Verification, Quick Login, Native OAuth Relay & Account Deletion (/api/auth/*)
@@ -21,7 +21,8 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -35,16 +36,22 @@ from notification_service import (
     send_incoming_call_push,
 )
 from r2_storage import get_r2_client, upload_to_r2
+from storage_manager import MEDIA_ROOT, STORAGE_MODE, ensure_media_dir, save_media_file, storage_cleanup_background_loop
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_firebase_admin()
     get_r2_client()
-    yield
+    ensure_media_dir()
+    cleanup_task = asyncio.create_task(storage_cleanup_background_loop())
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
 
 
-app = FastAPI(title="Lumina Chat & AI Standalone Core API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Wavely Core API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -166,6 +173,7 @@ def _run_ffmpeg_quality(src: Path, out_path: Path, quality: str) -> bool:
 
 @app.post("/api/v1/upload/media")
 async def upload_media(
+    request: Request,
     file: UploadFile = File(...),
     folder: str = Form("uploads"),
     mode: str = Form("raw"),
@@ -173,7 +181,7 @@ async def upload_media(
     end_sec: Optional[float] = Form(None),
     quality: str = Form("original"),
 ):
-    """Uploads images, videos, stickers, WAV voice notes, or PDFs directly to Lumina Cloudflare R2 CDN."""
+    """Uploads images, videos, stickers, WAV voice notes, or PDFs directly to Wavely Cloudflare R2 CDN."""
     try:
         orig_name = Path(file.filename or "file.bin").name.replace(" ", "_")
         safe_name = f"{int(time.time())}_{orig_name}"
@@ -218,7 +226,7 @@ async def upload_media(
                     print(f"[media] FFmpeg skipped ({mode}): {ff_exc}")
 
             key = f"{folder.strip('/')}/{upload_name}"
-            url = await asyncio.to_thread(upload_to_r2, upload_path, key, content_type)
+            url = await asyncio.to_thread(save_media_file, upload_path, key, content_type, str(request.base_url))
         return {"status": "ok", "url": url, "name": upload_name}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -336,19 +344,19 @@ def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
 
     is_reset = purpose == "reset"
     subject = (
-        f"Lumina Edu LK - Reset Code {code}"
+        f"Wavely - Reset Code {code}"
         if is_reset
-        else f"Lumina Edu LK - Verification Code {code}"
+        else f"Wavely - Verification Code {code}"
     )
     safe_name = (name or "Student").strip()
     intro = (
-        "Here is your 6-digit code to reset your Lumina Edu LK password:"
+        "Here is your 6-digit code to reset your Wavely password:"
         if is_reset
-        else "Here is your 6-digit code to verify your Lumina Edu LK account:"
+        else "Here is your 6-digit code to verify your Wavely account:"
     )
     plain_text = (
         f"Hi {safe_name},\n\n{intro}\n\n{code}\n\n"
-        "This code is valid for 10 minutes.\n\nThanks,\nLumina Edu LK"
+        "This code is valid for 10 minutes.\n\nThanks,\nWavely"
     )
     # Clean, lightweight Gmail-native layout (avoids heavy dark HTML boxes that trigger spam filters)
     html_body = (
@@ -357,7 +365,7 @@ def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
         f'<p>{intro}</p>'
         f'<p style="font-size:28px;font-weight:700;letter-spacing:6px;color:#111111;margin:16px 0;">{code}</p>'
         f'<p style="font-size:13px;color:#555555;">This code is valid for 10 minutes.</p>'
-        f'<p style="margin-top:18px;">Thanks,<br>Lumina Edu LK</p>'
+        f'<p style="margin-top:18px;">Thanks,<br>Wavely</p>'
         f'</div>'
     )
 
@@ -370,7 +378,7 @@ def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
             "subject": subject,
             "text": plain_text,
             "html": html_body,
-            "senderName": "Lumina Edu LK",
+            "senderName": "Wavely",
         }).encode("utf-8")
         req = _urlreq.Request(
             webhook_url,
@@ -389,7 +397,7 @@ def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
     smtp_user, smtp_pass, smtp_host, smtp_port = _get_smtp_config()
     if brevo_key and smtp_user:
         payload = _json.dumps({
-            "sender": {"name": "Lumina Edu LK", "email": smtp_user},
+            "sender": {"name": "Wavely", "email": smtp_user},
             "to": [{"email": to_email, "name": safe_name}],
             "subject": subject,
             "htmlContent": html_body,
@@ -409,7 +417,7 @@ def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
     # Priority 3: Resend HTTP API (Port 443)
     resend_key = (os.getenv("RESEND_API_KEY") or "").strip()
     if resend_key:
-        sender_addr = (os.getenv("RESEND_FROM") or smtp_user or "Lumina Edu LK <onboarding@resend.dev>").strip()
+        sender_addr = (os.getenv("RESEND_FROM") or smtp_user or "Wavely <onboarding@resend.dev>").strip()
         payload = _json.dumps({
             "from": sender_addr,
             "to": [to_email],
@@ -436,7 +444,7 @@ def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
 
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = f"Lumina Edu LK <{smtp_user}>"
+    msg["From"] = f"Wavely <{smtp_user}>"
     msg["To"] = to_email
     msg.set_content(plain_text)
     msg.add_alternative(html_body, subtype="html")
@@ -850,7 +858,7 @@ async def api_auth_delete_account(authorization: Optional[str] = Header(default=
 @app.get("/api/notifications/poll")
 async def api_notifications_poll(uid: str, since: int = 0):
     """
-    Lightweight background notification poller for Lumina Edu LK Android APK & iOS IPA.
+    Lightweight background notification poller for Wavely App.
     Returns unread chat/channel messages newer than `since` (epoch ms) for `uid`.
     """
     clean_uid = re.sub(r"[^a-zA-Z0-9_-]", "", (uid or "").strip())[:128]
@@ -867,7 +875,7 @@ async def api_notifications_poll(uid: str, since: int = 0):
         muted_rooms = user_data.get("mutedRooms") or {}
         user_rooms = fb_db.reference(f"userRooms/{clean_uid}").get() or {}
         room_ids = set(user_rooms.keys()) if isinstance(user_rooms, dict) else set()
-        room_ids.update(["lumina_edu_lk", "lumina_note_sharing"])
+        pass  # Wavely: no legacy default channels
 
         rooms_snap = fb_db.reference("rooms").get() or {}
         for rid in room_ids:
@@ -882,7 +890,7 @@ async def api_notifications_poll(uid: str, since: int = 0):
             last_sender = str(r.get("lastSenderId") or r.get("lastMessageSenderId") or "")
             if last_sender and last_sender == clean_uid:
                 continue
-            room_name = str(r.get("name") or "Lumina Messages")
+            room_name = str(r.get("name") or "Wavely")
             sender_name = str(r.get("lastSenderName") or room_name)
             last_text = str(r.get("lastMessage") or r.get("lastMessageText") or "New message")[:160]
             title = sender_name if (r.get("type") == "dm" or str(rid).startswith("dm_")) else f"{sender_name} • {room_name}"
@@ -899,3 +907,18 @@ async def api_notifications_poll(uid: str, since: int = 0):
 
     return {"ok": True, "server_ts": now_ms, "items": items[-5:]}
 
+
+
+@app.get("/media/{file_path:path}")
+async def serve_oracle_media(file_path: str):
+    """Serves locally stored Oracle Cloud 200 GB SSD media with HTTP Range streaming for instant video seeking."""
+    safe_rel = Path(file_path).as_posix().lstrip("/")
+    if ".." in safe_rel.split("/"):
+        raise HTTPException(status_code=400, detail="Invalid media path")
+    target = (MEDIA_ROOT / safe_rel).resolve()
+    if not str(target).startswith(str(MEDIA_ROOT.resolve())) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Media file expired or not found")
+    return FileResponse(
+        path=str(target),
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )

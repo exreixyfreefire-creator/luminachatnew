@@ -63,26 +63,26 @@ window.LuminaLogLoginActivity = async function (userProfile, isNewSignup) {
 };
 
 /* ============================================================
-   LUMINA EDU LK v2.4 — FIREBASE CONFIG, PRESENCE & 3-ACCOUNT SWITCHER
+   WAVELY v2.1 — FIREBASE CONFIG, PRESENCE & 3-ACCOUNT SWITCHER
    - Real-time Online / Last Seen via .info/connected + onDisconnect()
    - Bulletproof 3-Account Switcher (always shows BOTH active + added accounts,
      Google select_account popup with mobile redirect fallback, 1s switch popup)
    - Strict Super Admin Allowlist: rajithathejan21@gmail.com, exreixyfreefire@gmail.com
-   - Auto-seeds official channel names ("Lumina Edu LK" & "Lumina Note Sharing")
+   - Clean standalone Wavely messaging (no legacy auto-channels)
    ============================================================ */
 
 const LUMINA_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyAaFO66T32opIAp7Z4b9bbSjI25PJa5BR0",
-  authDomain: "lumina-edu-lk.firebaseapp.com",
-  databaseURL: "https://lumina-edu-lk-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "lumina-edu-lk",
-  storageBucket: "lumina-edu-lk.firebasestorage.app",
-  messagingSenderId: "313840274034",
-  appId: "1:313840274034:web:b547decdd1d5d6d40c50eb",
-  measurementId: "G-MWWV4WK4L3"
+  apiKey: "AIzaSyAAt77-RKWikFuPcF5lS9SDhGiTrvdcUEU",
+  authDomain: "lumina-chat-app-691eb.firebaseapp.com",
+  databaseURL: "https://lumina-chat-app-691eb-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "lumina-chat-app-691eb",
+  storageBucket: "lumina-chat-app-691eb.firebasestorage.app",
+  messagingSenderId: "1045454812141",
+  appId: "1:1045454812141:web:423f79a5d0020f0aed2de4",
+  measurementId: "G-VCNMQQKRZQ"
 };
 
-const LUMINA_VAPID_KEY = "YOUR_FIREBASE_WEB_PUSH_VAPID_KEY";
+const LUMINA_VAPID_KEY = "BLPyrQcmsx8NZaRiJWn56aLXPUTWwurRmFDszmJ6zQAuOoiE33VJGMFw6pHsSq-hR1KWry7rvNBfqcxEHaUeKoY";
 const LUMINA_SUPER_ADMIN_EMAILS = [
   "rajithathejan21@gmail.com",
   "exreixyfreefire@gmail.com"
@@ -127,8 +127,8 @@ window.LuminaFirebase = (() => {
 
     if (!configured) {
       isLive = false;
-      currentUser = { uid: "local_01", email: LUMINA_SUPER_ADMIN_EMAIL, displayName: "Lumina Admin", photoURL: "./assets/lumina-logo.png" };
-      currentProfile = { uid: "local_01", name: "Lumina Admin", username: "januzz", phone: "", batchYear: "2027", email: LUMINA_SUPER_ADMIN_EMAIL, dp: "./assets/lumina-logo.png", cover: "", bio: "Lumina Edu LK", isAdmin: true };
+      currentUser = { uid: "local_01", email: LUMINA_SUPER_ADMIN_EMAIL, displayName: "Wavely Admin", photoURL: "./assets/wavely-logo.png" };
+      currentProfile = { uid: "local_01", name: "Wavely Admin", username: "januzz", phone: "", batchYear: "2027", email: LUMINA_SUPER_ADMIN_EMAIL, dp: "./assets/wavely-logo.png", cover: "", bio: "Wavely", isAdmin: true };
       saveAccountToSwitcher(currentProfile, "google");
       notifyReady(currentUser, currentProfile);
       return;
@@ -265,12 +265,12 @@ window.LuminaFirebase = (() => {
           new Promise((resolve) => setTimeout(() => resolve({
             profile: {
               uid: user.uid,
-              name: user.displayName || (user.email ? user.email.split("@")[0] : "Lumina Student"),
+              name: user.displayName || (user.email ? user.email.split("@")[0] : "Wavely User"),
               username: (user.displayName || "student").toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_" + user.uid.slice(0, 4),
               email: user.email || "",
-              dp: user.photoURL || "./assets/lumina-logo.png",
+              dp: user.photoURL || "./assets/wavely-logo.png",
               cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-              bio: "Lumina Edu LK Student",
+              bio: "Wavely User",
               isAdmin: isSuperAdmin(user.email)
             },
             needsOnboarding: false
@@ -281,12 +281,12 @@ window.LuminaFirebase = (() => {
       } catch {
         profile = {
           uid: user.uid,
-          name: user.displayName || (user.email ? user.email.split("@")[0] : "Lumina Student"),
+          name: user.displayName || (user.email ? user.email.split("@")[0] : "Wavely User"),
           username: "student_" + user.uid.slice(0, 4),
           email: user.email || "",
-          dp: user.photoURL || "./assets/lumina-logo.png",
+          dp: user.photoURL || "./assets/wavely-logo.png",
           cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-          bio: "Lumina Edu LK Student",
+          bio: "Wavely User",
           isAdmin: isSuperAdmin(user.email)
         };
       }
@@ -300,12 +300,12 @@ window.LuminaFirebase = (() => {
           if (matched) {
             let merged = {
               uid: matched.uid,
-              name: matched.name || "Lumina User",
+              name: matched.name || "Wavely User",
               username: matched.username || "",
               email: matched.email || "",
-              dp: matched.dp || "./assets/lumina-logo.png",
+              dp: matched.dp || "./assets/wavely-logo.png",
               cover: matched.cover || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-              bio: matched.bio || "Lumina Edu LK Student",
+              bio: matched.bio || "Wavely User",
               isAdmin: isSuperAdmin(matched.email)
             };
             if (db) {
@@ -480,7 +480,7 @@ window.LuminaFirebase = (() => {
 
     const p = pendingSignupData || {};
     pendingSignupData = null;
-    const fallbackName = p.name || user.displayName || (user.email ? user.email.split("@")[0] : "Lumina Student");
+    const fallbackName = p.name || user.displayName || (user.email ? user.email.split("@")[0] : "Wavely User");
     const cleanUsername = (p.username || fallbackName)
       .toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, "_") + (p.username ? "" : "_" + user.uid.slice(0, 4));
 
@@ -493,9 +493,9 @@ window.LuminaFirebase = (() => {
       hideEmail: !!p.hideEmail,
       batchYear: p.batchYear || "",
       email: user.email || "",
-      dp: user.photoURL || "./assets/lumina-logo.png",
+      dp: user.photoURL || "./assets/wavely-logo.png",
       cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-      bio: p.batchYear ? `A/L ${p.batchYear} Student` : "Lumina Edu LK Student",
+      bio: p.batchYear ? `A/L ${p.batchYear} Student` : "Wavely User",
       createdAt: Date.now(),
       lastSeen: firebase.database.ServerValue.TIMESTAMP,
       online: true,
@@ -515,10 +515,10 @@ window.LuminaFirebase = (() => {
     saved = saved.filter((a) => (a.email || a.uid || "").toLowerCase() !== key);
     saved.unshift({
       uid: profile.uid,
-      name: profile.name || existing?.name || "Lumina User",
+      name: profile.name || existing?.name || "Wavely User",
       username: profile.username || existing?.username || "",
       email: profile.email || existing?.email || "",
-      dp: profile.dp || existing?.dp || "./assets/lumina-logo.png",
+      dp: profile.dp || existing?.dp || "./assets/wavely-logo.png",
       provider: provider || existing?.provider || "google"
     });
     localStorage.setItem("lumina_saved_accounts", JSON.stringify(saved.slice(0, 3)));
@@ -533,10 +533,10 @@ window.LuminaFirebase = (() => {
       const isGoogle = (currentUser?.providerData || []).some((p) => p.providerId === "google.com");
       const entry = {
         uid: currentProfile.uid,
-        name: currentProfile.name || "Lumina User",
+        name: currentProfile.name || "Wavely User",
         username: currentProfile.username || "",
         email: currentProfile.email || "",
-        dp: currentProfile.dp || "./assets/lumina-logo.png",
+        dp: currentProfile.dp || "./assets/wavely-logo.png",
         provider: isGoogle ? "google" : (saved[idx]?.provider || "password")
       };
       if (idx >= 0) saved[idx] = { ...saved[idx], ...entry };
@@ -582,12 +582,12 @@ window.LuminaFirebase = (() => {
       }
       let nextProfile = {
         uid: acc.uid,
-        name: acc.name || "Lumina User",
+        name: acc.name || "Wavely User",
         username: acc.username || "",
         email: acc.email || "",
-        dp: acc.dp || "./assets/lumina-logo.png",
+        dp: acc.dp || "./assets/wavely-logo.png",
         cover: acc.cover || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-        bio: acc.bio || "Lumina Edu LK Student",
+        bio: acc.bio || "Wavely User",
         batchYear: acc.batchYear || "",
         phone: acc.phone || "",
         hidePhone: !!acc.hidePhone,
@@ -623,62 +623,8 @@ window.LuminaFirebase = (() => {
   }
 
   async function ensureDefaultChannelMembership(uid) {
-    if (!db || !uid) return;
-    const defaults = {
-      lumina_edu_lk: {
-        name: "Lumina Edu LK",
-        type: "channel",
-        verified: true,
-        dp: "./assets/lumina-logo.png",
-        description: "Official Lumina Edu LK announcements, paper releases, and updates."
-      },
-      lumina_note_sharing: {
-        name: "Lumina Note Sharing",
-        type: "channel",
-        verified: true,
-        dp: "./assets/lumina-logo.png",
-        description: "Share short notes, past paper tips, and study resources with fellow A/L students."
-      }
-    };
-
-    const updates = {};
-    const newlyJoinedRooms = [];
-    for (const [chId, meta] of Object.entries(defaults)) {
-      const [nameSnap, memSnap] = await Promise.all([
-        db.ref(`rooms/${chId}/name`).once("value").catch(() => null),
-        db.ref(`rooms/${chId}/members/${uid}`).once("value").catch(() => null),
-      ]);
-      if (!nameSnap || !nameSnap.val() || nameSnap.val() === "Chat") {
-        updates[`rooms/${chId}/name`] = meta.name;
-        updates[`rooms/${chId}/type`] = meta.type;
-        updates[`rooms/${chId}/verified`] = true;
-        updates[`rooms/${chId}/dp`] = meta.dp;
-        updates[`rooms/${chId}/description`] = meta.description;
-      }
-      const alreadyMember = !!(memSnap && memSnap.exists());
-      updates[`rooms/${chId}/members/${uid}`] = true;
-      updates[`userRooms/${uid}/${chId}`] = true;
-      if (!alreadyMember) {
-        updates[`rooms/${chId}/memberJoinedAt/${uid}`] = Date.now();
-        newlyJoinedRooms.push(chId);
-      }
-    }
-    await db.ref().update(updates).catch(() => {});
-    if (newlyJoinedRooms.length) {
-      const joinName = currentProfile?.name || currentProfile?.username || "New Member";
-      for (const chId of newlyJoinedRooms) {
-        db.ref(`messages/${chId}`).push({
-          type: "system",
-          subtype: "member_joined",
-          text: `${joinName} joined`,
-          joinedUid: uid,
-          joinedName: joinName,
-          senderId: "system",
-          senderName: "System",
-          ts: Date.now(),
-        }).catch(() => {});
-      }
-    }
+    // Wavely standalone: no default legacy channels auto-joined
+    return;
   }
 
   function onReady(cb) {
@@ -721,7 +667,7 @@ window.LuminaFirebase = (() => {
   function setProfile(p) { currentProfile = p; }
   function syncNativeSessionFromFB(uid) {
     if (!uid) return;
-    const apiBase = "https://lumina-edu-lk-core.onrender.com";
+    const apiBase = "https://luminachatnew.onrender.com";
     try { window.LuminaNativeNotifications?.syncSession?.(uid, apiBase); } catch (_) {}
     try { window.webkit?.messageHandlers?.luminaNotifications?.postMessage({ action: "syncSession", uid, apiBase }); } catch (_) {}
     try { window.LuminaAndroidNotif?.syncSession?.(uid, apiBase); } catch (_) {}

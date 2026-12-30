@@ -1,5 +1,5 @@
 /**
- * Lumina Edu LK — Free HTTPS OTP Email Relay (Google Apps Script)
+ * Wavely — Free HTTPS OTP Email Relay (Google Apps Script)
  * 1. Go to https://script.google.com -> New Project -> paste this code.
  * 2. Click Deploy -> New deployment -> Web app:
  *    - Execute as: Me
@@ -19,7 +19,7 @@ function doPost(e) {
       subject: String(data.subject),
       body: String(data.text || ""),
       htmlBody: String(data.html || data.text || ""),
-      name: String(data.senderName || "Lumina Edu LK")
+      name: String(data.senderName || "Wavely")
     });
     return ContentService.createTextOutput(JSON.stringify({ ok: true }))
       .setMimeType(ContentService.MimeType.JSON);

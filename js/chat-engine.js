@@ -1,5 +1,5 @@
 /* ============================================================
-   LUMINA EDU LK v2.3 — FULL WHATSAPP iOS PARITY MESSAGING ENGINE
+   WAVELY v2.1 — FULL WHATSAPP iOS PARITY MESSAGING ENGINE
    - Fixed DM Names & Official Channel Names (NEVER shows own name or "Chat")
    - Universal Cross-Platform 16kHz Mono WAV Voice Recorder (works on iPhone, Android & PC!)
    - Custom Blob / AudioContext Voice Note Player (bypasses iOS Safari 206 Range errors!)
@@ -219,7 +219,7 @@ window.LuminaChat = (() => {
   let activeNewChatTab = "my";
   let statusPreloadCache = new Map();
   let saveContactTargetUser = null;
-  const DEFAULT_PINNED_ROOMS = ["lumina_edu_lk", "lumina_note_sharing"];
+  const DEFAULT_PINNED_ROOMS = [];
   const MAX_USER_PINNED_CHATS = 5;
   let deletedRooms = {};
   let clearedAtByRoom = {};
@@ -299,7 +299,7 @@ window.LuminaChat = (() => {
   function isRoomAdmin(room, profile) {
     const p = profile || window.LuminaFirebase?.profile;
     if (!room || !p) return false;
-    const isChannel = room.id === "lumina_edu_lk" || room.id === "lumina_note_sharing" || room.type === "channel";
+    const isChannel = room.type === "channel";
     if (isChannel) {
       if (isSuperAdmin(p)) return true;
       return !!(room.admins && p.uid && room.admins[p.uid] === true);
@@ -324,7 +324,8 @@ window.LuminaChat = (() => {
   function isUserAllowedInRoom(room, uid) {
     if (!room || !uid) return false;
     const id = room.id || "";
-    if (id === "lumina_edu_lk" || id === "lumina_note_sharing" || room.type === "channel") return true;
+    if (id === "lumina_edu_lk" || id === "lumina_note_sharing") return false;
+    if (room.type === "channel") return true;
     if (id === `dm_${uid}_self`) return true;
     const membersArr = Array.isArray(room.members)
       ? room.members
@@ -443,44 +444,17 @@ window.LuminaChat = (() => {
 
   function seedDefaultData(profile) {
     if (profile?.uid) usersDirectory[profile.uid] = profile;
-    rooms = {
-      lumina_edu_lk: {
-        id: "lumina_edu_lk",
-        name: "Lumina Edu LK",
-        type: "channel",
-        verified: true,
-        readOnly: false,
-        autoJoin: true,
-        dp: "./assets/lumina-logo.png",
-        description: "Official Lumina Edu LK announcements, paper releases, and updates.",
-        pinnedText: "Welcome to Lumina Edu LK Official Channel! Turn on notifications for instant paper alerts.",
-        members: Object.keys(usersDirectory),
-        admins: {}
-      },
-      lumina_note_sharing: {
-        id: "lumina_note_sharing",
-        name: "Lumina Note Sharing",
-        type: "channel",
-        verified: true,
-        readOnly: false,
-        autoJoin: true,
-        dp: "./assets/lumina-logo.png",
-        description: "Share short notes, past paper tips, and study resources with fellow A/L students.",
-        pinnedText: "Share short notes, past paper tips, and study resources here. Use @username to mention members.",
-        members: Object.keys(usersDirectory),
-        admins: {}
-      }
-    };
-    messagesByRoom = { lumina_edu_lk: [], lumina_note_sharing: [] };
+    rooms = {};
+    messagesByRoom = {};
   }
 
   // Always resolves the RIGHT name & DP for DMs (never shows your own name!) and channels (never shows "Chat"!)
   function getContactDisplayName(uid, fallbackName) {
-    if (!uid) return fallbackName || "Lumina Student";
+    if (!uid) return fallbackName || "Wavely User";
     const c = myContacts && myContacts[uid];
     if (c && c.alias && c.alias.trim()) return c.alias.trim();
     const u = usersDirectory[uid];
-    return (u && u.name) || fallbackName || "Lumina Student";
+    return (u && u.name) || fallbackName || "Wavely User";
   }
 
   function openSaveContactModal(user) {
@@ -489,8 +463,8 @@ window.LuminaChat = (() => {
     const modal = document.getElementById("save-contact-modal");
     const existing = myContacts[user.uid];
     document.getElementById("save-contact-title").textContent = existing ? "Edit Contact" : "Save Contact";
-    document.getElementById("sc-avatar").src = user.dp || "./assets/lumina-logo.png";
-    document.getElementById("sc-orig-name").textContent = user.name || "Lumina Student";
+    document.getElementById("sc-avatar").src = user.dp || "./assets/wavely-logo.png";
+    document.getElementById("sc-orig-name").textContent = user.name || "Wavely User";
     document.getElementById("sc-orig-handle").textContent = `@${user.username || "student"}`;
     const input = document.getElementById("sc-alias-input");
     input.value = existing?.alias || user.name || "";
@@ -508,7 +482,7 @@ window.LuminaChat = (() => {
     document.getElementById("sc-save-btn")?.addEventListener("click", async () => {
       if (!saveContactTargetUser?.uid) return;
       const uid = saveContactTargetUser.uid;
-      const alias = (document.getElementById("sc-alias-input")?.value || "").trim() || saveContactTargetUser.name || "Lumina Contact";
+      const alias = (document.getElementById("sc-alias-input")?.value || "").trim() || saveContactTargetUser.name || "Wavely Contact";
       const entry = { alias, savedAt: Date.now() };
       myContacts[uid] = entry;
       localStorage.setItem(lsKey("lumina_my_contacts"), JSON.stringify(myContacts));
@@ -550,30 +524,24 @@ window.LuminaChat = (() => {
   }
 
   function getRoomDisplayInfo(room) {
-    if (!room) return { name: "Chat", dp: "./assets/lumina-logo.png" };
+    if (!room) return { name: "Chat", dp: "./assets/wavely-logo.png" };
     const myUid = window.LuminaFirebase.profile?.uid;
-    if (room.id === "lumina_edu_lk") {
-      return { name: room.name && room.name !== "Chat" ? room.name : "Lumina Edu LK", dp: room.dp || "./assets/lumina-logo.png" };
-    }
-    if (room.id === "lumina_note_sharing") {
-      return { name: room.name && room.name !== "Chat" ? room.name : "Lumina Note Sharing", dp: room.dp || "./assets/lumina-logo.png" };
-    }
     if (isDmRoom(room, room.id) && myUid) {
       if (room.id === `dm_${myUid}_self` || ((room.members || []).length === 1 && room.members[0] === myUid)) {
-        return { name: "My Notes (You)", dp: window.LuminaFirebase.profile?.dp || "./assets/lumina-logo.png" };
+        return { name: "My Notes (You)", dp: window.LuminaFirebase.profile?.dp || "./assets/wavely-logo.png" };
       }
       const otherUid = getOtherUserIdInDM(room);
       if (otherUid) {
         const u = usersDirectory[otherUid];
-        const fallbackName = room.memberNames?.[otherUid] || (room.name && room.name !== window.LuminaFirebase.profile?.name ? room.name : "Lumina Member");
-        const fallbackDp = room.memberDps?.[otherUid] || "./assets/lumina-logo.png";
+        const fallbackName = room.memberNames?.[otherUid] || (room.name && room.name !== window.LuminaFirebase.profile?.name ? room.name : "Wavely Member");
+        const fallbackDp = room.memberDps?.[otherUid] || "./assets/wavely-logo.png";
         return {
-          name: getContactDisplayName(otherUid, (u && u.name) || fallbackName || "Lumina Member"),
+          name: getContactDisplayName(otherUid, (u && u.name) || fallbackName || "Wavely Member"),
           dp: (u && u.dp) || fallbackDp
         };
       }
     }
-    return { name: room.name || "Group", dp: room.dp || "./assets/lumina-logo.png" };
+    return { name: room.name || "Group", dp: room.dp || "./assets/wavely-logo.png" };
   }
 
   function ensureRoomMessageListener(roomId) {
@@ -694,7 +662,7 @@ window.LuminaChat = (() => {
     db.ref("users").on("value", (snap) => {
       const val = snap.val() || {};
       Object.entries(val).forEach(([uid, u]) => {
-        usersDirectory[uid] = { ...u, uid, dp: u.dp || "./assets/lumina-logo.png", cover: u.cover || DEFAULT_COVER };
+        usersDirectory[uid] = { ...u, uid, dp: u.dp || "./assets/wavely-logo.png", cover: u.cover || DEFAULT_COVER };
       });
       renderNewChatUsersList();
       refreshActiveRoomHeader();
@@ -758,7 +726,7 @@ window.LuminaChat = (() => {
       Object.entries(val).forEach(([id, r]) => {
         if (!r || typeof r !== "object") return;
         const membersArr = Array.isArray(r.members) ? r.members : (r.members && typeof r.members === 'object' ? Object.keys(r.members) : []);
-        const inferredType = r.type || (id.startsWith("dm_") ? "dm" : (id === "lumina_edu_lk" || id === "lumina_note_sharing" ? "channel" : "group"));
+        const inferredType = r.type || (id.startsWith("dm_") ? "dm" : "group");
         const candidate = { ...r, id, type: inferredType, members: membersArr };
         if (!isUserAllowedInRoom(candidate, uid)) return;
 
@@ -769,8 +737,8 @@ window.LuminaChat = (() => {
           ...r,
           id,
           type: inferredType,
-          name: r.name || existing.name || (id === "lumina_edu_lk" ? "Lumina Edu LK" : id === "lumina_note_sharing" ? "Lumina Note Sharing" : "Group"),
-          dp: r.dp || existing.dp || "./assets/lumina-logo.png",
+          name: r.name || existing.name || "Group",
+          dp: r.dp || existing.dp || "./assets/wavely-logo.png",
           description: r.description || existing.description || existing.pinnedText || "",
           members: membersArr.length ? membersArr : (existing.members || []),
           admins: r.admins || existing.admins || {}
@@ -1109,7 +1077,7 @@ window.LuminaChat = (() => {
     const body = msg.stickerUrl
       ? (msg.stickerType === "video" ? "🎬 Video Sticker" : "🖼️ Sticker")
       : (msg.isSticker ? `Sent a sticker ${msg.text}` : (msg.album?.length ? `📷 Photo Album (${msg.album.length})${msg.text ? " — " + msg.text : ""}` : (msg.text || (msg.audioUrl ? "🎤 Voice message" : (msg.attachmentType?.startsWith("audio/") ? `🎵 ${msg.attachmentName || "Music"}` : (msg.attachmentName || "📎 Media"))))));
-    const dp = msg.senderDp || "./assets/lumina-logo.png";
+    const dp = msg.senderDp || "./assets/wavely-logo.png";
 
     // Gorgeous Top Slide-Down Live Notification Banner with Circular Sender DP
     const banner = document.getElementById("live-chat-notif-banner");
@@ -1154,7 +1122,7 @@ window.LuminaChat = (() => {
   async function toggleRoomAdmin(roomId, targetUid, makeAdmin) {
     const room = rooms[roomId];
     if (!room) return;
-    const isChannel = room.id === "lumina_edu_lk" || room.id === "lumina_note_sharing" || room.type === "channel";
+    const isChannel = room.type === "channel";
     const me = window.LuminaFirebase.profile;
     if (isChannel && !isSuperAdmin(me)) {
       window.LuminaToast?.("Only the Channel Owner can manage channel admins.");
@@ -1227,11 +1195,11 @@ window.LuminaChat = (() => {
     dpEl.src = disp.dp;
     dpEl.onclick = () => window.LuminaLightbox?.open(disp.dp);
     document.getElementById("ri-name").textContent = disp.name;
-    document.getElementById("ri-desc").textContent = room.description || room.pinnedText || "Lumina Edu LK Community";
+    document.getElementById("ri-desc").textContent = room.description || room.pinnedText || "Wavely Community";
 
     const me = window.LuminaFirebase.profile;
     const canEdit = isRoomAdmin(room, me);
-    const isChannel = room.id === "lumina_edu_lk" || room.id === "lumina_note_sharing" || room.type === "channel";
+    const isChannel = room.type === "channel";
     const iAmSuper = isSuperAdmin(me);
     const editBox = document.getElementById("ri-admin-edit-box");
     editBox.classList.toggle("hidden", !canEdit);
@@ -1266,7 +1234,7 @@ window.LuminaChat = (() => {
           resEl.innerHTML = candidates.length
             ? candidates.map((u) => `
                 <div class="new-chat-user-row" style="display:flex;align-items:center;gap:8px;padding:6px;">
-                  <img src="${u.dp || "./assets/lumina-logo.png"}" style="width:30px;height:30px;border-radius:50%;object-fit:cover;" />
+                  <img src="${u.dp || "./assets/wavely-logo.png"}" style="width:30px;height:30px;border-radius:50%;object-fit:cover;" />
                   <div style="flex:1;min-width:0;">
                     <div style="font-weight:700;font-size:0.82rem;">${escapeHtml(u.name || "Student")}</div>
                     <div class="muted" style="font-size:0.7rem;">@${escapeHtml(u.username || "user")}</div>
@@ -1290,7 +1258,7 @@ window.LuminaChat = (() => {
     document.getElementById("ri-members-count").textContent = `${memberIds.length} members`;
     const listEl = document.getElementById("ri-members-list");
     listEl.innerHTML = memberIds.map((uid) => {
-      const u = usersDirectory[uid] || { uid, name: "Lumina Student", username: "student", dp: "./assets/lumina-logo.png" };
+      const u = usersDirectory[uid] || { uid, name: "Wavely User", username: "student", dp: "./assets/wavely-logo.png" };
       const isOnline = isUserOnlineNow(uid);
       const isCreator = isChannel ? isSuperAdmin(u) : (room.createdBy === uid);
       const isAddedAdmin = !!(room.admins && room.admins[uid] === true);
@@ -1306,11 +1274,11 @@ window.LuminaChat = (() => {
       return `
         <div class="new-chat-user-row" data-ri-member="${uid}" style="display:flex;align-items:center;gap:10px;">
           <div class="new-chat-avatar-wrap">
-            <img src="${u.dp || "./assets/lumina-logo.png"}" alt="" />
+            <img src="${u.dp || "./assets/wavely-logo.png"}" alt="" />
             ${isOnline ? '<span class="online-dot-badge"></span>' : ""}
           </div>
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:700;font-size:0.88rem;">${escapeHtml(u.name || "Lumina Student")} ${badgeHtml}</div>
+            <div style="font-weight:700;font-size:0.88rem;">${escapeHtml(u.name || "Wavely User")} ${badgeHtml}</div>
             <div class="muted" style="font-size:0.74rem;">@${escapeHtml(u.username || "student")}${u.batchYear ? ` • ${u.batchYear} A/L` : ""}</div>
           </div>
           ${promoteBtn}
@@ -1630,7 +1598,7 @@ window.LuminaChat = (() => {
       closeMsgContextMenu();
       if (!m || !activeRoomId) return;
       const room = rooms[activeRoomId];
-      const roomName = room ? getRoomDisplayInfo(room).name : "Lumina Chat";
+      const roomName = room ? getRoomDisplayInfo(room).name : "Wavely";
       const snippet = m.text || (m.audioUrl ? "🎤 Voice message" : m.attachmentName ? `📎 ${m.attachmentName}` : "Media");
       window.LuminaAI?.askAboutMessage?.({
         sender: m.senderName || "Member",
@@ -1683,10 +1651,7 @@ window.LuminaChat = (() => {
       const rId = contextRoomId;
       closeChatPreviewMenu();
       if (!rId) return;
-      if (DEFAULT_PINNED_ROOMS.includes(rId)) {
-        window.LuminaToast?.("Lumina Edu LK & Note Sharing are pinned by default.");
-        return;
-      }
+      
       const idx = pinnedRooms.indexOf(rId);
       if (idx >= 0) {
         pinnedRooms.splice(idx, 1);
@@ -2250,7 +2215,7 @@ window.LuminaChat = (() => {
     if (myContacts?.[uid]?.alias) return myContacts[uid].alias;
     if (u?.name) return u.name;
     if (u?.username) return `@${u.username}`;
-    return "Lumina User";
+    return "Wavely User";
   }
 
   function renderReceiptEntries(container, entries, emptyText) {
@@ -2587,10 +2552,7 @@ window.LuminaChat = (() => {
   }
 
   function deleteChatRoom(roomId) {
-    if (roomId === "lumina_edu_lk" || roomId === "lumina_note_sharing") {
-      window.LuminaToast?.("Official Lumina channels can be archived or muted.");
-      return;
-    }
+    
     deletedRooms[roomId] = true;
     localStorage.setItem(lsKey("lumina_deleted_rooms"), JSON.stringify(deletedRooms));
     if (activeRoomId === roomId) closeRoom();
@@ -2654,7 +2616,7 @@ window.LuminaChat = (() => {
     }
 
     listEl.innerHTML = filtered.map((u) => {
-      const dispName = getContactDisplayName(u.uid, u.name || "Lumina Student");
+      const dispName = getContactDisplayName(u.uid, u.name || "Wavely User");
       const isSaved = !!myContacts[u.uid];
       const isOnline = formatPresence(u.uid) === "Online";
       const subParts = [`@${u.username || "student"}`];
@@ -2664,7 +2626,7 @@ window.LuminaChat = (() => {
       return `
         <div class="new-chat-user-row" data-start-dm="${u.uid}">
           <div class="new-chat-avatar-wrap">
-            <img src="${u.dp || "./assets/lumina-logo.png"}" alt="" />
+            <img src="${u.dp || "./assets/wavely-logo.png"}" alt="" />
             ${isOnline ? '<span class="online-dot-badge"></span>' : ""}
           </div>
           <div style="flex:1;min-width:0;">
@@ -3279,7 +3241,7 @@ window.LuminaChat = (() => {
         const deletedByName = getDeletedByDisplayName(m);
         htmlParts.push(`
           <div class="msg-row ${mine ? "mine" : ""}">
-            ${!mine ? `<img class="msg-avatar" src="${m.senderDp || "./assets/lumina-logo.png"}" data-profile-uid="${m.senderId}" alt="" />` : ""}
+            ${!mine ? `<img class="msg-avatar" src="${m.senderDp || "./assets/wavely-logo.png"}" data-profile-uid="${m.senderId}" alt="" />` : ""}
             <div class="msg-bubble" data-msg-id="${m.id}">
               <div class="msg-deleted-tombstone"><i class="fa-solid fa-ban" style="font-size:0.78rem;opacity:0.75;"></i><span>This Message Deleted By &ldquo;${escapeHtml(deletedByName)}&rdquo;</span></div>
               <div class="msg-meta"><span>${timeStr}</span></div>
@@ -3368,7 +3330,7 @@ window.LuminaChat = (() => {
       htmlParts.push(`
         <div class="msg-row ${mine ? "mine" : ""}">
           <span class="msg-swipe-reply-icon" aria-hidden="true"><i class="fa-solid fa-reply"></i></span>
-          ${!mine ? `<img class="msg-avatar" src="${m.senderDp || "./assets/lumina-logo.png"}" data-profile-uid="${m.senderId}" alt="" />` : ""}
+          ${!mine ? `<img class="msg-avatar" src="${m.senderDp || "./assets/wavely-logo.png"}" data-profile-uid="${m.senderId}" alt="" />` : ""}
           <div class="msg-bubble" data-msg-id="${m.id}">
             ${m.forwarded ? '<div class="forwarded-tag"><i class="fa-solid fa-share"></i> Forwarded</div>' : ""}
             <div class="msg-sender" data-profile-uid="${m.senderId}">${escapeHtml(m.senderName || "Student")}</div>
@@ -3745,7 +3707,7 @@ window.LuminaChat = (() => {
     const list = document.getElementById("mention-list");
     list.innerHTML = candidates.map((u) => `
       <div class="mention-option" data-pick-handle="${escapeHtml(u.username)}">
-        <img src="${u.dp || "./assets/lumina-logo.png"}" alt="" />
+        <img src="${u.dp || "./assets/wavely-logo.png"}" alt="" />
         <div>
           <div style="font-weight:700;font-size:0.86rem;">${escapeHtml(u.name)}</div>
           <div class="muted" style="font-size:0.75rem;">@${escapeHtml(u.username)}</div>
@@ -3801,7 +3763,7 @@ window.LuminaChat = (() => {
     const recipientOnline = otherUid ? isUserOnlineNow(otherUid) : false;
     const isSelfChat = isDmRoom(room, targetRoomId) && !otherUid;
 
-    const safeSenderDp = (me.dp && !String(me.dp).startsWith("data:")) ? me.dp : "./assets/lumina-logo.png";
+    const safeSenderDp = (me.dp && !String(me.dp).startsWith("data:")) ? me.dp : "./assets/wavely-logo.png";
     const stripUndefined = (val) => {
       if (Array.isArray(val)) return val.map(stripUndefined).filter((v) => v !== undefined);
       if (val && typeof val === "object") {
@@ -3817,7 +3779,7 @@ window.LuminaChat = (() => {
     const nowTs = Date.now();
     const msg = stripUndefined({
       senderId: me.uid,
-      senderName: me.name || "Lumina Student",
+      senderName: me.name || "Wavely User",
       senderDp: safeSenderDp,
       text: text || "",
       mentions,
@@ -3843,7 +3805,7 @@ window.LuminaChat = (() => {
     room.lastMessage = previewLabel.slice(0, 160);
     room.lastMessageAt = nowTs;
     room.lastSenderId = me.uid;
-    room.lastSenderName = me.name || "Lumina Student";
+    room.lastSenderName = me.name || "Wavely User";
 
     // ZERO-DELAY OPTIMISTIC UI: render immediately in 0ms, sync room + message to Firebase reliably
     let msgId = "msg_" + nowTs + "_" + Math.random().toString(36).slice(2, 6);
@@ -3881,7 +3843,7 @@ window.LuminaChat = (() => {
             lastMessage: room.lastMessage,
             lastMessageAt: serverTs,
             lastSenderId: me.uid,
-            lastSenderName: me.name || "Lumina Student",
+            lastSenderName: me.name || "Wavely User",
             updatedAt: serverTs
           };
           if (isDmRoom(room, targetRoomId)) {
@@ -4899,10 +4861,10 @@ window.LuminaChat = (() => {
   function openProfileByUid(uid, fallbackUser = null) {
     const user = usersDirectory[uid] || (fallbackUser ? {
       uid,
-      name: fallbackUser.name || "Lumina Student",
-      dp: fallbackUser.dp || "./assets/lumina-logo.png",
+      name: fallbackUser.name || "Wavely User",
+      dp: fallbackUser.dp || "./assets/wavely-logo.png",
       username: fallbackUser.username || "student",
-      bio: fallbackUser.bio || "Lumina Edu LK Member"
+      bio: fallbackUser.bio || "Wavely Member"
     } : null);
     if (user) showProfileModal(user);
   }
@@ -4911,15 +4873,15 @@ window.LuminaChat = (() => {
     const coverEl = document.getElementById("popup-user-cover");
     const dpEl = document.getElementById("popup-user-dp");
     coverEl.src = user.cover || DEFAULT_COVER;
-    dpEl.src = user.dp || "./assets/lumina-logo.png";
+    dpEl.src = user.dp || "./assets/wavely-logo.png";
     const savedAlias = !user.isRoom ? myContacts?.[user.uid]?.alias : "";
-    document.getElementById("popup-user-name").textContent = savedAlias || user.name || "Lumina Student";
+    document.getElementById("popup-user-name").textContent = savedAlias || user.name || "Wavely User";
     const metaParts = [`@${user.username || "student"}`];
     if (!user.isRoom && !user.hidePhone && user.phone) metaParts.push(user.phone);
     if (!user.isRoom && !user.hideEmail && user.email) metaParts.push(user.email);
     if (user.batchYear) metaParts.push(`${user.batchYear} A/L`);
     document.getElementById("popup-user-handle").textContent = metaParts.join(" • ");
-    document.getElementById("popup-user-bio").textContent = user.bio || "Lumina Edu LK Member";
+    document.getElementById("popup-user-bio").textContent = user.bio || "Wavely Member";
 
     coverEl.onclick = () => window.LuminaLightbox?.open(coverEl.src);
     dpEl.onclick = () => window.LuminaLightbox?.open(dpEl.src);
@@ -4955,7 +4917,7 @@ window.LuminaChat = (() => {
         id: selfId,
         name: "My Notes (You)",
         type: "dm",
-        dp: me.dp || "./assets/lumina-logo.png",
+        dp: me.dp || "./assets/wavely-logo.png",
         members: [me.uid]
       };
       messagesByRoom[selfId] = [];
@@ -4963,7 +4925,7 @@ window.LuminaChat = (() => {
         await window.LuminaFirebase.db.ref(`rooms/${selfId}`).set({
           name: "My Notes (You)",
           type: "dm",
-          dp: me.dp || "./assets/lumina-logo.png",
+          dp: me.dp || "./assets/wavely-logo.png",
           members: { [me.uid]: true },
           createdAt: Date.now()
         }).catch(() => {});
@@ -4980,13 +4942,13 @@ window.LuminaChat = (() => {
     delete deletedRooms[dmId];
     localStorage.setItem(lsKey("lumina_deleted_rooms"), JSON.stringify(deletedRooms));
     const memberNames = { [me.uid]: me.name, [otherUser.uid]: otherUser.name };
-    const memberDps = { [me.uid]: me.dp || "./assets/lumina-logo.png", [otherUser.uid]: otherUser.dp || "./assets/lumina-logo.png" };
+    const memberDps = { [me.uid]: me.dp || "./assets/wavely-logo.png", [otherUser.uid]: otherUser.dp || "./assets/wavely-logo.png" };
     if (!rooms[dmId]) {
       rooms[dmId] = {
         id: dmId,
         name: otherUser.name,
         type: "dm",
-        dp: otherUser.dp || "./assets/lumina-logo.png",
+        dp: otherUser.dp || "./assets/wavely-logo.png",
         members: [me.uid, otherUser.uid],
         memberNames,
         memberDps,
@@ -5008,7 +4970,7 @@ window.LuminaChat = (() => {
       id,
       name: name.trim(),
       type: "group",
-      dp: "./assets/lumina-logo.png",
+      dp: "./assets/wavely-logo.png",
       description: `Study group created by ${window.LuminaFirebase.profile?.name || "Admin"}`,
       members: Object.keys(usersDirectory)
     };
@@ -5058,7 +5020,7 @@ window.LuminaChat = (() => {
       const statusObj = {
         uid: me.uid,
         name: me.name,
-        dp: me.dp || "./assets/lumina-logo.png",
+        dp: me.dp || "./assets/wavely-logo.png",
         caption,
         mediaUrl,
         mediaType,
@@ -5166,7 +5128,7 @@ window.LuminaChat = (() => {
       myBox.innerHTML = `
         <div class="wa-status-row" id="wa-my-status-tap">
           <div class="wa-status-avatar-wrap ${myRing}">
-            <img src="${me?.dp || "./assets/lumina-logo.png"}" alt="" />
+            <img src="${me?.dp || "./assets/wavely-logo.png"}" alt="" />
             ${!myStatuses.length ? '<span class="wa-my-plus-badge">+</span>' : ""}
           </div>
           <div class="wa-status-info">
@@ -5214,11 +5176,11 @@ window.LuminaChat = (() => {
     }
 
     box.innerHTML = otherGroups.map(({ uid, arr, latest, allSeen }) => {
-      const dispName = getContactDisplayName(uid, latest.name || "Lumina Student");
+      const dispName = getContactDisplayName(uid, latest.name || "Wavely User");
       return `
         <div class="wa-status-row" data-open-user-status="${uid}">
           <div class="wa-status-avatar-wrap ${allSeen ? "ring-seen" : "ring-unseen"}">
-            <img src="${latest.dp || "./assets/lumina-logo.png"}" alt="" />
+            <img src="${latest.dp || "./assets/wavely-logo.png"}" alt="" />
           </div>
           <div class="wa-status-info">
             <div class="wa-status-name">${escapeHtml(dispName)}</div>
@@ -5724,7 +5686,7 @@ window.LuminaChat = (() => {
     if (me && s.uid !== me.uid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       window.LuminaFirebase.db.ref(`statuses/${statusId}/views/${me.uid}`).set({
         name: me.name,
-        dp: me.dp || "./assets/lumina-logo.png",
+        dp: me.dp || "./assets/wavely-logo.png",
         ts: Date.now()
       }).catch(() => {});
     }
@@ -5762,8 +5724,8 @@ window.LuminaChat = (() => {
       `).join("");
     }
 
-    document.getElementById("sv-dp").src = s.dp || "./assets/lumina-logo.png";
-    document.getElementById("sv-name").textContent = isMine ? "My status" : getContactDisplayName(s.uid, s.name || "Lumina Student");
+    document.getElementById("sv-dp").src = s.dp || "./assets/wavely-logo.png";
+    document.getElementById("sv-name").textContent = isMine ? "My status" : getContactDisplayName(s.uid, s.name || "Wavely User");
     document.getElementById("sv-time").textContent = formatRelativeAgo(s.ts);
     document.getElementById("sv-delete-btn")?.classList.toggle("hidden", !isMine);
     document.getElementById("sv-views-trigger-wrap")?.classList.toggle("hidden", !isMine);
@@ -5811,9 +5773,9 @@ window.LuminaChat = (() => {
     if (viewsListEl) {
       viewsListEl.innerHTML = viewerEntries.length
         ? viewerEntries.map(([uid, v]) => {
-            const dispName = getContactDisplayName(uid, v?.name || "Lumina Student");
+            const dispName = getContactDisplayName(uid, v?.name || "Wavely User");
             const viewTime = formatStatusViewTime(v?.ts);
-            const dp = v?.dp || usersDirectory[uid]?.dp || "./assets/lumina-logo.png";
+            const dp = v?.dp || usersDirectory[uid]?.dp || "./assets/wavely-logo.png";
             return `
               <button type="button" class="sv-viewer-row" data-sv-viewer-uid="${escapeHtml(uid)}">
                 <img src="${escapeHtml(dp)}" alt="" />
@@ -6052,7 +6014,7 @@ window.LuminaChat = (() => {
       (Array.isArray(r.members) ? r.members : Object.keys(r.members || {})).forEach((u) => { if (u) memObj[u] = true; });
       const safeDps = {};
       Object.entries(r.memberDps || {}).forEach(([k, v]) => {
-        safeDps[k] = (v && !String(v).startsWith("data:")) ? v : "./assets/lumina-logo.png";
+        safeDps[k] = (v && !String(v).startsWith("data:")) ? v : "./assets/wavely-logo.png";
       });
       await window.LuminaFirebase.db.ref(`rooms/${roomId}`).update({
         type: r.type || "dm",

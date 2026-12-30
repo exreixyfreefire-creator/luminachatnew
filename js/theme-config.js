@@ -1,6 +1,6 @@
 /* ==========================================================================
-   Standalone Chat + Lumina AI — Liquid Glass Theme & Color Configuration
-   Extracted cleanly from Lumina Edu LK (without LMS syllabus data)
+   Wavely — Liquid Glass Theme & Color Configuration
+   Standalone Wavely Liquid Glass theme presets
    ========================================================================== */
 window.LuminaSyllabus = {
   uiThemes: [

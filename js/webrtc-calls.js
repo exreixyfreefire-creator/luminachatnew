@@ -19,7 +19,7 @@
 
   let activeCallId = null;
   let activeCallType = "voice"; // "voice" | "video"
-  let activePeerInfo = { uid: "", name: "Call", dp: "./assets/lumina-logo.png" };
+  let activePeerInfo = { uid: "", name: "Call", dp: "./assets/wavely-logo.png" };
   let localRawStream = null;
   let localProcessedStream = null;
   let audioCtx = null;
@@ -43,13 +43,13 @@
     return window.LuminaFirebase?.auth?.currentUser?.uid || window.LuminaFirebase?.getProfile?.()?.uid || "";
   }
   function getMyProfile() {
-    return window.LuminaFirebase?.getProfile?.() || { uid: getMyUid(), name: "User", dp: "./assets/lumina-logo.png" };
+    return window.LuminaFirebase?.getProfile?.() || { uid: getMyUid(), name: "User", dp: "./assets/wavely-logo.png" };
   }
   function getDb() {
     return window.LuminaFirebase?.db || null;
   }
   function getBackendBase() {
-    return (window.LuminaApp?.getIntegrations?.()?.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/+$/, "");
+    return (window.LuminaApp?.getIntegrations?.()?.backendUrl || "https://luminachatnew.onrender.com").replace(/\/+$/, "");
   }
 
   function formatDuration(ms) {
@@ -262,7 +262,7 @@
     db.ref(`callHistory/${myUid}`).push({
       peerUid: peerInfo.uid || "",
       peerName: peerInfo.name || "Unknown",
-      peerDp: peerInfo.dp || "./assets/lumina-logo.png",
+      peerDp: peerInfo.dp || "./assets/wavely-logo.png",
       callType: type,
       status, // "outgoing" | "incoming" | "missed"
       durationSec,
@@ -282,7 +282,7 @@
     $("nl-floating-video-pip")?.classList.add("hidden");
 
     if ($("nl-call-peer-name")) $("nl-call-peer-name").textContent = peerInfo.name || "User";
-    if ($("nl-call-peer-dp")) $("nl-call-peer-dp").src = peerInfo.dp || "./assets/lumina-logo.png";
+    if ($("nl-call-peer-dp")) $("nl-call-peer-dp").src = peerInfo.dp || "./assets/wavely-logo.png";
     if ($("nl-call-status-text")) $("nl-call-status-text").textContent = statusLabel;
     if ($("nl-call-timer")) $("nl-call-timer").textContent = "00:00:00";
 
@@ -322,7 +322,7 @@
         type,
         callerId: myUid,
         callerName: me.name || "User",
-        callerDp: me.dp || "./assets/lumina-logo.png",
+        callerDp: me.dp || "./assets/wavely-logo.png",
         status: "ringing",
         createdAt: Date.now(),
         participants: { [myUid]: true, [targetUser.uid]: "ringing" },
@@ -336,7 +336,7 @@
         type,
         callerId: myUid,
         callerName: me.name || "User",
-        callerDp: me.dp || "./assets/lumina-logo.png",
+        callerDp: me.dp || "./assets/wavely-logo.png",
         ts: Date.now(),
       });
 
@@ -381,7 +381,7 @@
         type: activeCallType,
         callerId: myUid,
         callerName: `${me.name || "User"} (+Group Call)`,
-        callerDp: me.dp || "./assets/lumina-logo.png",
+        callerDp: me.dp || "./assets/wavely-logo.png",
         ts: Date.now(),
       });
       fetch(`${getBackendBase()}/api/v1/notify/call`, {
@@ -649,7 +649,7 @@
       const icon = c.callType === "video" ? "fa-video" : "fa-phone";
       const color = c.status === "missed" ? "#f87171" : "#34d399";
       return `<div class="tg-settings-item" style="border-radius:16px;margin-bottom:8px;background:rgba(18,26,44,0.58);border:1px solid rgba(255,255,255,0.1);">
-        <img src="${c.peerDp || "./assets/lumina-logo.png"}" style="width:42px;height:42px;border-radius:50%;object-fit:cover;" />
+        <img src="${c.peerDp || "./assets/wavely-logo.png"}" style="width:42px;height:42px;border-radius:50%;object-fit:cover;" />
         <div style="flex:1;min-width:0;">
           <div style="font-weight:700;color:#f8fafc;">${c.peerName || "User"}</div>
           <div style="font-size:0.76rem;color:${color};"><i class="fa-solid ${icon}"></i> ${c.status} • ${timeStr}</div>
@@ -708,7 +708,7 @@
       }
       resBox.innerHTML = hits.map(([uid, u]) => `
         <div class="tg-settings-item" style="border-radius:14px;background:rgba(255,255,255,0.06);margin-top:6px;">
-          <img src="${u.dp || "./assets/lumina-logo.png"}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;" />
+          <img src="${u.dp || "./assets/wavely-logo.png"}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;" />
           <div style="flex:1;"><strong>${u.name || "User"}</strong><div class="muted" style="font-size:0.75rem;">@${u.username || ""}</div></div>
           <button class="btn-primary sm" onclick="window.LuminaCalls.inviteParticipant({uid:'${uid}',name:'${String(u.name || "").replace(/'/g, "")}',dp:'${u.dp || ""}'})">Ring &amp; Add</button>
         </div>
@@ -741,7 +741,7 @@
       if (Date.now() - Number(val.ts || 0) > 45000) return;
       incomingCallData = val;
       if ($("nl-inc-caller-name")) $("nl-inc-caller-name").textContent = val.callerName || "Incoming Call";
-      if ($("nl-inc-caller-dp")) $("nl-inc-caller-dp").src = val.callerDp || "./assets/lumina-logo.png";
+      if ($("nl-inc-caller-dp")) $("nl-inc-caller-dp").src = val.callerDp || "./assets/wavely-logo.png";
       if ($("nl-inc-call-type")) $("nl-inc-call-type").textContent = val.type === "video" ? "Incoming Video Call..." : "Incoming Voice Call...";
       $("nl-incoming-call-modal")?.classList.remove("hidden");
       playRingtone(true);

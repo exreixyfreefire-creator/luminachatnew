@@ -1,16 +1,16 @@
-# Lumina Chat & AI — Standalone Edition
+# Wavely — Standalone Edition
 
-Clean standalone extraction of the **Chat App** (`js/chat-engine.js`) and **Lumina AI** (`js/lumina-ai.js` + `backend/python_core/lumina_ai_router.py`) from Lumina Edu LK v13.3, with all LMS, Syllabus, PDF Viewer, Video Player, Telegram Ingestor, C++ PDF Engine, and Admin Panel modules removed.
+Clean standalone extraction of the **Chat App** (`js/chat-engine.js`) and **Wavely AI** (`js/lumina-ai.js` + `backend/python_core/lumina_ai_router.py`) from Wavely v13.3, with all LMS, Syllabus, PDF Viewer, Video Player, Telegram Ingestor, C++ PDF Engine, and Admin Panel modules removed.
 
 ## What's Included
 - **Frontend PWA**: `index.html`, `manifest.json`, `firebase-messaging-sw.js`, `css/style.css`, `assets/`
-  - Opens directly to **Messages** (`view-messages`) with a 4-tab Liquid Glass bottom bar: **Messages**, **Lumina AI**, **Status**, **Settings**.
+  - Opens directly to **Messages** (`view-messages`) with a 4-tab Liquid Glass bottom bar: **Messages**, **Wavely AI**, **Status**, **Settings**.
   - Full Chat features preserved: real-time messaging, server-timestamp ordering, typing/media live activity indicators, 9-category Emoji Picker, stickers, voice notes, 24h Status, reactions, replies, forwarding, mute/block, and Push Notifications.
   - Full Auth & Profile system preserved: Email/Password + OTP verification, Google Sign-In, Quick Account Switcher, Biometrics/PIN lock, Theme Picker (10 Liquid Glass themes + 5 accent colors), and Account Deletion.
   - `js/theme-config.js`: Lightweight theme config extracted from `syllabus-data.js`.
 - **FastAPI Backend (`backend/python_core/`)**:
   - `main.py`: Cleaned standalone API (`/health`, `/api/ai/*`, `/api/v1/upload/media`, `/api/v1/notify/chat`, `/api/auth/*`, `/api/notifications/poll`).
-  - `lumina_ai_router.py`: Full Lumina AI backend router.
+  - `lumina_ai_router.py`: Full Wavely AI backend router.
   - `fcm_notifier.py`: Firebase Cloud Messaging push notifications.
   - `r2_storage.py`: Standalone Cloudflare R2 upload helper (no Telethon required).
   - `Dockerfile` & `requirements.txt`: Fast single-stage Python 3.11 + FFmpeg image (no C++/C build stages).

@@ -1,6 +1,6 @@
 """
 Standalone Cloudflare R2 Storage Helper (boto3 S3-compatible).
-Extracted cleanly from Lumina Edu LK without Telethon dependencies.
+Wavely Cloudflare R2 media storage engine.
 """
 
 import os

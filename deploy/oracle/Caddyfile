@@ -1,0 +1,5 @@
+# Replace api.yourdomain.com with your DuckDNS / Cloudflare domain pointing to your Oracle VM Public IP
+api.yourdomain.com {
+    encode gzip zstd
+    reverse_proxy chat-core:8000
+}

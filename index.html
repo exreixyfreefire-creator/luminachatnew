@@ -10,14 +10,14 @@
   <meta name="theme-color" content="#070b14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Lumina Chat" />
+  <meta name="apple-mobile-web-app-title" content="Wavely" />
   <link rel="icon" type="image/png" href="./assets/icon-192.png" />
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
-  <title>Lumina Chat & AI — Standalone Messaging</title>
+  <title>Wavely — Messaging, Calls & AI</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
   <link rel="stylesheet" href="./css/style.css?v=13.1" />
   <link rel="stylesheet" href="./css/nextlevel.css?v=2.0" />
@@ -26,11 +26,17 @@
   <!-- Smooth Cursor Glow (Desktop) -->
   <div id="cursor-glow" aria-hidden="true"></div>
 
-  <!-- Splash Loading Screen -->
-  <div id="lumina-splash" class="lumina-splash">
-    <img src="./assets/lumina-logo.png" alt="Lumina Edu LK" class="splash-logo" />
-    <h2>Lumina Edu LK</h2>
-    <div class="splash-spinner"></div>
+  <!-- Animated Wavely Splash Screen -->
+  <div id="lumina-splash" class="lumina-splash wavely-splash">
+    <div class="wavely-splash-stage">
+      <div class="wavely-splash-glow" aria-hidden="true"></div>
+      <div class="wavely-splash-ring" aria-hidden="true"></div>
+      <img src="./assets/wavely-logo.png" alt="Wavely" class="wavely-splash-logo" />
+      <h2 class="wavely-splash-wordmark">Wavely</h2>
+      <div class="wavely-wave-dots" aria-hidden="true">
+        <span></span><span></span><span></span>
+      </div>
+    </div>
   </div>
 
   <!-- Ambient Background Mesh -->
@@ -46,9 +52,9 @@
       <!-- STEP 1: Login / New Account Form -->
       <div id="auth-form-step">
         <div class="brand-hero compact">
-          <img src="./assets/lumina-logo.png" alt="Lumina" class="lumina-logo-img lg" />
-          <h1>Lumina Chat</h1>
-          <p class="subtitle">Access your A/L lessons, papers, and Lumina Chat.</p>
+          <img src="./assets/wavely-logo.png" alt="Wavely" class="lumina-logo-img lg" />
+          <h1 style="font-family:'Outfit','Plus Jakarta Sans',sans-serif;font-weight:800;letter-spacing:-0.03em;">Wavely</h1>
+          <p class="subtitle">Fast, private messaging, calls, and Wavely AI.</p>
         </div>
 
         <div class="auth-tabs">
@@ -349,7 +355,7 @@
         <i class="fa-regular fa-copy"></i> Copy Password &amp; PIN
       </button>
       <button type="button" id="btn-okay-lumina" class="btn-primary full-width">
-        Okay Lumina
+        Okay, Continue
       </button>
     </div>
   </div>
@@ -383,7 +389,7 @@
     <div class="glass-card auth-card logging-in-card">
       <div class="logging-spinner-ring"></div>
       <h3 id="logging-in-title" style="margin:16px 0 6px;font-size:1.08rem;">Logging in, please wait...</h3>
-      <p class="muted" style="font-size:0.84rem;">Preparing your Lumina Edu LK workspace</p>
+      <p class="muted" style="font-size:0.84rem;">Preparing your Wavely workspace</p>
     </div>
   </div>
 
@@ -391,7 +397,7 @@
   <div id="onboarding-modal" class="modal-backdrop hidden">
     <div class="glass-card auth-card">
       <div class="brand-hero compact">
-        <img src="./assets/lumina-logo.png" alt="Lumina" class="lumina-logo-img lg" />
+        <img src="./assets/wavely-logo.png" alt="Wavely" class="lumina-logo-img lg" />
         <h2>Complete Your Profile</h2>
         <p class="subtitle">Set your unique @username, phone number, and A/L batch year to finish signing up.</p>
       </div>
@@ -428,7 +434,7 @@
           </div>
         </div>
         <div id="ob-error" class="error-banner hidden"></div>
-        <button type="submit" class="btn-primary full-width">Save & Enter Lumina</button>
+        <button type="submit" class="btn-primary full-width">Save & Enter Wavely</button>
       </form>
     </div>
   </div>
@@ -441,7 +447,7 @@
         <div class="info-badge"><i class="fa-solid fa-bell"></i> Notifications</div>
         <button class="icon-btn" id="close-notif-modal" aria-label="Close notifications"><i class="fa-solid fa-xmark"></i></button>
       </div>
-      <h2 style="margin:6px 0 10px;">Lumina Notifications</h2>
+      <h2 style="margin:6px 0 10px;">Wavely Notifications</h2>
       <div id="notif-modal-list" style="max-height:52vh;overflow-y:auto;margin-bottom:12px;"></div>
       <div class="btn-row" style="gap:8px;">
         <button type="button" class="btn-glass" id="notif-enable-push-btn" style="flex:1;"><i class="fa-solid fa-bell-concierge"></i> Enable Push</button>
@@ -469,7 +475,7 @@
           <i class="fa-solid fa-chevron-left"></i><span>Back</span>
         </button>
         <div class="brand-click-wrap" id="brand-home-trigger">
-          <img src="./assets/lumina-logo.png" alt="Lumina" class="lumina-logo-img sm" />
+          <img src="./assets/wavely-logo.png" alt="Wavely" class="lumina-logo-img sm" />
           <div class="brand-text">
             <div class="nl-sync-header">
               <span class="nl-sync-spinner" id="nl-top-sync-spinner"></span>
@@ -491,7 +497,7 @@
           <span class="badge-dot hidden" id="notif-badge"></span>
         </button>
         <button class="avatar-btn" id="top-profile-btn" title="Profile">
-          <img id="top-user-dp" src="./assets/lumina-logo.png" alt="Profile" />
+          <img id="top-user-dp" src="./assets/wavely-logo.png" alt="Profile" />
         </button>
       </div>
     </header>
@@ -529,8 +535,8 @@
           <div class="chat-room-pane" id="chat-room-pane">
             <div class="chat-empty-state" id="chat-empty-state">
               <div class="empty-icon"><i class="fa-solid fa-comments"></i></div>
-              <h3>Lumina Messenger</h3>
-              <p>Select a channel or tap <strong>+</strong> to message any Lumina Edu LK member.</p>
+              <h3>Wavely</h3>
+              <p>Tap <strong>+</strong> to start a chat or search by @username on Wavely.</p>
             </div>
 
             <div class="chat-active-shell hidden" id="chat-active-shell">
@@ -688,7 +694,7 @@
             </div>
             <div class="profile-edit-row" style="margin-top:14px;">
               <div class="dp-upload-wrap">
-                <img id="settings-dp-preview" src="./assets/lumina-logo.png" alt="DP" />
+                <img id="settings-dp-preview" src="./assets/wavely-logo.png" alt="DP" />
                 <label for="settings-dp-file" class="dp-edit-badge"><i class="fa-solid fa-camera"></i></label>
                 <input type="file" id="settings-dp-file" class="hidden" accept="image/*" />
               </div>
@@ -815,7 +821,7 @@
       </button>
       <button class="nav-item" data-nav="calls"><i class="fa-solid fa-phone"></i><span>Calls</span></button>
       <button class="nav-item" data-nav="settings"><i class="fa-solid fa-gear"></i><span>Settings</span></button>
-      <button class="nav-item" data-nav="lumina-ai"><i class="fa-solid fa-wand-magic-sparkles"></i><span>Lumina AI</span></button>
+      <button class="nav-item" data-nav="lumina-ai"><i class="fa-solid fa-wand-magic-sparkles"></i><span>Wavely AI</span></button>
     </nav>
   </div>
 
@@ -854,7 +860,7 @@
           <i class="fa-solid fa-address-book"></i> My Contacts <span class="nc-tab-count" id="nc-my-count">0</span>
         </button>
         <button type="button" class="nc-tab-btn" id="nc-tab-all-users">
-          <i class="fa-solid fa-earth-asia"></i> Contacts on Lumina <span class="nc-tab-count" id="nc-all-count">0</span>
+          <i class="fa-solid fa-earth-asia"></i> Contacts on Wavely <span class="nc-tab-count" id="nc-all-count">0</span>
         </button>
       </div>
       <div id="new-chat-users-list" class="new-chat-users-list"></div>
@@ -868,7 +874,7 @@
     <div class="ios-action-menu">
       <button type="button" class="ios-action-item hidden" id="msg-ctx-fav-sticker"><span>Add to Favorites</span><i class="fa-solid fa-star"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-reply"><span>Reply</span><i class="fa-solid fa-reply"></i></button>
-      <button type="button" class="ios-action-item" id="msg-ctx-ask-ai"><span>Ask Lumina AI</span><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--accent);"></i></button>
+      <button type="button" class="ios-action-item" id="msg-ctx-ask-ai"><span>Ask Wavely AI</span><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--accent);"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-forward"><span>Forward</span><i class="fa-solid fa-share"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-copy"><span>Copy</span><i class="fa-regular fa-copy"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-info"><span>Message Info</span><i class="fa-solid fa-circle-info"></i></button>
@@ -1026,7 +1032,7 @@
     <div class="wa-sv-progress-bar" id="sv-progress-bars"></div>
     <div class="wa-sv-topbar">
       <button type="button" class="wa-sv-back" id="close-status-viewer" aria-label="Close"><i class="fa-solid fa-chevron-left"></i></button>
-      <img id="sv-dp" src="./assets/lumina-logo.png" class="wa-sv-avatar" alt="" />
+      <img id="sv-dp" src="./assets/wavely-logo.png" class="wa-sv-avatar" alt="" />
       <div class="wa-sv-user-meta">
         <strong id="sv-name">User</strong>
         <span id="sv-time">Just now</span>
@@ -1100,8 +1106,8 @@
       </div>
       <div style="position:relative;margin-bottom:14px;text-align:center;">
         <img id="ri-cover" class="clickable-zoom" src="https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80" alt="Group Cover" style="width:100%;height:110px;object-fit:cover;border-radius:14px;display:block;border:1px solid var(--glass-border);" />
-        <img id="ri-dp" class="popup-avatar clickable-zoom" src="./assets/lumina-logo.png" alt="Group DP" style="width:82px;height:82px;margin:-42px auto 8px;display:block;border-radius:50%;object-fit:cover;position:relative;z-index:2;border:3px solid var(--bg-base);" />
-        <h3 id="ri-name" style="margin-bottom:4px;">Lumina Edu LK</h3>
+        <img id="ri-dp" class="popup-avatar clickable-zoom" src="./assets/wavely-logo.png" alt="Group DP" style="width:82px;height:82px;margin:-42px auto 8px;display:block;border-radius:50%;object-fit:cover;position:relative;z-index:2;border:3px solid var(--bg-base);" />
+        <h3 id="ri-name" style="margin-bottom:4px;">Wavely</h3>
         <p id="ri-desc" class="muted" style="font-size:0.86rem;"></p>
       </div>
       <div id="ri-admin-edit-box" class="hidden" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:12px;margin-bottom:14px;">
@@ -1282,7 +1288,7 @@
         <button class="icon-btn" id="close-save-contact-modal"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
-        <img id="sc-avatar" src="./assets/lumina-logo.png" alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid var(--accent);" />
+        <img id="sc-avatar" src="./assets/wavely-logo.png" alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid var(--accent);" />
         <div style="min-width:0;">
           <div id="sc-orig-name" style="font-weight:700;font-size:0.95rem;"></div>
           <div id="sc-orig-handle" class="muted" style="font-size:0.78rem;"></div>
@@ -1398,7 +1404,7 @@
         <button type="button" class="icon-btn" id="close-nl-rich-profile"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div style="text-align:center;">
-        <img id="nl-rp-dp" src="./assets/lumina-logo.png" style="width:92px;height:92px;border-radius:50%;object-fit:cover;border:2px solid rgba(255,255,255,0.2);" />
+        <img id="nl-rp-dp" src="./assets/wavely-logo.png" style="width:92px;height:92px;border-radius:50%;object-fit:cover;border:2px solid rgba(255,255,255,0.2);" />
         <h3 id="nl-rp-name" style="margin:10px 0 2px;">User</h3>
         <div id="nl-rp-lastseen" class="muted" style="font-size:0.8rem;"></div>
       </div>
@@ -1513,7 +1519,7 @@
     </div>
 
     <div class="nl-call-center-info" id="nl-call-center-info">
-      <img id="nl-call-peer-dp" class="nl-call-avatar" src="./assets/lumina-logo.png" alt="" />
+      <img id="nl-call-peer-dp" class="nl-call-avatar" src="./assets/wavely-logo.png" alt="" />
       <h2 id="nl-call-peer-name" style="margin:0 0 4px;">Calling...</h2>
       <div id="nl-call-status-text" style="color:#94a3b8;font-size:0.9rem;">Ringing...</div>
       <div id="nl-call-timer" style="font-size:1.1rem;font-weight:800;margin-top:6px;letter-spacing:0.05em;">00:00:00</div>
@@ -1546,7 +1552,7 @@
   <!-- INCOMING CALL RING MODAL -->
   <div id="nl-incoming-call-modal" class="modal-backdrop hidden" style="z-index:2100;">
     <div class="glass-card modal-card" style="max-width:340px;width:90%;text-align:center;padding:26px 20px;">
-      <img id="nl-inc-caller-dp" src="./assets/lumina-logo.png" style="width:82px;height:82px;border-radius:50%;object-fit:cover;margin-bottom:12px;" />
+      <img id="nl-inc-caller-dp" src="./assets/wavely-logo.png" style="width:82px;height:82px;border-radius:50%;object-fit:cover;margin-bottom:12px;" />
       <h3 id="nl-inc-caller-name" style="margin:0 0 4px;">Incoming Call</h3>
       <p id="nl-inc-call-type" class="muted" style="margin:0 0 20px;font-size:0.88rem;">Incoming Voice Call...</p>
       <div style="display:flex;justify-content:center;gap:22px;">
@@ -1572,6 +1578,7 @@
   </div>
 
   <script src="./js/webrtc-calls.js?v=2.0"></script>
+  <script src="./js/media-cache-idb.js?v=2.0"></script>
   <script src="./js/chat-nextlevel.js?v=2.0"></script>
 </body>
 </html>

@@ -1,0 +1,41 @@
+services:
+  chat-core:
+    build:
+      context: ../..
+      dockerfile: backend/python_core/Dockerfile
+    container_name: lumina-chat-core
+    restart: always
+    environment:
+      - STORAGE_MODE=oracle_local
+      - ORACLE_MEDIA_DIR=/data/media
+      - MEDIA_TTL_DAYS=30
+      - DISK_MAX_PERCENT=85
+      - DISK_TARGET_PERCENT=75
+      - PUBLIC_MEDIA_BASE_URL=${PUBLIC_MEDIA_BASE_URL}
+      - FIREBASE_DATABASE_URL=${FIREBASE_DATABASE_URL}
+      - FIREBASE_SERVICE_ACCOUNT_JSON=${FIREBASE_SERVICE_ACCOUNT_JSON}
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - BREVO_SMTP_USER=${BREVO_SMTP_USER}
+      - BREVO_SMTP_PASS=${BREVO_SMTP_PASS}
+    volumes:
+      - /data/media:/data/media
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: lumina-chat-caddy
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - chat-core
+
+volumes:
+  caddy_data:
+  caddy_config:

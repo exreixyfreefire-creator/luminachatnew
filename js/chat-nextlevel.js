@@ -42,7 +42,7 @@
   function getMyUid() { return window.LuminaFirebase?.auth?.currentUser?.uid || window.LuminaFirebase?.getProfile?.()?.uid || ""; }
   function getMyProfile() { return window.LuminaFirebase?.getProfile?.() || {}; }
   function getBackendBase() {
-    return (window.LuminaApp?.getIntegrations?.()?.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/+$/, "");
+    return (window.LuminaApp?.getIntegrations?.()?.backendUrl || "https://luminachatnew.onrender.com").replace(/\/+$/, "");
   }
 
   // ---- 1. EXACT LAST SEEN FORMATTER ("last seen at 10.13 AM") ----
@@ -253,8 +253,8 @@
         canvas.height = height;
         canvas.getContext("2d").drawImage(img, 0, 0, width, height);
         canvas.toBlob((blob) => {
-          resolve(blob ? new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }) : file);
-        }, "image/jpeg", jpegQ);
+          resolve(blob ? new File([blob], file.name.replace(/\.[^.]+$/, ".webp"), { type: "image/webp" }) : file);
+        }, "image/webp", jpegQ);
       };
       img.onerror = () => resolve(file);
       img.src = url;
@@ -414,7 +414,7 @@
       id: roomId,
       name: "Saved Messages",
       type: "self",
-      dp: me.dp || "./assets/lumina-logo.png",
+      dp: me.dp || "./assets/wavely-logo.png",
       members: { [uid]: true },
       updatedAt: Date.now(),
     });
@@ -478,7 +478,7 @@
       return true;
     };
 
-    if ($("nl-rp-dp")) $("nl-rp-dp").src = canSee("profilePhoto") ? (userObj.dp || "./assets/lumina-logo.png") : "./assets/lumina-logo.png";
+    if ($("nl-rp-dp")) $("nl-rp-dp").src = canSee("profilePhoto") ? (userObj.dp || "./assets/wavely-logo.png") : "./assets/wavely-logo.png";
     if ($("nl-rp-name")) $("nl-rp-name").textContent = userObj.name || "User";
     if ($("nl-rp-lastseen")) {
       $("nl-rp-lastseen").textContent = canSee("lastSeen")
@@ -506,7 +506,7 @@
       const rSnap = await db.ref("rooms").once("value");
       Object.entries(rSnap.val() || {}).forEach(([rid, r]) => {
         if (r?.type === "group" && r.members?.[myUid] && r.members?.[userObj.uid]) {
-          commonGroups.push({ id: rid, name: r.name || "Group", dp: r.dp || "./assets/lumina-logo.png" });
+          commonGroups.push({ id: rid, name: r.name || "Group", dp: r.dp || "./assets/wavely-logo.png" });
         }
       });
     }
@@ -803,7 +803,7 @@
         const entries = Object.values(blocked);
         blockedListEl.innerHTML = entries.length
           ? entries.map((b) => `<div class="tg-settings-item" style="padding:9px 4px;">
-              <img src="${b.dp || "./assets/lumina-logo.png"}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;" />
+              <img src="${b.dp || "./assets/wavely-logo.png"}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;" />
               <span style="flex:1;">${b.name || b.uid}</span>
               <button class="btn-glass sm" onclick="window.LuminaNextLevel.unblockFromList('${b.uid}','${String(b.name || "").replace(/'/g, "")}')">Unblock</button>
             </div>`).join("")
@@ -921,7 +921,7 @@
       const peer = window.LuminaChat?.getActivePeerUser?.() || {
         uid: window.LuminaChat?.getActivePeerUid?.() || "",
         name: $("active-room-name")?.textContent || "User",
-        dp: $("active-room-dp")?.src || "./assets/lumina-logo.png",
+        dp: $("active-room-dp")?.src || "./assets/wavely-logo.png",
       };
       window.LuminaCalls?.startCall(peer, "voice");
     });
@@ -929,7 +929,7 @@
       const peer = window.LuminaChat?.getActivePeerUser?.() || {
         uid: window.LuminaChat?.getActivePeerUid?.() || "",
         name: $("active-room-name")?.textContent || "User",
-        dp: $("active-room-dp")?.src || "./assets/lumina-logo.png",
+        dp: $("active-room-dp")?.src || "./assets/wavely-logo.png",
       };
       window.LuminaCalls?.startCall(peer, "video");
     });

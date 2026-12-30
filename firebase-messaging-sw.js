@@ -1,17 +1,17 @@
 /* ============================================================
-   LUMINA EDU LK v2.3 — SERVICE WORKER (PWA + FCM PUSH)
+   WAVELY v2.1 — SERVICE WORKER (PWA + FCM PUSH)
    ============================================================ */
 
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js");
 
-const CACHE_NAME = "lumina-edu-lk-v5.5-shell";
+const CACHE_NAME = "wavely-v2.1-shell";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
   "./css/style.css",
   "./manifest.json",
-  "./assets/lumina-logo.png",
+  "./assets/wavely-logo.png",
   "./assets/icon-192.png",
   "./assets/icon-512.png"
 ];
@@ -40,14 +40,14 @@ self.addEventListener("fetch", (event) => {
 });
 
 const SW_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyAaFO66T32opIAp7Z4b9bbSjI25PJa5BR0",
-  authDomain: "lumina-edu-lk.firebaseapp.com",
-  databaseURL: "https://lumina-edu-lk-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "lumina-edu-lk",
-  storageBucket: "lumina-edu-lk.firebasestorage.app",
-  messagingSenderId: "313840274034",
-  appId: "1:313840274034:web:b547decdd1d5d6d40c50eb",
-  measurementId: "G-MWWV4WK4L3"
+  apiKey: "AIzaSyAAt77-RKWikFuPcF5lS9SDhGiTrvdcUEU",
+  authDomain: "lumina-chat-app-691eb.firebaseapp.com",
+  databaseURL: "https://lumina-chat-app-691eb-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "lumina-chat-app-691eb",
+  storageBucket: "lumina-chat-app-691eb.firebasestorage.app",
+  messagingSenderId: "1045454812141",
+  appId: "1:1045454812141:web:423f79a5d0020f0aed2de4",
+  measurementId: "G-VCNMQQKRZQ"
 };
 
 try {
@@ -56,7 +56,7 @@ try {
   messaging.onBackgroundMessage((payload) => {
     const data = payload.data || {};
     const notif = payload.notification || {};
-    const title = notif.title || data.title || "Lumina Edu LK";
+    const title = notif.title || data.title || "Wavely";
     const body = notif.body || data.body || "New update available";
     const icon = data.senderDp || notif.icon || "./assets/icon-192.png";
     self.registration.showNotification(title, {

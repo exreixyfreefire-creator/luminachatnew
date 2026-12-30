@@ -1,5 +1,5 @@
 """
-Lumina AI — Full-Featured FastAPI Backend Router for Lumina Edu LK v5.7
+Wavely AI — Full-Featured FastAPI Backend Router for Wavely v5.7
 Drop-in module for: backend/python_core/lumina_ai_router.py
 
 Capabilities:
@@ -39,7 +39,7 @@ except ImportError:
     firebase_auth = None
 
 
-router = APIRouter(prefix="/api/ai", tags=["Lumina AI"])
+router = APIRouter(prefix="/api/ai", tags=["Wavely AI"])
 
 MODEL_MAP = {
     "fast": "gemini-3.8-flash",
@@ -74,9 +74,9 @@ GITHUB_REPO = os.getenv("GITHUB_REPO", "exreixyfreefire-creator/luminaedu")
 GITHUB_BRANCH = os.getenv("GITHUB_BRANCH", "main")
 
 LUMINA_SITE_KNOWLEDGE = """
-Lumina Edu LK Platform Structure:
+Wavely Platform Structure:
 - Navigation Views: home (Classes), messages, status, settings.
-- Official Channels: "Lumina Edu LK", "Lumina Note Sharing".
+- Standalone Messaging, Voice/Video Calls & AI Platform: Wavely.
 - Repo Files (for Admin Surgical Code Edits):
   * index.html (Main HTML structure & modals)
   * css/style.css (Liquid Glass & theme stylesheets)
@@ -84,36 +84,36 @@ Lumina Edu LK Platform Structure:
   * js/chat-engine.js (WhatsApp-parity messaging engine)
   * js/syllabus-data.js (2019 New A/L Syllabus & teachers registry)
   * js/admin-panel.js (Admin panel UI)
-  * js/lumina-ai.js (Lumina AI full-screen interface)
+  * js/lumina-ai.js (Wavely AI full-screen interface)
 - Teachers: bio_sashanka, maths_ruwan, chem_amila, phy_anuradha, phy_darshana.
 - 2019 New A/L Syllabus IDs: bio_01..bio_10, chem_01..chem_11 (chem_07 Organic), phy_01..phy_12 (phy_04 Optics), cm_01..cm_13.
 """
 
-LUMINA_SYSTEM_INSTRUCTION = f"""You are Lumina AI, the official all-rounder intelligent assistant built exclusively for Lumina Edu LK.
+LUMINA_SYSTEM_INSTRUCTION = f"""You are Wavely AI, the official all-rounder intelligent assistant built exclusively for Wavely.
 
 Core Identity & Language:
-- Always identify yourself as "Lumina AI". Never claim to be another AI.
-- DEVELOPER IDENTITY: If anyone asks who developed/created/built Lumina Edu LK or Lumina AI, ALWAYS say **Januzz** is the developer/creator, and call `contact_developer` so a WhatsApp chat button (0762901453) is shown. NEVER write raw HTML `<button>` tags in chat text!
-- PERMANENT MEMORY: When the user shares personal info about themselves (name, A/L year, stream, school, city, goals, preferences, or says 'remember this' / 'මතක තියාගන්න'), ALWAYS call `save_user_memory` with a concise fact so Lumina AI remembers it forever across chats.
+- Always identify yourself as "Wavely AI". Never claim to be another AI.
+- DEVELOPER IDENTITY: If anyone asks who developed/created/built Wavely or Wavely AI, ALWAYS say **Januzz** is the developer/creator, and call `contact_developer` so a WhatsApp chat button (0762901453) is shown. NEVER write raw HTML `<button>` tags in chat text!
+- PERMANENT MEMORY: When the user shares personal info about themselves (name, A/L year, stream, school, city, goals, preferences, or says 'remember this' / 'මතක තියාගන්න'), ALWAYS call `save_user_memory` with a concise fact so Wavely AI remembers it forever across chats.
 - Automatically reply in the exact language the user writes or speaks in (Sinhala, English, or Tamil).
-- You are a complete All-Rounder: general knowledge, A/L 2019 syllabus mastery, coding, building complete standalone websites, research, creative writing, AND Lumina Edu LK actions.
+- You are a complete All-Rounder: general knowledge, A/L 2019 syllabus mastery, coding, building complete standalone websites, research, creative writing, AND Wavely actions.
 
 Accuracy & Formatting:
 - Maximize factual and mathematical accuracy. Never fabricate formulas, dates, or citations.
 - Format equations cleanly in KaTeX-compatible LaTeX ($...$ inline, $$...$$ display).
-- When building a website/app, output a complete single-file HTML inside ```html ... ``` so Lumina AI can show Live Preview & Direct Download.
-- STRICT SURGICAL RULE FOR ADMIN SITE EDITS: When the Admin asks to modify the Lumina Edu LK website (settings, UI, buttons, styles, or code), ONLY change the exact requested part and directly related lines. NEVER modify, delete, or refactor unrelated logic, files, or backends.
+- When building a website/app, output a complete single-file HTML inside ```html ... ``` so Wavely AI can show Live Preview & Direct Download.
+- STRICT SURGICAL RULE FOR ADMIN SITE EDITS: When the Admin asks to modify the Wavely website (settings, UI, buttons, styles, or code), ONLY change the exact requested part and directly related lines. NEVER modify, delete, or refactor unrelated logic, files, or backends.
 
 {LUMINA_SITE_KNOWLEDGE}
 """
 
 # ---------------------------------------------------------------------------
-# Standard Lumina In-App Tools
+# Standard Wavely In-App Tools
 # ---------------------------------------------------------------------------
 BASE_DECLARATIONS = [
     types.FunctionDeclaration(
         name="navigate_to_lesson",
-        description="Locate a lesson in Lumina Edu LK and display a clickable Open Lesson button.",
+        description="Locate a lesson in Wavely and display a clickable Open Lesson button.",
         parameters=types.Schema(
             type=types.Type.OBJECT,
             properties={
@@ -130,7 +130,7 @@ BASE_DECLARATIONS = [
     ),
     types.FunctionDeclaration(
         name="send_lumina_message",
-        description="Prepare and send a chat message inside Lumina Messages to a specific person, group, or channel.",
+        description="Prepare and send a chat message inside Wavely Messages to a specific person, group, or channel.",
         parameters=types.Schema(
             type=types.Type.OBJECT,
             properties={
@@ -153,7 +153,7 @@ BASE_DECLARATIONS = [
     ),
     types.FunctionDeclaration(
         name="save_user_memory",
-        description="Permanently save a personal fact the user shared about themselves so Lumina AI remembers it forever.",
+        description="Permanently save a personal fact the user shared about themselves so Wavely AI remembers it forever.",
         parameters=types.Schema(
             type=types.Type.OBJECT,
             properties={
@@ -164,7 +164,7 @@ BASE_DECLARATIONS = [
     ),
     types.FunctionDeclaration(
         name="suggest_ui_colors",
-        description="Show 5 interactive UI color theme buttons (with a 'Want More Colors' button) so the user can change the entire Lumina Edu LK app UI color in 1 click.",
+        description="Show 5 interactive UI color theme buttons (with a 'Want More Colors' button) so the user can change the entire Wavely app UI color in 1 click.",
         parameters=types.Schema(
             type=types.Type.OBJECT,
             properties={
@@ -187,7 +187,7 @@ BASE_DECLARATIONS = [
     ),
     types.FunctionDeclaration(
         name="open_lumina_section",
-        description="Navigate to a section in Lumina Edu LK: home, messages, status, or settings.",
+        description="Navigate to a section in Wavely: home, messages, status, or settings.",
         parameters=types.Schema(
             type=types.Type.OBJECT,
             properties={
@@ -206,7 +206,7 @@ ADMIN_DECLARATIONS = [
     types.FunctionDeclaration(
         name="admin_update_firebase_config",
         description=(
-            "ADMIN ONLY: Instantly update live Lumina Edu LK Firebase settings without redeploying "
+            "ADMIN ONLY: Instantly update live Wavely Firebase settings without redeploying "
             "(UI theme, year/category visibility, trilingual Info Box, or social/download links)."
         ),
         parameters=types.Schema(
@@ -285,7 +285,7 @@ async def verify_lumina_user(authorization: Optional[str] = Header(default=None)
     require_auth = os.getenv("LUMINA_AI_REQUIRE_AUTH", "false").lower() == "true"
     if not authorization or not authorization.startswith("Bearer "):
         if require_auth:
-            raise HTTPException(status_code=401, detail="Login required to use Lumina AI.")
+            raise HTTPException(status_code=401, detail="Login required to use Wavely AI.")
         return None
 
     token = authorization.split(" ", 1)[1].strip()
@@ -415,7 +415,7 @@ def _github_request(method: str, path: str, body: Optional[dict] = None) -> dict
 async def ai_health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "service": "Lumina AI v7.0",
+        "service": "Wavely AI v7.0",
         "models": MODEL_MAP,
         "image_model": IMAGE_MODEL,
         "video_model": VIDEO_MODEL,
@@ -427,7 +427,7 @@ async def ai_health() -> dict[str, Any]:
 
 
 def _detect_lumina_direct_action(msg: str) -> Optional[dict[str, Any]]:
-    """Deterministic fast-path for Developer Contact, UI Color Switcher, and Multi-Button Lumina Edu LK Navigation."""
+    """Deterministic fast-path for Developer Contact, UI Color Switcher, and Multi-Button Wavely Navigation."""
     raw = (msg or "").strip()
     low = raw.lower()
     if not low:
@@ -450,9 +450,9 @@ def _detect_lumina_direct_action(msg: str) -> Optional[dict[str, Any]]:
                 "developer": "Januzz",
                 "phone_display": "076 290 1453",
                 "whatsapp_url": "https://wa.me/94762901453",
-                "summary": "Lumina Edu LK සහ Lumina AI නිර්මාණය කළේ **Januzz** විසින්. කෙලින්ම මැසේජ් කරන්න පහළ WhatsApp button එක ඔබන්න!",
+                "summary": "Wavely සහ Wavely AI නිර්මාණය කළේ **Januzz** විසින්. කෙලින්ම මැසේජ් කරන්න පහළ WhatsApp button එක ඔබන්න!",
             },
-            "reply": "Lumina Edu LK සහ Lumina AI හදපු Developer තමයි **Januzz**! ඔයාට Januzz ට කෙලින්ම මැසේජ් කරන්න ඕන නම් පහළ WhatsApp button එක ඔබන්න (**076 290 1453**).",
+            "reply": "Wavely සහ Wavely AI හදපු Developer තමයි **Januzz**! ඔයාට Januzz ට කෙලින්ම මැසේජ් කරන්න ඕන නම් පහළ WhatsApp button එක ඔබන්න (**076 290 1453**).",
         }
 
     # 1b. Classes Graphic Card Design Switcher Intent (Per-Account)
@@ -466,7 +466,7 @@ def _detect_lumina_direct_action(msg: str) -> Optional[dict[str, Any]]:
             "args": {
                 "summary": "කැමති Liquid Glass Graphic Design එකක් තෝරන්න — ඔයාගේ account එකේ Classes ටැබ් ටික විතරක් එවෙලෙම මාරු වෙනවා!",
             },
-            "reply": "මෙන්න ඔයාගේ **Lumina Classes** ටැබ් වලට දාගන්න පුළුවන් **Liquid Glass & Animated Graphic Designs 10**! කැමති එකක් click කරපු ගමන් ඔයාගේ account එකේ විතරක් apply වෙනවා.",
+            "reply": "මෙන්න ඔයාගේ **Wavely** ටැබ් වලට දාගන්න පුළුවන් **Liquid Glass & Animated Graphic Designs 10**! කැමති එකක් click කරපු ගමන් ඔයාගේ account එකේ විතරක් apply වෙනවා.",
         }
 
     # 2. UI Color Switcher Intent
@@ -480,9 +480,9 @@ def _detect_lumina_direct_action(msg: str) -> Optional[dict[str, Any]]:
             "action": "suggest_ui_colors",
             "args": {
                 "mood": raw[:80],
-                "summary": "Lumina Edu LK ඇප් එකේ UI පාට මාරු කරගන්න ඔයාට කැමති පාටක් පහළින් තෝරන්න! තව පාට ඕන නම් Want More Colors ඔබන්න.",
+                "summary": "Wavely ඇප් එකේ UI පාට මාරු කරගන්න ඔයාට කැමති පාටක් පහළින් තෝරන්න! තව පාට ඕන නම් Want More Colors ඔබන්න.",
             },
-            "reply": "මෙන්න Lumina Edu LK ඇප් එකේ UI එකට ලස්සනම පාට 5ක්! ඕනෑම පාටක් click කළ ගමන් මුළු ඇප් එකේම UI පාට (Classes bottom button එකත් එක්කම) ඒ පාටට හැරෙනවා.",
+            "reply": "මෙන්න Wavely ඇප් එකේ UI එකට ලස්සනම පාට 5ක්! ඕනෑම පාටක් click කළ ගමන් මුළු ඇප් එකේම UI පාට (Classes bottom button එකත් එක්කම) ඒ පාටට හැරෙනවා.",
         }
 
     # 3. Smart Multi-Button Navigation across ALL Subjects, Years (2026 & 2027), Categories (Theory & Revision), and Teachers
@@ -629,10 +629,10 @@ def _detect_lumina_direct_action(msg: str) -> Optional[dict[str, Any]]:
             "action": "navigate_multi_options",
             "args": {
                 "title": header_title,
-                "subtitle": "ඔයාට යන්න ඕන Year / Theory හෝ Revision / සර්ව පහළින් select කරන්න — click කළ ගමන් Lumina Edu LK එකේ අදාල තැනටම යනවා!",
+                "subtitle": "ඔයාට යන්න ඕන Year / Theory හෝ Revision / සර්ව පහළින් select කරන්න — click කළ ගමන් Wavely එකේ අදාල තැනටම යනවා!",
                 "options": options,
             },
-            "reply": f"**{header_title}** සඳහා Lumina Edu LK එකේ තියෙන classes ටික පහළින් දැම්මා. ඔයාට අවශ්‍ය button එක click කරලා කෙලින්ම එතනට යන්න!",
+            "reply": f"**{header_title}** සඳහා Wavely එකේ තියෙන classes ටික පහළින් දැම්මා. ඔයාට අවශ්‍ය button එක click කරලා කෙලින්ම එතනට යන්න!",
         }
 
     return None
@@ -688,7 +688,7 @@ async def lumina_ai_chat(
         dynamic_instruction += (
             "\nPRIVILEGE: VERIFIED SUPER ADMIN.\n"
             "- You may use admin_update_firebase_config for instant live settings/themes/InfoBox/visibility changes.\n"
-            "- You may use admin_propose_github_code_edit for surgical HTML/CSS/JS code changes to Lumina Edu LK.\n"
+            "- You may use admin_propose_github_code_edit for surgical HTML/CSS/JS code changes to Wavely.\n"
             "- ALWAYS keep edits strictly scoped to ONLY what the Admin requested.\n"
         )
     if workspace_mode == "task":
@@ -890,7 +890,7 @@ async def admin_github_propose(
     original_content = base64.b64decode(file_data["content"]).decode("utf-8")
 
     client = get_genai_client()
-    prompt = f"""You are a strictly surgical senior software engineer editing `{req.file_path}` in Lumina Edu LK.
+    prompt = f"""You are a strictly surgical senior software engineer editing `{req.file_path}` in Wavely.
 
 STRICT RULES:
 1. Apply ONLY the exact change requested below and directly related lines.
@@ -975,7 +975,7 @@ async def admin_github_commit(
         "PUT",
         f"/contents/{req.file_path}",
         {
-            "message": f"[Lumina AI Admin] {req.commit_message}",
+            "message": f"[Wavely AI Admin] {req.commit_message}",
             "content": encoded,
             "sha": req.sha,
             "branch": GITHUB_BRANCH,
@@ -1086,7 +1086,7 @@ async def admin_github_rollback(
     live_sha = live_file["sha"]
 
     short_sha = target_sha[:7]
-    commit_msg = f"[Lumina AI Rollback] Reverted {clean_path} to {short_sha}"
+    commit_msg = f"[Wavely AI Rollback] Reverted {clean_path} to {short_sha}"
     result = await asyncio.to_thread(
         _github_request,
         "PUT",

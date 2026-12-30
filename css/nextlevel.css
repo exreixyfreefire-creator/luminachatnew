@@ -892,3 +892,126 @@ body.has-active-voice-bar #app-shell {
 .liquid-glass-nav .nav-item i {
   font-size: 1.05rem !important;
 }
+
+
+/* ============================================================
+   WAVELY — BRANDED ANIMATED SPLASH SCREEN
+   ============================================================ */
+.lumina-splash.wavely-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 42%, rgba(0, 212, 165, 0.14) 0%, #070b14 58%, #04070d 100%);
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lumina-splash.wavely-splash.fade-out {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+.wavely-splash-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.wavely-splash-glow {
+  position: absolute;
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 240, 168, 0.38) 0%, rgba(0, 198, 194, 0.12) 48%, transparent 72%);
+  filter: blur(22px);
+  animation: wavelyGlowPulse 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.wavely-splash-ring {
+  position: absolute;
+  top: -12px;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 235, 175, 0.35);
+  animation: wavelyRingRipple 2.1s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+  pointer-events: none;
+}
+.wavely-splash-logo {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 14px 28px rgba(0, 224, 168, 0.38));
+  animation: wavelyLogoPop 0.78s cubic-bezier(0.22, 1.28, 0.36, 1) both,
+             wavelyLogoFloat 2.8s ease-in-out 0.8s infinite;
+}
+.wavely-splash-wordmark {
+  margin: 2px 0 0;
+  position: relative;
+  z-index: 2;
+  font-family: "Outfit", "Plus Jakarta Sans", sans-serif !important;
+  font-size: 2.35rem !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.035em !important;
+  line-height: 1.05;
+  background: linear-gradient(110deg, #ffffff 15%, #b9fff0 48%, #00e8b4 70%, #ffffff 92%);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: wavelyWordReveal 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both,
+             wavelyWordShimmer 2.6s linear 0.9s infinite;
+}
+.wavely-wave-dots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  position: relative;
+  z-index: 2;
+  animation: wavelyWordReveal 0.6s ease 0.34s both;
+}
+.wavely-wave-dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #00f5a0, #00c9d4);
+  box-shadow: 0 0 12px rgba(0, 232, 180, 0.55);
+  animation: wavelyDotBounce 1.15s ease-in-out infinite;
+}
+.wavely-wave-dots span:nth-child(2) { animation-delay: 0.16s; }
+.wavely-wave-dots span:nth-child(3) { animation-delay: 0.32s; }
+
+@keyframes wavelyLogoPop {
+  0% { opacity: 0; transform: scale(0.55) translateY(18px) rotate(-8deg); }
+  100% { opacity: 1; transform: scale(1) translateY(0) rotate(0deg); }
+}
+@keyframes wavelyLogoFloat {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-6px) scale(1.03); }
+}
+@keyframes wavelyWordReveal {
+  0% { opacity: 0; transform: translateY(14px); filter: blur(6px); }
+  100% { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+@keyframes wavelyWordShimmer {
+  0% { background-position: 0% center; }
+  100% { background-position: 220% center; }
+}
+@keyframes wavelyGlowPulse {
+  0%, 100% { transform: scale(0.92); opacity: 0.72; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+@keyframes wavelyRingRipple {
+  0% { transform: scale(0.85); opacity: 0.65; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+@keyframes wavelyDotBounce {
+  0%, 80%, 100% { transform: translateY(0) scale(0.85); opacity: 0.45; }
+  40% { transform: translateY(-7px) scale(1.15); opacity: 1; }
+}
