@@ -1030,8 +1030,13 @@
       setChatListWallpaper(undefined, v);
     });
 
-    // Chat Room Header Voice & Video Call buttons
+    // Chat Room Header Voice & Video Call buttons (supports both 1-on-1 DMs AND Group Voice/Video Calls!)
     $("nl-header-voice-call-btn")?.addEventListener("click", () => {
+      const activeRoom = window.LuminaChat?.getActiveRoom?.();
+      if (activeRoom && activeRoom.type === "group") {
+        window.LuminaCalls?.startGroupCall?.(activeRoom, "voice");
+        return;
+      }
       const peer = window.LuminaChat?.getActivePeerUser?.() || {
         uid: window.LuminaChat?.getActivePeerUid?.() || "",
         name: $("active-room-name")?.textContent || "User",
@@ -1040,6 +1045,11 @@
       window.LuminaCalls?.startCall(peer, "voice");
     });
     $("nl-header-video-call-btn")?.addEventListener("click", () => {
+      const activeRoom = window.LuminaChat?.getActiveRoom?.();
+      if (activeRoom && activeRoom.type === "group") {
+        window.LuminaCalls?.startGroupCall?.(activeRoom, "video");
+        return;
+      }
       const peer = window.LuminaChat?.getActivePeerUser?.() || {
         uid: window.LuminaChat?.getActivePeerUid?.() || "",
         name: $("active-room-name")?.textContent || "User",

@@ -19,8 +19,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.1" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=3.1" />
+  <link rel="stylesheet" href="./css/style.css?v=3.2" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=3.2" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -683,7 +683,7 @@
 
       <section id="view-settings" class="app-view">
         <div class="view-container">
-          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.1</span></h2>
+          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.2</span></h2>
           <div class="glass-card profile-settings-card">
             <div class="cover-photo-wrap">
               <img id="settings-cover-preview" src="" alt="Cover" />
@@ -862,6 +862,7 @@
       <button type="button" class="ios-action-item hidden" id="msg-ctx-fav-sticker"><span>Add to Favorites</span><i class="fa-solid fa-star"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-reply"><span>Reply</span><i class="fa-solid fa-reply"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-ask-ai"><span>Ask Wavely AI</span><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--accent);"></i></button>
+      <button type="button" class="ios-action-item" id="msg-ctx-pin"><span>Pin Message</span><i class="fa-solid fa-thumbtack" style="color:#38bdf8;"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-star"><span>Star Message</span><i class="fa-regular fa-star" style="color:#fbbf24;"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-forward"><span>Forward</span><i class="fa-solid fa-share"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-copy"><span>Copy</span><i class="fa-regular fa-copy"></i></button>
@@ -1112,6 +1113,10 @@
           </label>
         </div>
       </div>
+      <button type="button" class="wavely-pro-row hidden" id="ri-admin-toggle-btn" style="margin-bottom:10px;">
+        <span><i class="fa-solid fa-shield-halved"></i> Admin Controls</span>
+        <i class="fa-solid fa-chevron-down" id="ri-admin-chevron"></i>
+      </button>
       <div id="ri-admin-edit-box" class="hidden" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:12px;margin-bottom:14px;">
         <h4 style="font-size:0.88rem;margin-bottom:8px;"><i class="fa-solid fa-shield-halved"></i> Admin Controls</h4>
         <div class="input-group" style="margin-bottom:8px;">
@@ -1276,13 +1281,13 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.1"></script>
-  <script src="./js/theme-config.js?v=3.1"></script>
-  <script src="./js/image-cropper.js?v=3.1"></script>
-  <script src="./js/fx-engine.js?v=3.1"></script>
-  <script src="./js/chat-engine.js?v=3.1"></script>
-  <script src="./js/app.js?v=3.1"></script>
-  <script src="./js/lumina-ai.js?v=3.1"></script>
+  <script src="./js/firebase-config.js?v=3.2"></script>
+  <script src="./js/theme-config.js?v=3.2"></script>
+  <script src="./js/image-cropper.js?v=3.2"></script>
+  <script src="./js/fx-engine.js?v=3.2"></script>
+  <script src="./js/chat-engine.js?v=3.2"></script>
+  <script src="./js/app.js?v=3.2"></script>
+  <script src="./js/lumina-ai.js?v=3.2"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1555,7 +1560,7 @@
   <div id="nl-call-overlay" class="nl-call-overlay hidden">
     <div class="nl-call-video-stage hidden" id="nl-call-video-stage">
       <div class="nl-call-remote-grid" id="nl-call-remote-grid"></div>
-      <div class="nl-call-local-pip">
+      <div class="nl-call-local-pip" id="nl-call-local-pip">
         <video id="nl-call-local-video" autoplay muted playsinline class="vf-normal"></video>
       </div>
     </div>
@@ -1578,7 +1583,7 @@
       <img id="nl-call-peer-dp" class="nl-call-avatar" src="./assets/wavely-logo.png" alt="" />
       <h2 id="nl-call-peer-name" style="margin:0 0 4px;">Calling...</h2>
       <div id="nl-call-status-text" style="color:#94a3b8;font-size:0.9rem;">Ringing...</div>
-      <div id="nl-call-timer" style="font-size:1.1rem;font-weight:800;margin-top:6px;letter-spacing:0.05em;">00:00:00</div>
+      <div id="nl-call-timer" class="hidden" style="font-size:1.1rem;font-weight:800;margin-top:6px;letter-spacing:0.05em;">00:00</div>
     </div>
 
     <div>
@@ -1593,6 +1598,7 @@
       <div class="nl-call-controls">
         <button type="button" class="nl-call-ctrl-btn" id="nl-call-mute-btn" title="Mute"><i class="fa-solid fa-microphone-slash"></i></button>
         <button type="button" class="nl-call-ctrl-btn hidden" id="nl-call-cam-btn" title="Camera"><i class="fa-solid fa-video-slash"></i></button>
+        <button type="button" class="nl-call-ctrl-btn hidden" id="nl-call-flip-btn" title="Switch Camera"><i class="fa-solid fa-camera-rotate"></i></button>
         <button type="button" class="nl-call-ctrl-btn end-call" id="nl-call-end-btn" title="End Call"><i class="fa-solid fa-phone-slash"></i></button>
       </div>
     </div>
@@ -1633,9 +1639,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=3.1"></script>
-  <script src="./js/media-cache-idb.js?v=3.1"></script>
-  <script src="./js/chat-nextlevel.js?v=3.1"></script>
+  <script src="./js/webrtc-calls.js?v=3.2"></script>
+  <script src="./js/media-cache-idb.js?v=3.2"></script>
+  <script src="./js/chat-nextlevel.js?v=3.2"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
@@ -1756,6 +1762,50 @@
           <button type="button" class="btn-primary" id="wcr-create-btn" style="flex:2;"><i class="fa-solid fa-check"></i> Create</button>
         </div>
       </div>
+    </div>
+  </div>
+
+
+  <!-- WAVELY EXIT GROUP 2-OPTION MODAL -->
+  <div id="wavely-exit-group-modal" class="modal-backdrop hidden" style="z-index:1600;">
+    <div class="glass-card modal-card" style="max-width:360px;text-align:center;">
+      <div style="font-size:2rem;color:#ff5f6d;margin-bottom:8px;"><i class="fa-solid fa-right-from-bracket"></i></div>
+      <h3 style="margin:0 0 6px;">Exit Group?</h3>
+      <p class="muted" id="weg-subtitle" style="font-size:0.85rem;margin-bottom:16px;">Choose how you want to leave this group.</p>
+      <div style="display:flex;flex-direction:column;gap:9px;">
+        <button type="button" class="btn-glass full-width" id="weg-exit-only" style="color:#fbbf24;border-color:rgba(251,191,36,0.35);">1. Exit Group</button>
+        <button type="button" class="btn-glass full-width" id="weg-exit-delete" style="color:#ff5f6d;border-color:rgba(255,95,109,0.4);background:rgba(255,95,109,0.12);">2. Exit &amp; Delete Group for Me</button>
+        <button type="button" class="btn-glass full-width" id="weg-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WAVELY CONFIRM DELETE CHAT MODAL -->
+  <div id="wavely-confirm-delete-modal" class="modal-backdrop hidden" style="z-index:1610;">
+    <div class="glass-card modal-card" style="max-width:350px;text-align:center;">
+      <div style="font-size:2rem;color:#ff5f6d;margin-bottom:8px;"><i class="fa-regular fa-trash-can"></i></div>
+      <h3 style="margin:0 0 6px;">Delete Chat?</h3>
+      <p class="muted" id="wcd-subtitle" style="font-size:0.85rem;margin-bottom:16px;">All messages and media in this chat will be permanently deleted for you and removed from search.</p>
+      <div style="display:flex;gap:10px;">
+        <button type="button" class="btn-glass" id="wcd-cancel" style="flex:1;">Cancel</button>
+        <button type="button" class="btn-primary" id="wcd-confirm" style="flex:1;background:linear-gradient(135deg,#ef4444,#dc2626);">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WAVELY PIN MESSAGE DURATION MODAL (1 Day / 7 Days / 30 Days / Forever) -->
+  <div id="wavely-pin-duration-modal" class="modal-backdrop hidden" style="z-index:1620;">
+    <div class="glass-card modal-card" style="max-width:340px;text-align:center;">
+      <div style="font-size:1.8rem;color:#38bdf8;margin-bottom:8px;"><i class="fa-solid fa-thumbtack"></i></div>
+      <h3 style="margin:0 0 6px;">Pin Message</h3>
+      <p class="muted" style="font-size:0.84rem;margin-bottom:14px;">Choose how long this message stays pinned</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+        <button type="button" class="btn-glass" data-wpin-days="1">1 Day</button>
+        <button type="button" class="btn-glass" data-wpin-days="7">7 Days</button>
+        <button type="button" class="btn-glass" data-wpin-days="30">30 Days</button>
+        <button type="button" class="btn-primary" data-wpin-days="0">Forever</button>
+      </div>
+      <button type="button" class="btn-glass full-width" id="wpin-cancel">Cancel</button>
     </div>
   </div>
 

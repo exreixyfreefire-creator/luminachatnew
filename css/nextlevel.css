@@ -1615,3 +1615,114 @@ body.wavely-splashing .bottom-nav {
   grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)) !important;
   gap: 8px !important;
 }
+
+
+/* === WAVELY v3.2: PRO VIDEO CALL UI, CALL LOG BUBBLES, PIN BANNER & STATUS RING === */
+.nl-call-overlay .nl-call-top,
+.nl-call-overlay .nl-call-controls,
+.nl-call-overlay .nl-video-filters-bar {
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+.nl-call-overlay.controls-hidden .nl-call-top,
+.nl-call-overlay.controls-hidden .nl-call-controls,
+.nl-call-overlay.controls-hidden .nl-video-filters-bar {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.nl-call-local-pip {
+  touch-action: none !important;
+  cursor: grab;
+  z-index: 25 !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.nl-call-local-pip:active {
+  cursor: grabbing;
+}
+.nl-call-video-stage.swapped .nl-call-local-pip {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  left: 0 !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  z-index: 2 !important;
+}
+.nl-call-video-stage.swapped .nl-call-remote-grid {
+  position: fixed !important;
+  width: 112px !important;
+  height: 162px !important;
+  right: 16px !important;
+  top: 76px !important;
+  left: auto !important;
+  bottom: auto !important;
+  border-radius: 16px !important;
+  overflow: hidden !important;
+  border: 2px solid rgba(255, 255, 255, 0.35) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55) !important;
+  z-index: 26 !important;
+  cursor: grab;
+  touch-action: none;
+}
+.wavely-call-log-bubble {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  min-width: 185px;
+  transition: background 0.15s ease;
+}
+.wavely-call-log-bubble:hover {
+  background: rgba(0, 0, 0, 0.26);
+}
+.wavely-call-log-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 224, 168, 0.2);
+  color: #00f0b4;
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+.wavely-call-log-bubble.missed .wavely-call-log-icon {
+  background: rgba(239, 68, 68, 0.22);
+  color: #ff5f6d;
+}
+.wavely-call-log-title {
+  font-weight: 700;
+  font-size: 0.88rem;
+  line-height: 1.2;
+}
+.wavely-call-log-sub {
+  font-size: 0.74rem;
+  opacity: 0.78;
+  margin-top: 2px;
+}
+.chat-avatar-wrap.has-status-ring {
+  cursor: pointer;
+}
+.chat-pinned-bar {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-pinned-unpin-btn {
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.88rem;
+  cursor: pointer;
+  padding: 4px 6px;
+}

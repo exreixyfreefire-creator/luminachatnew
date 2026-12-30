@@ -1230,10 +1230,30 @@ window.LuminaChat = (() => {
     const isChannel = room.type === "channel";
     const iAmSuper = isSuperAdmin(me);
     const editBox = document.getElementById("ri-admin-edit-box");
-    editBox.classList.toggle("hidden", !canEdit);
+    const adminToggleBtn = document.getElementById("ri-admin-toggle-btn");
+    const adminChevron = document.getElementById("ri-admin-chevron");
+    if (editBox) editBox.classList.add("hidden");
+    if (adminChevron) adminChevron.style.transform = "rotate(0deg)";
+    if (adminToggleBtn) {
+      adminToggleBtn.classList.toggle("hidden", !canEdit);
+      adminToggleBtn.onclick = () => {
+        if (!editBox) return;
+        const willOpen = editBox.classList.contains("hidden");
+        editBox.classList.toggle("hidden", !willOpen);
+        if (adminChevron) adminChevron.style.transform = willOpen ? "rotate(180deg)" : "rotate(0deg)";
+      };
+    }
     if (canEdit) {
       document.getElementById("ri-edit-name").value = disp.name;
       document.getElementById("ri-edit-desc").value = room.description || room.pinnedText || "";
+    }
+
+    // Exit Group Button (visible for members of groups)
+    const exitBtn = document.getElementById("ri-exit-group-btn");
+    if (exitBtn) {
+      const canExit = room.type === "group" && me?.uid;
+      exitBtn.classList.toggle("hidden", !canExit);
+      exitBtn.onclick = () => openExitGroupModal(room.id, disp.name);
     }
 
     const rawMembers = Array.isArray(room.members)
@@ -1751,6 +1771,60 @@ window.LuminaChat = (() => {
       const otherUid = getOtherUserIdInDM(rooms[rId]);
       if (otherUid) toggleBlockUser(otherUid);
     });
+    // Wavely v3.2: Confirm Delete Chat, Exit Group (2 options), and Pin Message Duration (1d/7d/30d/Forever)
+    document.getElementById("wcd-cancel")?.addEventListener("click", () => {
+      pendingDeleteRoomId = null;
+      document.getElementById("wavely-confirm-delete-modal")?.classList.add("hidden");
+    });
+    document.getElementById("wcd-confirm")?.addEventListener("click", () => {
+      const rid = pendingDeleteRoomId;
+      pendingDeleteRoomId = null;
+      document.getElementById("wavely-confirm-delete-modal")?.classList.add("hidden");
+      if (rid) performDeleteChatRoom(rid);
+    });
+    document.getElementById("weg-cancel")?.addEventListener("click", () => {
+      pendingExitRoomId = null;
+      document.getElementById("wavely-exit-group-modal")?.classList.add("hidden");
+    });
+    document.getElementById("weg-exit-only")?.addEventListener("click", () => executeExitGroup(false));
+    document.getElementById("weg-exit-delete")?.addEventListener("click", () => executeExitGroup(true));
+
+    let pendingPinMsg = null;
+    document.getElementById("msg-ctx-pin")?.addEventListener("click", () => {
+      const m = contextMsg;
+      closeMsgContextMenu();
+      if (!m || !activeRoomId) return;
+      pendingPinMsg = m;
+      document.getElementById("wavely-pin-duration-modal")?.classList.remove("hidden");
+    });
+    document.getElementById("wpin-cancel")?.addEventListener("click", () => {
+      pendingPinMsg = null;
+      document.getElementById("wavely-pin-duration-modal")?.classList.add("hidden");
+    });
+    document.querySelectorAll("[data-wpin-days]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const days = Number(btn.dataset.wpinDays || 0);
+        const m = pendingPinMsg;
+        pendingPinMsg = null;
+        document.getElementById("wavely-pin-duration-modal")?.classList.add("hidden");
+        if (!m || !activeRoomId || !rooms[activeRoomId]) return;
+        const pinObj = {
+          msgId: m.id,
+          text: m.text || (m.audioUrl ? "Voice message" : m.attachmentName || "Media"),
+          senderName: m.senderName || "User",
+          pinnedAt: Date.now(),
+          expiresAt: days > 0 ? Date.now() + days * 86400000 : null,
+          durationLabel: days > 0 ? `${days} day${days > 1 ? "s" : ""}` : "Forever"
+        };
+        rooms[activeRoomId].pinnedMessage = pinObj;
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+          await window.LuminaFirebase.db.ref(`rooms/${activeRoomId}/pinnedMessage`).set(pinObj).catch(() => {});
+        }
+        renderPinnedMessageBanner(activeRoomId);
+        window.LuminaToast?.(`Message pinned (${pinObj.durationLabel})!`);
+      });
+    });
+
     document.getElementById("cp-delete")?.addEventListener("click", () => {
       const rId = contextRoomId;
       closeChatPreviewMenu();
@@ -2589,6 +2663,10 @@ window.LuminaChat = (() => {
     const nowTs = Date.now();
     clearedAtByRoom[roomId] = nowTs;
     localStorage.setItem(lsKey("lumina_cleared_at"), JSON.stringify(clearedAtByRoom));
+    const _cUid = window.LuminaFirebase.profile?.uid;
+    if (_cUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref(`users/${_cUid}/clearedAt/${roomId}`).set(nowTs).catch(() => {});
+    }
     if (rooms[roomId]) {
       rooms[roomId].lastMessage = "";
       rooms[roomId].lastSenderName = "";
@@ -2601,13 +2679,83 @@ window.LuminaChat = (() => {
     window.LuminaToast?.("Chat cleared!");
   }
 
-  function deleteChatRoom(roomId) {
-    
-    deletedRooms[roomId] = true;
+  let pendingDeleteRoomId = null;
+  let pendingExitRoomId = null;
+
+  function performDeleteChatRoom(roomId, silent = false) {
+    if (!roomId) return;
+    const nowTs = Date.now();
+    clearedAtByRoom[roomId] = nowTs;
+    deletedRooms[roomId] = nowTs;
+    localStorage.setItem(lsKey("lumina_cleared_at"), JSON.stringify(clearedAtByRoom));
     localStorage.setItem(lsKey("lumina_deleted_rooms"), JSON.stringify(deletedRooms));
+    messagesByRoom[roomId] = [];
+    if (rooms[roomId]) {
+      rooms[roomId].lastMessage = "";
+      rooms[roomId].lastSenderName = "";
+      rooms[roomId].lastMessageTs = 0;
+      rooms[roomId].lastMessageAt = 0;
+    }
+    const myUid = window.LuminaFirebase.profile?.uid;
+    if (myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref(`users/${myUid}/clearedAt/${roomId}`).set(nowTs).catch(() => {});
+      window.LuminaFirebase.db.ref(`users/${myUid}/deletedRooms/${roomId}`).set(nowTs).catch(() => {});
+    }
+    scheduleCacheSave();
     if (activeRoomId === roomId) closeRoom();
     renderChatList();
-    window.LuminaToast?.("Chat deleted from your list.");
+    updateGlobalUnreadBadge();
+    if (!silent) window.LuminaToast?.("Chat & all messages permanently deleted for you.");
+  }
+
+  function deleteChatRoom(roomId, skipConfirm = false) {
+    if (!roomId) return;
+    if (skipConfirm) {
+      performDeleteChatRoom(roomId);
+      return;
+    }
+    pendingDeleteRoomId = roomId;
+    const r = rooms[roomId];
+    const dispName = r ? getRoomDisplayInfo(r).name : "this chat";
+    const sub = document.getElementById("wcd-subtitle");
+    if (sub) sub.textContent = `Delete "${dispName}" and all its messages for you? Deleted messages will also be removed from search.`;
+    document.getElementById("wavely-confirm-delete-modal")?.classList.remove("hidden");
+  }
+
+  function openExitGroupModal(roomId, groupName) {
+    pendingExitRoomId = roomId;
+    const sub = document.getElementById("weg-subtitle");
+    if (sub) sub.textContent = `Choose how you want to leave "${groupName || "this group"}".`;
+    document.getElementById("wavely-exit-group-modal")?.classList.remove("hidden");
+  }
+
+  async function executeExitGroup(alsoDelete) {
+    const roomId = pendingExitRoomId;
+    pendingExitRoomId = null;
+    document.getElementById("wavely-exit-group-modal")?.classList.add("hidden");
+    document.getElementById("room-info-modal")?.classList.add("hidden");
+    if (!roomId) return;
+    const myUid = window.LuminaFirebase.profile?.uid;
+    if (myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      await window.LuminaFirebase.db.ref(`rooms/${roomId}/members/${myUid}`).remove().catch(() => {});
+      await window.LuminaFirebase.db.ref(`rooms/${roomId}/admins/${myUid}`).remove().catch(() => {});
+    }
+    if (rooms[roomId]) {
+      if (Array.isArray(rooms[roomId].members)) {
+        rooms[roomId].members = rooms[roomId].members.filter((u) => u !== myUid);
+      } else if (rooms[roomId].members && typeof rooms[roomId].members === "object") {
+        delete rooms[roomId].members[myUid];
+      }
+      if (rooms[roomId].admins) delete rooms[roomId].admins[myUid];
+    }
+    if (alsoDelete) {
+      performDeleteChatRoom(roomId, true);
+      window.LuminaToast?.("Exited & deleted group for you.");
+    } else {
+      if (activeRoomId === roomId) closeRoom();
+      renderChatList();
+      window.LuminaToast?.("You exited the group.");
+    }
   }
 
   async function toggleBlockUser(otherUid) {
@@ -2875,9 +3023,16 @@ window.LuminaChat = (() => {
           <div class="chat-avatar-wrap ${(() => {
             if (!isDmRoom(r, r.id)) return "";
             const oUid = getOtherUserIdInDM(r);
-            const hasSt = oUid && statusesList.some((s) => s.uid === oUid && (Date.now() - Number(s.ts || 0)) < 86400000);
-            return hasSt ? "has-status-ring" : "";
-          })()}">
+            const myUidR = window.LuminaFirebase.profile?.uid;
+            let viewedLocal = {};
+            try { viewedLocal = JSON.parse(localStorage.getItem(lsKey("wavely_viewed_statuses")) || "{}"); } catch (_) {}
+            const hasUnviewed = oUid && statusesList.some((s) => {
+              if (s.uid !== oUid || (Date.now() - Number(s.ts || 0)) >= 86400000) return false;
+              const viewedFb = !!(s.viewers && myUidR && s.viewers[myUidR]);
+              return !viewedFb && !viewedLocal[s.id];
+            });
+            return hasUnviewed ? "has-status-ring" : "";
+          })()}" ${isDmRoom(r, r.id) ? `data-status-ring-uid="${getOtherUserIdInDM(r) || ""}"` : ""}>
             <img class="chat-avatar" src="${disp.dp}" alt="${escapeHtml(disp.name)}" />
             ${(() => {
               if (!isDmRoom(r, r.id)) return "";
@@ -2901,6 +3056,22 @@ window.LuminaChat = (() => {
         </div>
       `;
     }).join("");
+
+    container.querySelectorAll(".chat-avatar-wrap.has-status-ring[data-status-ring-uid]").forEach((ringEl) => {
+      ringEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const stUid = ringEl.dataset.statusRingUid;
+        if (!stUid) return;
+        const userStatuses = statusesList.filter((s) => s.uid === stUid && (Date.now() - Number(s.ts || 0)) < 86400000);
+        if (userStatuses.length) {
+          activeStatusGroups = [userStatuses];
+          activeStatusGroupIdx = 0;
+          activeStatusQueue = userStatuses;
+          activeStatusIdx = 0;
+          openStatusViewer(userStatuses[0].id);
+        }
+      });
+    });
 
     container.querySelectorAll(".chat-item").forEach((el) => {
       const roomId = el.dataset.roomId;
@@ -3078,20 +3249,74 @@ window.LuminaChat = (() => {
 
     document.getElementById("active-room-verified").classList.toggle("hidden", !room.verified);
 
-    const pinnedBar = document.getElementById("chat-pinned-bar");
-    const desc = room.description || room.pinnedText;
-    if (desc) {
-      document.getElementById("chat-pinned-text").textContent = desc;
-      pinnedBar.classList.remove("hidden");
-    } else {
-      pinnedBar.classList.add("hidden");
-    }
+    renderPinnedMessageBanner(roomId);
 
     refreshActiveRoomHeader();
     updateMuteIcon();
     renderMessages(roomId, true);
     markRoomAsRead(roomId);
     window.LuminaApp?.updateBackButton?.();
+  }
+
+  function renderPinnedMessageBanner(roomId) {
+    const pinnedBar = document.getElementById("chat-pinned-bar");
+    const pinnedTxt = document.getElementById("chat-pinned-text");
+    if (!pinnedBar || !pinnedTxt) return;
+    const room = rooms[roomId];
+    if (!room) { pinnedBar.classList.add("hidden"); return; }
+
+    let pm = room.pinnedMessage;
+    if (pm && pm.expiresAt && Date.now() > Number(pm.expiresAt)) {
+      pm = null;
+      room.pinnedMessage = null;
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        window.LuminaFirebase.db.ref(`rooms/${roomId}/pinnedMessage`).remove().catch(() => {});
+      }
+    }
+
+    if (pm) {
+      pinnedTxt.textContent = `${pm.senderName ? pm.senderName + ": " : ""}${pm.text || "Pinned message"}`;
+      pinnedBar.classList.remove("hidden");
+      pinnedBar.onclick = (e) => {
+        if (e.target.closest(".chat-pinned-unpin-btn")) return;
+        const el = document.querySelector(`.msg-bubble[data-msg-id="${pm.msgId}"]`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.style.outline = "2px solid var(--accent)";
+          setTimeout(() => { el.style.outline = ""; }, 1800);
+        }
+      };
+      let unpinBtn = pinnedBar.querySelector(".chat-pinned-unpin-btn");
+      if (!unpinBtn) {
+        unpinBtn = document.createElement("button");
+        unpinBtn.type = "button";
+        unpinBtn.className = "chat-pinned-unpin-btn";
+        unpinBtn.title = "Unpin message";
+        unpinBtn.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+        pinnedBar.appendChild(unpinBtn);
+      }
+      unpinBtn.style.display = "inline-flex";
+      unpinBtn.onclick = async (e) => {
+        e.stopPropagation();
+        room.pinnedMessage = null;
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+          await window.LuminaFirebase.db.ref(`rooms/${roomId}/pinnedMessage`).remove().catch(() => {});
+        }
+        renderPinnedMessageBanner(roomId);
+        window.LuminaToast?.("Message unpinned.");
+      };
+    } else {
+      const desc = room.type !== "dm" ? (room.description || room.pinnedText) : "";
+      if (desc) {
+        pinnedTxt.textContent = desc;
+        pinnedBar.classList.remove("hidden");
+        const unpinBtn = pinnedBar.querySelector(".chat-pinned-unpin-btn");
+        if (unpinBtn) unpinBtn.style.display = "none";
+        pinnedBar.onclick = () => openRoomInfoModal(room);
+      } else {
+        pinnedBar.classList.add("hidden");
+      }
+    }
   }
 
   function closeRoom() {
@@ -3402,7 +3627,25 @@ window.LuminaChat = (() => {
             ${m.forwarded ? '<div class="forwarded-tag"><i class="fa-solid fa-share"></i> Forwarded</div>' : ""}
             <div class="msg-sender" data-profile-uid="${m.senderId}">${escapeHtml(m.senderName || "Student")}</div>
             ${m.replyTo ? `<div class="msg-reply-quote"><strong>${escapeHtml(m.replyTo.senderName)}</strong><div>${escapeHtml(m.replyTo.text)}</div></div>` : ""}
-            ${formattedText ? `<div class="msg-text">${formattedText}</div>` : ""}
+            ${m.callLog ? (() => {
+              const cl = m.callLog;
+              const isVid = cl.callType === "video";
+              const isMissed = cl.status === "missed" || cl.status === "no_answer" || cl.status === "declined";
+              const dur = Number(cl.durationSec || 0);
+              const durStr = dur > 0 ? `${String(Math.floor(dur / 60)).padStart(2, "0")}:${String(dur % 60).padStart(2, "0")}` : "";
+              const title = isMissed
+                ? (isVid ? "Missed Video Call" : "Missed Voice Call")
+                : (isVid ? "Video Call" : "Voice Call");
+              const sub = isMissed ? "Tap to call back" : (durStr ? `Duration: ${durStr} • Tap to call again` : "Tap to call again");
+              const cbUid = cl.callerId === myUid ? (cl.targetUid || "") : (cl.callerId || "");
+              return `<div class="wavely-call-log-bubble ${isMissed ? "missed" : ""}" data-call-back-uid="${escapeHtml(cbUid)}" data-call-back-type="${isVid ? "video" : "voice"}" data-call-back-room="${escapeHtml(cl.isGroup ? roomId : "")}">
+                <div class="wavely-call-log-icon"><i class="fa-solid ${isVid ? "fa-video" : "fa-phone"}"></i></div>
+                <div>
+                  <div class="wavely-call-log-title">${title}</div>
+                  <div class="wavely-call-log-sub">${sub}</div>
+                </div>
+              </div>`;
+            })() : (formattedText ? `<div class="msg-text">${formattedText}</div>` : "")}
             ${mediaHtml}
             ${reactionsHtml}
             <div class="msg-meta">
@@ -3436,6 +3679,21 @@ window.LuminaChat = (() => {
     });
 
     listEl.innerHTML = htmlParts.join("");
+    listEl.querySelectorAll(".wavely-call-log-bubble").forEach((cb) => {
+      cb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const cType = cb.dataset.callBackType || "voice";
+        const gRoomId = cb.dataset.callBackRoom;
+        if (gRoomId && rooms[gRoomId]) {
+          window.LuminaCalls?.startGroupCall?.(rooms[gRoomId], cType);
+          return;
+        }
+        const uid = cb.dataset.callBackUid || getOtherUserIdInDM(rooms[roomId]);
+        const target = uid ? (usersDirectory[uid] || { uid, name: getRoomDisplayInfo(rooms[roomId]).name, dp: getRoomDisplayInfo(rooms[roomId]).dp }) : null;
+        if (target?.uid) window.LuminaCalls?.startCall?.(target, cType);
+      });
+    });
+
     listEl.querySelectorAll("[data-retry-upload]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -6114,6 +6372,8 @@ window.LuminaChat = (() => {
     uploadFileToR2,
     syncMyAvatarToRooms,
     getUsersDirectory: () => usersDirectory,
+    getActiveRoom: () => (activeRoomId ? rooms[activeRoomId] : null),
+    isRoomDeleted: (rid) => !!deletedRooms[rid],
     getMyContacts: () => myContacts,
     getActiveRoom: () => (activeRoomId ? rooms[activeRoomId] : null),
     getActivePeerUid: () => {

@@ -830,10 +830,18 @@ window.LuminaApp = (() => {
     if (!document.getElementById("video-player-modal").classList.contains("hidden")) {
       window.LuminaVideoPlayer?.close?.(); return;
     }
+    const aiShell = document.getElementById("lai-shell");
+    if (aiShell && aiShell.classList.contains("open")) {
+      document.getElementById("lai-back-lumina")?.click();
+      return;
+    }
     const openBackdrop = [
-      "vpn-popup-modal", "room-info-modal", "msg-context-overlay", "chat-preview-overlay",
-      "msg-info-modal", "forward-modal", "user-profile-modal", "status-viewer-modal",
-      "status-composer-modal", "new-chat-modal", "admin-lock-modal", "trilingual-info-modal", "phy-books-modal", "lesson-tutes-modal"
+      "wavely-confirm-delete-modal", "wavely-exit-group-modal", "wavely-pin-duration-modal",
+      "nl-pin-duration-modal", "nl-privacy-picker-modal", "wavely-create-room-modal",
+      "nl-rich-profile-modal", "vpn-popup-modal", "room-info-modal", "msg-context-overlay",
+      "chat-preview-overlay", "msg-info-modal", "forward-modal", "user-profile-modal",
+      "status-viewer-modal", "status-composer-modal", "new-chat-modal", "admin-lock-modal",
+      "trilingual-info-modal", "phy-books-modal", "lesson-tutes-modal"
     ].find((id) => !document.getElementById(id)?.classList.contains("hidden"));
     if (openBackdrop) {
       if (openBackdrop === "status-viewer-modal" && window.LuminaChat?.closeStatusViewerClean) {
@@ -1069,18 +1077,7 @@ window.LuminaApp = (() => {
       setTimeout(() => ripple.remove(), 550);
     });
 
-    let swipeStartX = 0;
-    let swipeStartY = 0;
-    document.addEventListener("touchstart", (e) => {
-      swipeStartX = e.touches[0].clientX;
-      swipeStartY = e.touches[0].clientY;
-    }, { passive: true });
-    document.addEventListener("touchend", (e) => {
-      if (swipeStartX > 30) return;
-      const dx = e.changedTouches[0].clientX - swipeStartX;
-      const dy = Math.abs(e.changedTouches[0].clientY - swipeStartY);
-      if (dx > 65 && dy < 50) handleAppleBack();
-    }, { passive: true });
+    // Unified smooth swipe & back navigation handled by Wavely v3.2 Gesture Controller below.
 
     window.addEventListener("popstate", () => handleAppleBack());
   }
@@ -2924,6 +2921,7 @@ window.LuminaApp = (() => {
     saveUiColor,
     switchView,
     updateBackButton,
+    handleAppleBack,
     openOnboardingModal,
     onAccountSwitched,
     renderAccountSwitcher,
@@ -3130,24 +3128,24 @@ document.addEventListener("click", (e) => {
   });
 })();
 
-// === Wavely Horizontal Swipe Navigation Between Bottom-Nav Tabs (Exact 5-Tab Order + Edge Back Guard) ===
+// === Wavely v3.2 Unified Zero-Lag Swipe Navigation & Universal Smooth Back Gesture ===
 (function () {
-  // Exact left-to-right order matching .bottom-nav buttons:
+  // Exact bottom-nav order left -> right:
   // Status | Chats (messages) | Calls | Settings | Wavely AI (lumina-ai)
   const TAB_ORDER = ["status", "messages", "calls", "settings", "lumina-ai"];
-  let sx = 0, sy = 0, tracking = false;
+  let sx = 0, sy = 0, st = 0, tracking = false, startedOnMsgBubble = false;
 
   document.addEventListener("touchstart", (e) => {
     if (e.touches.length !== 1) return;
-    const x = e.touches[0].clientX;
-    // Preserve iOS/Android edge swipe-back gesture (ignore touches within 28px of left/right screen edge)
-    if (x < 28 || x > (window.innerWidth - 28)) return;
-    // Ignore when inside an open chat room, any open modal, lightbox, or horizontal scroller
-    if (window.LuminaChat?.isRoomOpen?.()) return;
-    if (document.querySelector(".modal-backdrop:not(.hidden), .lightbox-overlay:not(.hidden), #wavely-call-overlay:not(.hidden)")) return;
-    if (e.target.closest?.(".chat-filters, .nl-profile-tabs, .wa-album-strip, .tg-tabs-bar, input, textarea, select")) return;
-    sx = x;
+    // Never hijack drags on video call PiP, sliders, inputs, or horizontal chip bars
+    if (e.target.closest?.("#nl-call-overlay, #nl-floating-video-pip, .chat-filters, .nl-profile-tabs, .wa-album-strip, .tg-tabs-bar, input, textarea, select, [contenteditable]")) {
+      tracking = false;
+      return;
+    }
+    sx = e.touches[0].clientX;
     sy = e.touches[0].clientY;
+    st = Date.now();
+    startedOnMsgBubble = !!e.target.closest?.(".msg-bubble");
     tracking = true;
   }, { passive: true });
 
@@ -3158,11 +3156,34 @@ document.addEventListener("click", (e) => {
     if (!t) return;
     const dx = t.clientX - sx;
     const dy = t.clientY - sy;
-    // Require clear horizontal swipe (dx >= 70px and mostly horizontal)
-    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.55) return;
+    const dt = Date.now() - st;
+    if (dt > 900) return; // Ignore slow drags
+    if (Math.abs(dx) < 58 || Math.abs(dy) > Math.abs(dx) * 0.62) return;
 
     const aiShell = document.getElementById("lai-shell");
     const isAiOpen = !!(aiShell && aiShell.classList.contains("open"));
+    const hasOpenModal = !!document.querySelector(".modal-backdrop:not(.hidden), .lightbox-overlay:not(.hidden), .ios-context-overlay:not(.hidden)");
+    const isRoomOpen = !!window.LuminaChat?.isRoomOpen?.();
+
+    // 1. UNIVERSAL SMOOTH BACK GESTURE (Swipe Left -> Right, dx > 0)
+    // Inside an open modal or an open chat room: swipe right smoothly goes back!
+    if (hasOpenModal) {
+      if (dx > 58) {
+        window.LuminaApp?.handleAppleBack?.();
+      }
+      return;
+    }
+    if (isRoomOpen) {
+      // Allow swipe-right to close chat room (if not swiping a message bubble to reply, OR if started near left 60px)
+      if (dx > 58 && (!startedOnMsgBubble || sx < 64)) {
+        window.LuminaChat?.closeRoom?.();
+      }
+      return;
+    }
+
+    // 2. EXACT 1-TAB SWIPE NAVIGATION BETWEEN ALL 5 TABS
+    // Swipe Left (dx < 0, finger right->left): Status -> Chats -> Calls -> Settings -> Wavely AI
+    // Swipe Right (dx > 0, finger left->right): Wavely AI -> Settings -> Calls -> Chats -> Status
     let curTab = "messages";
     if (isAiOpen) {
       curTab = "lumina-ai";
@@ -3173,8 +3194,6 @@ document.addEventListener("click", (e) => {
     const idx = TAB_ORDER.indexOf(curTab);
     if (idx < 0) return;
 
-    // Finger right->left (dx < 0, swipe left) moves strictly to the RIGHT tab: Status -> Chats -> Calls -> Settings -> Wavely AI
-    // Finger left->right (dx > 0, swipe right) moves strictly to the LEFT tab: Wavely AI -> Settings -> Calls -> Chats -> Status
     const nextIdx = dx < 0 ? idx + 1 : idx - 1;
     if (nextIdx < 0 || nextIdx >= TAB_ORDER.length) return;
     const nextTab = TAB_ORDER[nextIdx];
