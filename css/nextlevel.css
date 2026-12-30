@@ -2478,3 +2478,154 @@ body.wavely-splashing .bottom-nav {
   white-space: nowrap !important;
   flex-shrink: 0 !important;
 }
+
+
+/* === Wavely v4.0: 3-Tab Liquid Glass Add to Call Modal === */
+.nl-addcall-modal {
+  padding: 18px 16px 16px;
+}
+.nl-addcall-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.nl-addcall-tab {
+  border: none;
+  background: transparent;
+  color: rgba(226, 232, 240, 0.78);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 8px 4px;
+  border-radius: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+.nl-addcall-tab.active {
+  background: linear-gradient(135deg, rgba(0, 224, 168, 0.28), rgba(16, 185, 129, 0.34));
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(0, 224, 168, 0.22);
+}
+.nl-addcall-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.nl-addcall-search-wrap.hidden {
+  display: none !important;
+}
+.nl-addcall-search-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 40px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.nl-addcall-search-box i {
+  color: rgba(226, 232, 240, 0.6);
+  font-size: 0.84rem;
+}
+.nl-addcall-search-box input {
+  flex: 1;
+  width: 100%;
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  color: #f8fafc !important;
+  font-size: 0.88rem;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+.nl-addcall-search-box input::placeholder {
+  color: rgba(203, 213, 225, 0.55);
+}
+.nl-addcall-find-btn {
+  height: 40px;
+  padding: 0 15px !important;
+  border-radius: 13px !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.nl-addcall-results {
+  max-height: 290px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+.nl-addcall-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.nl-addcall-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.nl-addcall-meta {
+  flex: 1;
+  min-width: 0;
+}
+.nl-addcall-name {
+  font-weight: 700;
+  color: #f8fafc;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nl-addcall-sub {
+  font-size: 0.75rem;
+  color: rgba(203, 213, 225, 0.7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nl-addcall-ring-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 8px 14px;
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+.nl-addcall-ring-btn:active {
+  transform: scale(0.95);
+}
+.nl-addcall-ring-btn.ringed,
+.nl-addcall-ring-btn:disabled {
+  background: rgba(255, 255, 255, 0.12);
+  color: #86efac;
+  cursor: default;
+}
+.nl-addcall-empty {
+  text-align: center;
+  padding: 24px 12px;
+  font-size: 0.84rem;
+  color: rgba(203, 213, 225, 0.72);
+}

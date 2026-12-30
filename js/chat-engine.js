@@ -4140,7 +4140,7 @@ window.LuminaChat = (() => {
               const sub = showAsMissed
                 ? "Tap to call back"
                 : (durStr ? `Duration: ${durStr}` : (isOutgoingCaller && rawMissed ? "No answer" : "Tap to call again"));
-              const cbUid = isOutgoingCaller ? (cl.targetUid || "") : (cl.callerId || "");
+              let cbUid = isOutgoingCaller ? (cl.targetUid || "") : (cl.callerId || ""); if (!cbUid || cbUid === myUid) cbUid = getOtherUserIdInDM(rooms[roomId]) || "";
               return `<div class="wavely-call-log-bubble ${showAsMissed ? "missed" : ""}" data-call-back-uid="${escapeHtml(cbUid)}" data-call-back-type="${isVid ? "video" : "voice"}" data-call-back-room="${escapeHtml(cl.isGroup ? roomId : "")}">
                 <div class="wavely-call-log-icon"><i class="fa-solid ${isVid ? "fa-video" : "fa-phone"}"></i></div>
                 <div>
@@ -4191,7 +4191,7 @@ window.LuminaChat = (() => {
           window.LuminaCalls?.startGroupCall?.(rooms[gRoomId], cType);
           return;
         }
-        const uid = cb.dataset.callBackUid || getOtherUserIdInDM(rooms[roomId]);
+        let uid = cb.dataset.callBackUid || ""; const _curMyUid = window.LuminaFirebase?.auth?.currentUser?.uid || window.LuminaFirebase?.profile?.uid || ""; if (!uid || uid === _curMyUid) uid = getOtherUserIdInDM(rooms[roomId]) || "";
         const target = uid ? (usersDirectory[uid] || { uid, name: getRoomDisplayInfo(rooms[roomId]).name, dp: getRoomDisplayInfo(rooms[roomId]).dp }) : null;
         if (target?.uid) window.LuminaCalls?.startCall?.(target, cType);
       });
@@ -7033,6 +7033,45 @@ window.LuminaChat = (() => {
       }
       renderChatList();
       if (activeRoomId === roomId) refreshActiveRoomHeader();
+    },
+    getCallCandidateLists: () => {
+      const meUid = window.LuminaFirebase?.auth?.currentUser?.uid || window.LuminaFirebase?.profile?.uid || "";
+      const recentMap = new Map();
+      const sortedRooms = Object.values(rooms || {})
+        .filter((r) => r && r.type === "dm")
+        .sort((a, b) => Number(b.lastMessageAt || b.lastMessageTs || 0) - Number(a.lastMessageAt || a.lastMessageTs || 0));
+      sortedRooms.forEach((r) => {
+        const otherUid = getOtherUserIdInDM(r);
+        if (!otherUid || otherUid === meUid || recentMap.has(otherUid)) return;
+        const u = usersDirectory[otherUid] || {};
+        const info = getRoomDisplayInfo(r);
+        recentMap.set(otherUid, {
+          uid: otherUid,
+          name: getContactDisplayName(otherUid, u.name || info.name || "User"),
+          username: u.username || "",
+          phone: u.phone || "",
+          dp: u.dp || info.dp || "./assets/wavely-logo.png",
+        });
+      });
+
+      const contactsMap = new Map();
+      Object.keys(myContacts || {}).forEach((uid) => {
+        if (!uid || uid === meUid || contactsMap.has(uid)) return;
+        const u = usersDirectory[uid] || {};
+        const c = myContacts[uid] || {};
+        contactsMap.set(uid, {
+          uid,
+          name: getContactDisplayName(uid, c.name || u.name || "Contact"),
+          username: u.username || c.username || "",
+          phone: u.phone || c.phone || "",
+          dp: u.dp || c.dp || "./assets/wavely-logo.png",
+        });
+      });
+
+      return {
+        recent: Array.from(recentMap.values()),
+        contacts: Array.from(contactsMap.values()).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))),
+      };
     },
     addCustomStickerFromUrl: async (imgUrl) => {
       try {
