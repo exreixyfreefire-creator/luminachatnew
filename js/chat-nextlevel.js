@@ -470,86 +470,197 @@
     const db = getDb();
     const myUid = getMyUid();
 
-    // Respect user's Privacy Settings (Everyone / My Contacts / Never Share With + Blocked)
-    const privacy = userObj.privacy || {};
-    const isBlockedByTarget = !!(userObj.blockedUsers && userObj.blockedUsers[myUid]);
+    $("nl-rp-more-sheet")?.classList.add("hidden");
+
+    let privacy = userObj.privacy || {};
+    let isBlockedByTarget = false;
+    if (db && userObj.uid && userObj.uid !== myUid) {
+      try {
+        const [uSnap, bSnap] = await Promise.all([
+          db.ref(`users/${userObj.uid}`).once("value"),
+          db.ref(`users/${userObj.uid}/blockedUsers/${myUid}`).once("value"),
+        ]);
+        if (uSnap.val()) userObj = { ...userObj, ...uSnap.val(), uid: userObj.uid };
+        privacy = userObj.privacy || {};
+        isBlockedByTarget = !!bSnap.val();
+      } catch (_) {}
+    }
+
     const canSee = (field) => {
       if (userObj.uid === myUid) return true;
       if (isBlockedByTarget) return false;
+      if (typeof window.WavelyCanSeePrivacy === "function" && !window.WavelyCanSeePrivacy(userObj, field)) return false;
       const rule = privacy[field] || { scope: "everyone", neverShareWith: {} };
       if (rule.neverShareWith && rule.neverShareWith[myUid]) return false;
       return true;
     };
 
-    if ($("nl-rp-dp")) $("nl-rp-dp").src = canSee("profilePhoto") ? (userObj.dp || "./assets/wavely-logo.png") : "./assets/wavely-logo.png";
-    if ($("nl-rp-name")) $("nl-rp-name").textContent = userObj.name || "User";
+    const dispName = userObj.name || "Wavely User";
+    const avatarSrc = canSee("profilePhoto")
+      ? (window.WavelyAvatar ? window.WavelyAvatar(userObj.dp, dispName, userObj.uid) : (userObj.dp || "./assets/wavely-logo.png"))
+      : (window.WavelyAvatar ? window.WavelyAvatar("", dispName, userObj.uid) : "./assets/wavely-logo.png");
+
+    if ($("nl-rp-dp")) $("nl-rp-dp").src = avatarSrc;
+    if ($("nl-rp-name")) $("nl-rp-name").textContent = dispName;
     if ($("nl-rp-lastseen")) {
       $("nl-rp-lastseen").textContent = canSee("lastSeen")
-        ? (userObj.online ? "Online" : formatExactLastSeen(userObj.lastSeen))
+        ? (userObj.online ? "online" : formatExactLastSeen(userObj.lastSeen))
         : "";
     }
     if ($("nl-rp-phone")) $("nl-rp-phone").textContent = userObj.hidePhone ? "Hidden" : (userObj.phone || "Not set");
-    if ($("nl-rp-username")) $("nl-rp-username").textContent = userObj.username ? `@${userObj.username.replace(/^@/, "")}` : "";
-    if ($("nl-rp-bio")) $("nl-rp-bio").textContent = canSee("bio") ? ((userObj.bio && !/A\/L/i.test(userObj.bio)) ? userObj.bio : "Hello, I'm feeling loved on Wavely.") : "Hidden by privacy settings";
+    if ($("nl-rp-username")) $("nl-rp-username").textContent = userObj.username ? `@${userObj.username.replace(/^@/, "")}` : "Not set";
+    const handleShareContact = () => {
+      const uname = (userObj.username || "").replace(/^@/, "").trim();
+      const base = "https://exreixyfreefire-creator.github.io/luminachatnew/";
+      const link = uname ? `${base}?chat=@${encodeURIComponent(uname)}` : base;
+      const msg = `Hey, "${dispName}" is on Wavely! Tap to chat: ${link}`;
+      $("nl-rp-more-sheet")?.classList.add("hidden");
+      window.WavelyShareText?.(dispName, msg, link);
+    };
+    if ($("nl-rp-share-btn")) $("nl-rp-share-btn").onclick = handleShareContact;
+    if ($("nl-rp-share-tile-btn")) $("nl-rp-share-tile-btn").onclick = handleShareContact;
+
+    if ($("nl-rp-bio")) {
+      const cleanBio = (userObj.bio && !/A\/L/i.test(userObj.bio)) ? userObj.bio : "Hello, I'm feeling loved on Wavely.";
+      $("nl-rp-bio").textContent = canSee("bio") ? cleanBio : "Hidden by privacy settings";
+    }
+
+    const targetRoomId = roomId || window.LuminaChat?.getActiveRoomId?.() || (myUid && userObj.uid ? (myUid === userObj.uid ? `dm_${myUid}_self` : ["dm", ...[myUid, userObj.uid].sort()].join("_")) : null);
 
     $("nl-rp-call-btn").onclick = () => { modal.classList.add("hidden"); window.LuminaCalls?.startCall(userObj, "voice"); };
     $("nl-rp-video-btn").onclick = () => { modal.classList.add("hidden"); window.LuminaCalls?.startCall(userObj, "video"); };
-    $("nl-rp-block-btn").onclick = () => toggleBlockUser(userObj, roomId);
+    $("nl-rp-mute-btn").onclick = () => {
+      document.getElementById("chat-mute-btn")?.click();
+      const lbl = $("nl-rp-mute-label");
+      if (lbl) lbl.textContent = lbl.textContent === "mute" ? "unmute" : "mute";
+    };
+    $("nl-rp-search-btn").onclick = () => {
+      modal.classList.add("hidden");
+      const searchBtn = document.getElementById("chat-search-toggle-btn") || document.getElementById("chat-search-input");
+      searchBtn?.click?.();
+      searchBtn?.focus?.();
+    };
+    $("nl-rp-more-btn").onclick = () => $("nl-rp-more-sheet")?.classList.toggle("hidden");
 
-    // Load shared tabs data from room messages
-    const targetRoomId = roomId || window.LuminaChat?.getActiveRoomId?.();
+    if ($("nl-rp-edit-contact-btn")) {
+      $("nl-rp-edit-contact-btn").onclick = () => window.LuminaChat?.openSaveContactModal?.(userObj);
+    }
+    if ($("nl-rp-send-msg-btn")) {
+      $("nl-rp-send-msg-btn").onclick = () => { modal.classList.add("hidden"); window.LuminaChat?.sendDirectMessageToUser?.(userObj); };
+    }
+    if ($("nl-rp-wall-btn")) {
+      $("nl-rp-wall-btn").onclick = () => { $("nl-rp-more-sheet")?.classList.add("hidden"); $("nl-wallpaper-modal")?.classList.remove("hidden"); };
+    }
+    if ($("nl-rp-clear-chat-btn")) {
+      $("nl-rp-clear-chat-btn").onclick = () => {
+        $("nl-rp-more-sheet")?.classList.add("hidden");
+        document.getElementById("chat-clear-btn")?.click();
+      };
+    }
+    if ($("nl-rp-block-btn")) {
+      $("nl-rp-block-btn").onclick = () => toggleBlockUser(userObj, targetRoomId);
+    }
+
     let msgs = [];
     if (db && targetRoomId) {
-      const mSnap = await db.ref(`messages/${targetRoomId}`).limitToLast(250).once("value");
-      msgs = Object.entries(mSnap.val() || {}).map(([id, m]) => ({ id, ...m })).reverse();
+      try {
+        const mSnap = await db.ref(`messages/${targetRoomId}`).limitToLast(300).once("value");
+        msgs = Object.entries(mSnap.val() || {}).map(([id, m]) => ({ id, ...m })).reverse();
+      } catch (_) {}
     }
-    const starredMap = (db && myUid) ? ((await db.ref(`users/${myUid}/starredMessages/${targetRoomId || "all"}`).once("value")).val() || {}) : {};
-    const commonGroups = [];
-    if (db && userObj.uid) {
-      const rSnap = await db.ref("rooms").once("value");
-      Object.entries(rSnap.val() || {}).forEach(([rid, r]) => {
-        if (r?.type === "group" && r.members?.[myUid] && r.members?.[userObj.uid]) {
-          commonGroups.push({ id: rid, name: r.name || "Group", dp: r.dp || "./assets/wavely-logo.png" });
-        }
-      });
+    let starredMap = {};
+    if (db && myUid && targetRoomId) {
+      try {
+        starredMap = (await db.ref(`users/${myUid}/starredMessages/${targetRoomId}`).once("value")).val() || {};
+      } catch (_) {}
     }
 
+    const isImg = (m) => {
+      const t = String(m.attachmentType || "").toLowerCase();
+      const n = String(m.attachmentName || m.attachmentUrl || "");
+      return !!m.attachmentUrl && (t === "image" || t.startsWith("image/") || /\.(png|jpe?g|webp|gif|heic|bmp)(\?|$)/i.test(n));
+    };
+    const isVid = (m) => {
+      const t = String(m.attachmentType || "").toLowerCase();
+      const n = String(m.attachmentName || m.attachmentUrl || "");
+      return !!m.attachmentUrl && (t === "video" || t.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)(\?|$)/i.test(n));
+    };
+
     const renderTab = (tab) => {
-      document.querySelectorAll(".nl-profile-tab").forEach((t) => t.classList.toggle("active", t.dataset.rptab === tab));
+      document.querySelectorAll(".tg-pill-tabs .nl-profile-tab").forEach((t) => t.classList.toggle("active", t.dataset.rptab === tab));
       const stage = $("nl-rp-tab-content");
       if (!stage) return;
+
       if (tab === "media") {
-        const items = msgs.filter((m) => m.attachmentUrl && (m.attachmentType === "image" || m.attachmentType === "video"));
-        stage.innerHTML = items.length
-          ? `<div class="nl-profile-media-grid">${items.map((m) => m.attachmentType === "video"
-              ? `<video src="${m.attachmentUrl}" muted playsinline onclick="window.open('${m.attachmentUrl}','_blank')"></video>`
-              : `<img src="${m.attachmentUrl}" onclick="window.LuminaLightbox?.open?.('${m.attachmentUrl}')" />`).join("")}</div>`
-          : `<p class="muted" style="text-align:center;padding:18px;font-size:0.82rem;">No shared media yet.</p>`;
-      } else if (tab === "voices") {
-        const items = msgs.filter((m) => m.attachmentUrl && (m.attachmentType === "voice" || m.attachmentType === "audio"));
-        stage.innerHTML = items.length
-          ? items.map((m) => `<div style="padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.08);"><audio controls src="${m.attachmentUrl}" style="width:100%;height:34px;"></audio></div>`).join("")
-          : `<p class="muted" style="text-align:center;padding:18px;font-size:0.82rem;">No shared voice messages.</p>`;
-      } else if (tab === "links") {
-        const urlRe = /https?:\/\/[^\s]+/gi;
-        const links = [];
-        msgs.forEach((m) => { (String(m.text || "").match(urlRe) || []).forEach((u) => links.push(u)); });
-        stage.innerHTML = links.length
-          ? links.map((u) => `<a href="${u}" target="_blank" rel="noopener" style="display:block;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.05);margin-bottom:6px;color:#38bdf8;font-size:0.82rem;word-break:break-all;">${u}</a>`).join("")
-          : `<p class="muted" style="text-align:center;padding:18px;font-size:0.82rem;">No shared links.</p>`;
-      } else if (tab === "groups") {
-        stage.innerHTML = commonGroups.length
-          ? commonGroups.map((g) => `<div class="tg-settings-item" style="padding:8px 4px;"><img src="${g.dp}" style="width:34px;height:34px;border-radius:50%;object-fit:cover;" /><span>${g.name}</span></div>`).join("")
-          : `<p class="muted" style="text-align:center;padding:18px;font-size:0.82rem;">No groups in common.</p>`;
+        const items = msgs.filter((m) => isImg(m) || isVid(m));
+        if (!items.length) {
+          stage.innerHTML = `<p class="muted" style="text-align:center;padding:34px 12px;font-size:0.86rem;">No shared media in this chat yet.</p>`;
+          return;
+        }
+        stage.innerHTML = `<div class="tg-media-grid-3">${items.map((m, idx) => isVid(m)
+          ? `<div class="tg-media-cell" data-tg-media-idx="${idx}"><video src="${m.attachmentUrl}#t=0.1" muted playsinline preload="metadata"></video><span class="tg-media-vid-badge"><i class="fa-solid fa-play"></i> Video</span></div>`
+          : `<div class="tg-media-cell" data-tg-media-idx="${idx}"><img src="${m.attachmentUrl}" loading="lazy" alt="Media" /></div>`
+        ).join("")}</div>`;
+        stage.querySelectorAll("[data-tg-media-idx]").forEach((cell) => {
+          cell.addEventListener("click", () => {
+            const m = items[Number(cell.dataset.tgMediaIdx)];
+            if (!m) return;
+            window.LuminaLightbox?.open?.({
+              items: [{ url: m.attachmentUrl, name: m.attachmentName || (isVid(m) ? "Wavely_Video.mp4" : "Wavely_Photo.jpg"), type: isVid(m) ? "video" : "image" }],
+              index: 0,
+              caption: m.text || "",
+              msg: m
+            });
+          });
+        });
       } else if (tab === "starred") {
         const items = Object.values(starredMap);
         stage.innerHTML = items.length
-          ? items.map((s) => `<div style="padding:9px 11px;border-radius:12px;background:rgba(255,255,255,0.06);margin-bottom:6px;font-size:0.84rem;"><i class="fa-solid fa-star" style="color:#fbbf24;margin-right:6px;"></i>${s.text || "Media message"}</div>`).join("")
-          : `<p class="muted" style="text-align:center;padding:18px;font-size:0.82rem;">No starred messages in this chat.</p>`;
+          ? items.map((s) => `
+            <div class="wavely-pro-row" style="margin-bottom:8px;flex-direction:column;align-items:flex-start;gap:4px;">
+              <div style="font-size:0.74rem;color:var(--accent);font-weight:700;"><i class="fa-solid fa-star" style="color:#fbbf24;"></i> ${(s.senderName || "Message").replace(/</g, "&lt;")}</div>
+              <div style="font-size:0.88rem;color:#fff;word-break:break-word;">${(s.text || (s.attachmentUrl ? "Shared Media" : "Starred message")).replace(/</g, "&lt;")}</div>
+            </div>`).join("")
+          : `<p class="muted" style="text-align:center;padding:34px 12px;font-size:0.86rem;">No starred messages in this chat yet.</p>`;
+      } else if (tab === "files") {
+        const items = msgs.filter((m) => m.attachmentUrl && !isImg(m) && !isVid(m) && !m.audioUrl);
+        stage.innerHTML = items.length
+          ? items.map((m) => `
+            <div class="wavely-pro-row" style="margin-bottom:8px;">
+              <span style="display:flex;align-items:center;gap:10px;min-width:0;">
+                <i class="fa-solid fa-file-lines" style="color:var(--accent);font-size:1.1rem;"></i>
+                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${(m.attachmentName || "Document").replace(/</g, "&lt;")}</span>
+              </span>
+              <button type="button" class="btn-glass sm" onclick="window.LuminaDirectSave?.('${m.attachmentUrl}','${(m.attachmentName || "Wavely_File").replace(/'/g, "")}','file')"><i class="fa-solid fa-download"></i></button>
+            </div>`).join("")
+          : `<p class="muted" style="text-align:center;padding:34px 12px;font-size:0.86rem;">No shared files in this chat yet.</p>`;
+      } else if (tab === "voices") {
+        const items = msgs.filter((m) => m.audioUrl || String(m.attachmentType || "").startsWith("audio/"));
+        stage.innerHTML = items.length
+          ? items.map((m) => `
+            <div class="wavely-pro-row" style="margin-bottom:8px;flex-direction:column;align-items:stretch;gap:6px;">
+              <div style="font-size:0.76rem;color:var(--accent);font-weight:600;">${(m.senderName || "Voice").replace(/</g, "&lt;")}</div>
+              <audio controls src="${m.audioUrl || m.attachmentUrl}" style="width:100%;height:34px;"></audio>
+            </div>`).join("")
+          : `<p class="muted" style="text-align:center;padding:34px 12px;font-size:0.86rem;">No voice messages in this chat yet.</p>`;
+      } else if (tab === "links") {
+        const items = msgs.filter((m) => /(https?:\/\/[^\s]+|www\.[^\s]+)/i.test(m.text || ""));
+        stage.innerHTML = items.length
+          ? items.map((m) => {
+              const match = (m.text || "").match(/(https?:\/\/[^\s]+|www\.[^\s]+)/i);
+              const url = match ? (/^https?:\/\//i.test(match[0]) ? match[0] : "https://" + match[0]) : "#";
+              return `<a class="wavely-pro-row" href="${url}" target="_blank" rel="noopener noreferrer" style="margin-bottom:8px;text-decoration:none;">
+                <span style="display:flex;align-items:center;gap:10px;min-width:0;">
+                  <i class="fa-solid fa-link" style="color:#38bdf8;"></i>
+                  <span class="wavely-link" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${url}</span>
+                </span>
+              </a>`;
+            }).join("")
+          : `<p class="muted" style="text-align:center;padding:34px 12px;font-size:0.86rem;">No shared links in this chat yet.</p>`;
       }
     };
 
-    document.querySelectorAll(".nl-profile-tab").forEach((t) => {
+    document.querySelectorAll(".tg-pill-tabs .nl-profile-tab").forEach((t) => {
       t.onclick = () => renderTab(t.dataset.rptab);
     });
     renderTab("media");
@@ -1357,5 +1468,256 @@
         });
       });
     }, 180);
+  });
+})();
+
+
+// ============================================================
+// WAVELY v3.0 — SHARE HELPER, 2-STEP CONTACT-ONLY GROUP/CHANNEL CREATOR & DEEP LINKS
+// ============================================================
+(function () {
+  window.WavelyShareText = async function (title, text, url) {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: title || "Wavely", text, url });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      window.LuminaToast?.("Share link copied to clipboard!");
+    } catch (_) {
+      prompt("Copy link to share:", text);
+    }
+  };
+
+  // --- 2-Step Contact-Only Group / Channel Creator ---
+  let wcrMode = "group";
+  let wcrSelected = new Set();
+
+  function escHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function renderWcrContacts() {
+    const listEl = document.getElementById("wcr-contacts-list");
+    const cntEl = document.getElementById("wcr-selected-count");
+    if (!listEl) return;
+    if (cntEl) cntEl.textContent = `${wcrSelected.size} selected`;
+
+    const q = (document.getElementById("wcr-member-search")?.value || "").trim().toLowerCase();
+    const cleanQ = q.replace(/^@/, "");
+    const myUid = window.LuminaFirebase?.profile?.uid;
+    const usersDir = window.LuminaChat?.getUsersDirectory?.() || {};
+    const myContacts = window.LuminaChat?.getMyContacts?.() || {};
+
+    // Default to ONLY saved contacts; allow @username search if user types a query
+    const allUsers = Object.values(usersDir).filter((u) => u && u.uid && u.uid !== myUid && u.uid !== "u_admin");
+    const savedOnly = allUsers.filter((u) => !!myContacts[u.uid]);
+    const pool = q ? allUsers : savedOnly;
+
+    const filtered = pool.filter((u) => {
+      if (!q) return true;
+      const alias = (myContacts[u.uid]?.alias || "").toLowerCase();
+      return (
+        alias.includes(q) ||
+        (u.name || "").toLowerCase().includes(q) ||
+        (u.username || "").toLowerCase().includes(cleanQ) ||
+        (!u.hidePhone && (u.phone || "").toLowerCase().includes(q))
+      );
+    }).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="muted" style="text-align:center;padding:18px;font-size:0.84rem;">${
+        q
+          ? "No matching users found."
+          : "No saved contacts yet. You can create with just yourself now, or type a <strong>@username</strong> above to add someone."
+      }</div>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered.map((u) => {
+      const disp = (myContacts[u.uid]?.alias) || u.name || "Wavely User";
+      const av = window.WavelyAvatar ? window.WavelyAvatar(u.dp, disp, u.uid) : (u.dp || "./assets/wavely-logo.png");
+      const sel = wcrSelected.has(u.uid);
+      return `
+        <div class="wcr-contact-row ${sel ? "selected" : ""}" data-wcr-uid="${u.uid}">
+          <img src="${av}" alt="" />
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(disp)}</div>
+            <div class="muted" style="font-size:0.75rem;">@${escHtml(u.username || "user")}</div>
+          </div>
+          <div class="wcr-check-circle"><i class="fa-solid fa-check"></i></div>
+        </div>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll("[data-wcr-uid]").forEach((row) => {
+      row.addEventListener("click", () => {
+        const uid = row.dataset.wcrUid;
+        if (wcrSelected.has(uid)) wcrSelected.delete(uid);
+        else wcrSelected.add(uid);
+        renderWcrContacts();
+      });
+    });
+  }
+
+  function showWcrStep(step) {
+    const s1 = document.getElementById("wcr-step-1");
+    const s2 = document.getElementById("wcr-step-2");
+    const p1 = document.getElementById("wcr-pill-1");
+    const p2 = document.getElementById("wcr-pill-2");
+    if (s1) s1.classList.toggle("hidden", step !== 1);
+    if (s2) s2.classList.toggle("hidden", step !== 2);
+    if (p1) p1.classList.toggle("active", step === 1);
+    if (p2) p2.classList.toggle("active", step === 2);
+    if (step === 2) renderWcrContacts();
+  }
+
+  window.WavelyOpenCreateRoom = function (mode) {
+    wcrMode = mode === "channel" ? "channel" : "group";
+    wcrSelected = new Set();
+    const modal = document.getElementById("wavely-create-room-modal");
+    if (!modal) return;
+    const isCh = wcrMode === "channel";
+    const titleEl = document.getElementById("wcr-title");
+    const nameLbl = document.getElementById("wcr-name-label");
+    const nameIn = document.getElementById("wcr-name-input");
+    const descIn = document.getElementById("wcr-desc-input");
+    const searchIn = document.getElementById("wcr-member-search");
+    const createBtn = document.getElementById("wcr-create-btn");
+
+    if (titleEl) titleEl.innerHTML = isCh ? '<i class="fa-solid fa-bullhorn"></i> New Channel' : '<i class="fa-solid fa-users"></i> New Group';
+    if (nameLbl) nameLbl.textContent = isCh ? "Channel Name *" : "Group Name *";
+    if (nameIn) { nameIn.value = ""; nameIn.placeholder = isCh ? "Enter channel name..." : "Enter group name..."; }
+    if (descIn) { descIn.value = ""; descIn.placeholder = isCh ? "Describe your channel..." : "What is this group about?"; }
+    if (searchIn) searchIn.value = "";
+    if (createBtn) createBtn.innerHTML = isCh ? '<i class="fa-solid fa-check"></i> Create Channel' : '<i class="fa-solid fa-check"></i> Create Group';
+
+    showWcrStep(1);
+    modal.classList.remove("hidden");
+    setTimeout(() => nameIn?.focus(), 80);
+  };
+
+  function bindWcrEvents() {
+    document.getElementById("wcr-close-btn")?.addEventListener("click", () => {
+      document.getElementById("wavely-create-room-modal")?.classList.add("hidden");
+    });
+    document.getElementById("wcr-next-btn")?.addEventListener("click", () => {
+      const name = (document.getElementById("wcr-name-input")?.value || "").trim();
+      if (!name) {
+        window.LuminaToast?.(`Please enter a ${wcrMode === "channel" ? "channel" : "group"} name.`);
+        document.getElementById("wcr-name-input")?.focus();
+        return;
+      }
+      showWcrStep(2);
+    });
+    document.getElementById("wcr-back-btn")?.addEventListener("click", () => showWcrStep(1));
+    document.getElementById("wcr-member-search")?.addEventListener("input", renderWcrContacts);
+    document.getElementById("wcr-create-btn")?.addEventListener("click", async () => {
+      const name = (document.getElementById("wcr-name-input")?.value || "").trim();
+      const desc = (document.getElementById("wcr-desc-input")?.value || "").trim();
+      const myUid = window.LuminaFirebase?.profile?.uid;
+      if (!name || !myUid) return;
+
+      const btn = document.getElementById("wcr-create-btn");
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Creating...'; }
+
+      try {
+        const isCh = wcrMode === "channel";
+        const id = (isCh ? "ch_" : "grp_") + Date.now();
+        const membersMap = { [myUid]: true };
+        wcrSelected.forEach((uid) => { if (uid) membersMap[uid] = true; });
+        const adminsMap = { [myUid]: true };
+
+        const roomData = {
+          id,
+          name,
+          type: isCh ? "channel" : "group",
+          dp: "",
+          cover: "",
+          description: desc || (isCh ? "Wavely Channel" : "Wavely Group"),
+          createdBy: myUid,
+          admins: adminsMap,
+          members: membersMap,
+          createdAt: Date.now(),
+          lastMessage: "",
+          lastMessageAt: Date.now()
+        };
+
+        if (window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+          await window.LuminaFirebase.db.ref(`rooms/${id}`).set(roomData);
+        }
+        window.LuminaChat?.registerRoomLocal?.(roomData);
+        document.getElementById("wavely-create-room-modal")?.classList.add("hidden");
+        window.LuminaChat?.openRoomById?.(id);
+        window.LuminaToast?.(`${isCh ? "Channel" : "Group"} "${name}" created!`);
+      } catch (err) {
+        window.LuminaToast?.(`Could not create: ${err?.message || "Please retry"}`);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = wcrMode === "channel" ? '<i class="fa-solid fa-check"></i> Create Channel' : '<i class="fa-solid fa-check"></i> Create Group';
+        }
+      }
+    });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindWcrEvents);
+  else bindWcrEvents();
+
+  // --- Deep-Link Handler: ?chat=@username and ?join=<roomId> ---
+  let deepLinkHandled = false;
+  window.LuminaFirebase?.onReady?.(async (user, prof) => {
+    if (deepLinkHandled || !prof?.uid) return;
+    const params = new URLSearchParams(window.location.search);
+    const chatParam = (params.get("chat") || "").trim();
+    const joinParam = (params.get("join") || "").trim();
+    if (!chatParam && !joinParam) return;
+    deepLinkHandled = true;
+
+    // Clean URL query params cleanly so reload doesn't re-trigger
+    try {
+      const cleanUrl = window.location.origin + window.location.pathname;
+      window.history.replaceState({}, document.title, cleanUrl);
+    } catch (_) {}
+
+    const db = window.LuminaFirebase?.db;
+    if (!db) return;
+
+    if (chatParam) {
+      const cleanUname = chatParam.replace(/^@/, "").toLowerCase();
+      try {
+        const snap = await db.ref("users").once("value");
+        const all = snap.val() || {};
+        const hit = Object.entries(all).find(([, u]) => u && String(u.username || "").replace(/^@/, "").toLowerCase() === cleanUname);
+        if (hit) {
+          const [uid, u] = hit;
+          setTimeout(() => {
+            window.LuminaChat?.openDMWithUser?.({ uid, ...u });
+          }, 500);
+        } else {
+          window.LuminaToast?.(`User @${cleanUname} not found on Wavely.`);
+        }
+      } catch (_) {}
+    } else if (joinParam) {
+      try {
+        const snap = await db.ref(`rooms/${joinParam}`).once("value");
+        const r = snap.val();
+        if (r) {
+          await db.ref(`rooms/${joinParam}/members/${prof.uid}`).set(true);
+          const roomObj = { ...r, id: joinParam, members: { ...(r.members || {}), [prof.uid]: true } };
+          setTimeout(() => {
+            window.LuminaChat?.registerRoomLocal?.(roomObj);
+            window.LuminaChat?.openRoomById?.(joinParam);
+            window.LuminaToast?.(`Joined "${r.name || "Wavely"}"!`);
+          }, 500);
+        } else {
+          window.LuminaToast?.("Invite link is invalid or room no longer exists.");
+        }
+      } catch (_) {}
+    }
   });
 })();

@@ -9,7 +9,7 @@
    ============================================================ */
 
 window.LuminaChat = (() => {
-  const DEFAULT_COVER = "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80";
+  const DEFAULT_COVER = "";
   const STICKERS = ["🔥", "🎉", "❤️", "😂", "👏", "📚", "🏆", "💯", "🧠", "✨", "🚀", "🙌", "😍", "🤯", "💪", "🎓"];
   const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "👏"];
   const RECENT_EMOJI_KEY = "lumina_recent_emojis_v1";
@@ -528,7 +528,7 @@ window.LuminaChat = (() => {
     const myUid = window.LuminaFirebase.profile?.uid;
     if (isDmRoom(room, room.id) && myUid) {
       if (room.id === `dm_${myUid}_self` || ((room.members || []).length === 1 && room.members[0] === myUid)) {
-        return { name: "My Notes (You)", dp: window.LuminaFirebase.profile?.dp || "./assets/wavely-logo.png" };
+        return { name: "My Notes (You)", dp: window.WavelyAvatar ? window.WavelyAvatar(window.LuminaFirebase.profile?.dp, window.LuminaFirebase.profile?.name || "You", myUid) : "./assets/wavely-logo.png" };
       }
       const otherUid = getOtherUserIdInDM(room);
       if (otherUid) {
@@ -537,7 +537,7 @@ window.LuminaChat = (() => {
         const fallbackDp = room.memberDps?.[otherUid] || "./assets/wavely-logo.png";
         return {
           name: getContactDisplayName(otherUid, (u && u.name) || fallbackName || "Wavely Member"),
-          dp: (u && u.dp) || fallbackDp
+          dp: window.WavelyAvatar ? window.WavelyAvatar((u && u.dp) || fallbackDp, (u && u.name) || fallbackName, otherUid) : ((u && u.dp) || fallbackDp)
         };
       }
     }
@@ -1191,13 +1191,30 @@ window.LuminaChat = (() => {
     editingRoomId = room.id;
     const disp = getRoomDisplayInfo(room);
     const coverEl = document.getElementById("ri-cover");
+    const hasCustomCover = !!(room.cover && String(room.cover).trim() && !String(room.cover).includes("unsplash.com/photo-1518709268805"));
     if (coverEl) {
-      coverEl.src = room.cover || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80";
-      coverEl.onclick = () => window.LuminaLightbox?.open(coverEl.src);
+      coverEl.src = hasCustomCover ? room.cover : "";
+      coverEl.style.display = hasCustomCover ? "block" : "none";
+      coverEl.onclick = () => { if (hasCustomCover) window.LuminaLightbox?.open(coverEl.src); };
     }
     const dpEl = document.getElementById("ri-dp");
-    dpEl.src = disp.dp;
-    dpEl.onclick = () => window.LuminaLightbox?.open(disp.dp);
+    const resolvedRoomDp = window.WavelyAvatar ? window.WavelyAvatar(room.dp || disp.dp, disp.name, room.id) : disp.dp;
+    dpEl.src = resolvedRoomDp;
+    dpEl.style.marginTop = hasCustomCover ? "-42px" : "6px";
+    dpEl.onclick = () => { if (room.dp && !String(room.dp).includes("wavely-logo.png")) window.LuminaLightbox?.open(resolvedRoomDp); };
+    const shareBtn = document.getElementById("ri-share-btn");
+    const shareLabel = document.getElementById("ri-share-label");
+    if (shareLabel) shareLabel.textContent = room.type === "channel" ? "Share Channel" : "Share Group";
+    if (shareBtn) {
+      shareBtn.onclick = () => {
+        const base = "https://exreixyfreefire-creator.github.io/luminachatnew/";
+        const link = `${base}?join=${encodeURIComponent(room.id)}`;
+        const msg = room.type === "channel"
+          ? `Hey, check out "${disp.name}" channel on Wavely! Tap to open: ${link}`
+          : `Hey, join "${disp.name}" group on Wavely! Tap to join: ${link}`;
+        window.WavelyShareText?.(disp.name, msg, link);
+      };
+    }
     document.getElementById("ri-name").textContent = disp.name;
     const _riDescEl = document.getElementById("ri-desc");
     if (_riDescEl) {
@@ -1222,13 +1239,13 @@ window.LuminaChat = (() => {
     const rawMembers = Array.isArray(room.members)
       ? room.members
       : (room.members && typeof room.members === "object" ? Object.keys(room.members) : []);
-    const memberIds = Array.from(new Set(isChannel ? [...rawMembers, ...Object.keys(usersDirectory)] : rawMembers))
+    const memberIds = Array.from(new Set(rawMembers))
       .filter((u) => u && u !== "u_admin");
 
-    // Admin Add Members UI (for Groups only)
+    // Admin Add Members UI (for both Groups & Channels — defaults to saved contacts, supports @username search)
     const addWrap = document.getElementById("ri-add-member-wrap");
     if (addWrap) {
-      const showAdd = canEdit && room.type === "group";
+      const showAdd = canEdit && (room.type === "group" || room.type === "channel");
       addWrap.classList.toggle("hidden", !showAdd);
       if (showAdd) {
         const searchIn = document.getElementById("ri-add-member-search");
@@ -1236,24 +1253,28 @@ window.LuminaChat = (() => {
         const renderAddCandidates = () => {
           const q = (searchIn?.value || "").trim().toLowerCase();
           const cleanQ = q.replace(/^@/, "");
-          const candidates = Object.values(usersDirectory).filter((u) => {
-            if (!u || !u.uid || memberIds.includes(u.uid)) return false;
+          const pool = q ? Object.values(usersDirectory) : Object.values(usersDirectory).filter((u) => u && myContacts && myContacts[u.uid]);
+          const candidates = pool.filter((u) => {
+            if (!u || !u.uid || u.uid === "u_admin" || memberIds.includes(u.uid)) return false;
             if (!q) return true;
-            if (u.hidePhone) return (u.username || "").toLowerCase().includes(cleanQ);
+            if (u.hidePhone) return (u.username || "").toLowerCase().includes(cleanQ) || (u.name || "").toLowerCase().includes(q);
             return (u.name || "").toLowerCase().includes(q) || (u.username || "").toLowerCase().includes(cleanQ) || (u.phone || "").toLowerCase().includes(q);
-          }).slice(0, 12);
+          }).slice(0, 15);
           resEl.innerHTML = candidates.length
-            ? candidates.map((u) => `
+            ? candidates.map((u) => {
+                const av = window.WavelyAvatar ? window.WavelyAvatar(u.dp, u.name, u.uid) : (u.dp || "./assets/wavely-logo.png");
+                return `
                 <div class="new-chat-user-row" style="display:flex;align-items:center;gap:8px;padding:6px;">
-                  <img src="${u.dp || "./assets/wavely-logo.png"}" style="width:30px;height:30px;border-radius:50%;object-fit:cover;" />
+                  <img src="${av}" style="width:30px;height:30px;border-radius:50%;object-fit:cover;" />
                   <div style="flex:1;min-width:0;">
-                    <div style="font-weight:700;font-size:0.82rem;">${escapeHtml(u.name || "Student")}</div>
+                    <div style="font-weight:700;font-size:0.82rem;">${escapeHtml(u.name || "Wavely User")}</div>
                     <div class="muted" style="font-size:0.7rem;">@${escapeHtml(u.username || "user")}</div>
                   </div>
                   <button type="button" class="btn-primary sm" data-add-grp-uid="${u.uid}" style="padding:4px 10px;font-size:0.72rem;">+ Add</button>
                 </div>
-              `).join("")
-            : `<div class="muted" style="font-size:0.76rem;padding:4px;">No more members to add.</div>`;
+              `;
+              }).join("")
+            : `<div class="muted" style="font-size:0.76rem;padding:4px;">${q ? "No matching users found." : "No saved contacts left to add. Type @username to search."}</div>`;
           resEl.querySelectorAll("[data-add-grp-uid]").forEach((b) => {
             b.addEventListener("click", (ev) => {
               ev.stopPropagation();
@@ -1271,26 +1292,27 @@ window.LuminaChat = (() => {
     listEl.innerHTML = memberIds.map((uid) => {
       const u = usersDirectory[uid] || { uid, name: "Wavely User", username: "student", dp: "./assets/wavely-logo.png" };
       const isOnline = isUserOnlineNow(uid);
-      const isCreator = isChannel ? isSuperAdmin(u) : (room.createdBy === uid);
+      const isCreator = room.createdBy ? (room.createdBy === uid) : (isChannel && isSuperAdmin(u));
       const isAddedAdmin = !!(room.admins && room.admins[uid] === true);
       const badgeHtml = isCreator
         ? '<span class="paper-tag" style="font-size:0.64rem;padding:2px 6px;background:rgba(255,204,0,0.2);color:#ffd60a;">Creator</span>'
         : isAddedAdmin
           ? '<span class="paper-tag" style="font-size:0.64rem;padding:2px 6px;">Admin</span>'
           : "";
-      const canPromoteThis = isChannel ? (iAmSuper && !isCreator) : (canEdit && !isCreator && uid !== me?.uid);
+      const canPromoteThis = canEdit && !isCreator && uid !== me?.uid;
       const promoteBtn = canPromoteThis
-        ? `<button type="button" class="btn-glass sm" data-toggle-admin="${uid}" data-make-admin="${isAddedAdmin ? "0" : "1"}" style="font-size:0.72rem;padding:4px 8px;flex-shrink:0;">${isAddedAdmin ? "Remove Admin" : "+ Admin"}</button>`
+        ? `<button type="button" class="btn-glass sm" data-toggle-admin="${uid}" data-make-admin="${isAddedAdmin ? "0" : "1"}" style="font-size:0.72rem;padding:4px 8px;flex-shrink:0;">${isAddedAdmin ? "Remove Admin" : "+ Make Admin"}</button>`
         : "";
+      const mAvatar = window.WavelyAvatar ? window.WavelyAvatar(u.dp, u.name || "Wavely User", uid) : (u.dp || "./assets/wavely-logo.png");
       return `
         <div class="new-chat-user-row" data-ri-member="${uid}" style="display:flex;align-items:center;gap:10px;">
           <div class="new-chat-avatar-wrap">
-            <img src="${u.dp || "./assets/wavely-logo.png"}" alt="" />
+            <img src="${mAvatar}" alt="" />
             ${isOnline ? '<span class="online-dot-badge"></span>' : ""}
           </div>
           <div style="flex:1;min-width:0;">
             <div style="font-weight:700;font-size:0.88rem;">${escapeHtml(u.name || "Wavely User")} ${badgeHtml}</div>
-            <div class="muted" style="font-size:0.74rem;">@${escapeHtml(u.username || "student")}${u.batchYear ? ` • ${u.batchYear} A/L` : ""}</div>
+            <div class="muted" style="font-size:0.74rem;">@${escapeHtml(u.username || "user")}</div>
           </div>
           ${promoteBtn}
         </div>
@@ -1569,7 +1591,11 @@ window.LuminaChat = (() => {
     }
     document.getElementById("nc-new-group-btn")?.addEventListener("click", () => {
       document.getElementById("new-chat-modal").classList.add("hidden");
-      createNewGroup();
+      window.WavelyOpenCreateRoom?.("group");
+    });
+    document.getElementById("nc-new-channel-btn")?.addEventListener("click", () => {
+      document.getElementById("new-chat-modal").classList.add("hidden");
+      window.WavelyOpenCreateRoom?.("channel");
     });
     document.getElementById("nc-self-chat-btn")?.addEventListener("click", () => {
       document.getElementById("new-chat-modal").classList.add("hidden");
@@ -1622,6 +1648,11 @@ window.LuminaChat = (() => {
       const m = contextMsg;
       closeMsgContextMenu();
       if (m) openMessageInfoModal(m);
+    });
+    document.getElementById("msg-ctx-star")?.addEventListener("click", () => {
+      const m = contextMsg;
+      closeMsgContextMenu();
+      if (m && activeRoomId) window.LuminaNextLevel?.toggleStarMessage?.(activeRoomId, m);
     });
     document.getElementById("msg-ctx-forward")?.addEventListener("click", () => {
       const m = contextMsg;
@@ -2606,7 +2637,7 @@ window.LuminaChat = (() => {
     if (myCntEl) myCntEl.textContent = String(rawMy.length);
     if (allCntEl) allCntEl.textContent = String(rawAll.length);
 
-    const pool = activeNewChatTab === "my" ? rawMy : rawAll;
+    const pool = q ? rawAll : rawMy;
     const filtered = pool
       .filter((u) => {
         if (!q) return true;
@@ -2627,8 +2658,8 @@ window.LuminaChat = (() => {
 
     if (!filtered.length) {
       listEl.innerHTML = `<div class="muted" style="text-align:center;padding:18px;">${
-        activeNewChatTab === "my"
-          ? "No saved contacts yet. Open <strong>Contacts on Lumina</strong> to save friends!"
+        !q
+          ? "No saved contacts yet. Search by <strong>@username</strong> or phone above to find friends!"
           : "No matching users found."
       }</div>`;
       return;
@@ -2638,14 +2669,14 @@ window.LuminaChat = (() => {
       const dispName = getContactDisplayName(u.uid, u.name || "Wavely User");
       const isSaved = !!myContacts[u.uid];
       const isOnline = formatPresence(u.uid) === "Online";
-      const subParts = [`@${u.username || "student"}`];
+      const subParts = [`@${u.username || "user"}`];
       if (!u.hidePhone && u.phone) subParts.push(u.phone);
       if (!u.hideEmail && u.email) subParts.push(u.email);
-      if (u.batchYear) subParts.push(`${u.batchYear} A/L`);
+      const ncAvatar = window.WavelyAvatar ? window.WavelyAvatar(u.dp, dispName, u.uid) : (u.dp || "./assets/wavely-logo.png");
       return `
         <div class="new-chat-user-row" data-start-dm="${u.uid}">
           <div class="new-chat-avatar-wrap">
-            <img src="${u.dp || "./assets/wavely-logo.png"}" alt="" />
+            <img src="${ncAvatar}" alt="" />
             ${isOnline ? '<span class="online-dot-badge"></span>' : ""}
           </div>
           <div style="flex:1;min-width:0;">
@@ -3275,7 +3306,7 @@ window.LuminaChat = (() => {
         const deletedByName = getDeletedByDisplayName(m);
         htmlParts.push(`
           <div class="msg-row ${mine ? "mine" : ""}">
-            ${!mine ? `<img class="msg-avatar" src="${m.senderDp || "./assets/wavely-logo.png"}" data-profile-uid="${m.senderId}" alt="" />` : ""}
+            ${!mine ? `<img class="msg-avatar" src="${window.WavelyAvatar ? window.WavelyAvatar(m.senderDp, m.senderName, m.senderId) : (m.senderDp || "./assets/wavely-logo.png")}" data-profile-uid="${m.senderId}" alt="" />` : ""}
             <div class="msg-bubble" data-msg-id="${m.id}">
               <div class="msg-deleted-tombstone"><i class="fa-solid fa-ban" style="font-size:0.78rem;opacity:0.75;"></i><span>This Message Deleted By &ldquo;${escapeHtml(deletedByName)}&rdquo;</span></div>
               <div class="msg-meta"><span>${timeStr}</span></div>
@@ -3366,7 +3397,7 @@ window.LuminaChat = (() => {
       htmlParts.push(`
         <div class="msg-row ${mine ? "mine" : ""}">
           <span class="msg-swipe-reply-icon" aria-hidden="true"><i class="fa-solid fa-reply"></i></span>
-          ${!mine ? `<img class="msg-avatar" src="${m.senderDp || "./assets/wavely-logo.png"}" data-profile-uid="${m.senderId}" alt="" />` : ""}
+          ${!mine ? `<img class="msg-avatar" src="${window.WavelyAvatar ? window.WavelyAvatar(m.senderDp, m.senderName, m.senderId) : (m.senderDp || "./assets/wavely-logo.png")}" data-profile-uid="${m.senderId}" alt="" />` : ""}
           <div class="msg-bubble" data-msg-id="${m.id}">
             ${m.forwarded ? '<div class="forwarded-tag"><i class="fa-solid fa-share"></i> Forwarded</div>' : ""}
             <div class="msg-sender" data-profile-uid="${m.senderId}">${escapeHtml(m.senderName || "Student")}</div>
@@ -4906,6 +4937,10 @@ window.LuminaChat = (() => {
   }
 
   function showProfileModal(user) {
+    if (user && typeof window.LuminaOpenRichProfile === "function") {
+      window.LuminaOpenRichProfile(user, activeRoomId);
+      return;
+    }
     const coverEl = document.getElementById("popup-user-cover");
     const dpEl = document.getElementById("popup-user-dp");
     coverEl.src = user.cover || DEFAULT_COVER;
@@ -4998,35 +5033,10 @@ window.LuminaChat = (() => {
   }
 
   async function createNewGroup() {
-    const name = prompt("Enter new group name:");
-    if (!name) return;
-    const id = "grp_" + Date.now();
-    const myUid = window.LuminaFirebase.profile?.uid;
-    const roomObj = {
-      id,
-      name: name.trim(),
-      type: "group",
-      dp: "./assets/wavely-logo.png",
-      description: `Study group created by ${window.LuminaFirebase.profile?.name || "Admin"}`,
-      members: Object.keys(usersDirectory)
-    };
-    rooms[id] = roomObj;
-    messagesByRoom[id] = [];
-    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-      const membersMap = {};
-      Object.keys(usersDirectory).forEach((u) => { membersMap[u] = true; });
-      if (myUid) membersMap[myUid] = true;
-      await window.LuminaFirebase.db.ref(`rooms/${id}`).set({
-        name: roomObj.name,
-        type: "group",
-        dp: roomObj.dp,
-        description: roomObj.description,
-        members: membersMap,
-        createdAt: Date.now()
-      }).catch(() => {});
+    if (typeof window.WavelyOpenCreateRoom === "function") {
+      window.WavelyOpenCreateRoom("group");
+      return;
     }
-    renderChatList();
-    openRoom(id);
   }
 
   async function publishRichStatus() {

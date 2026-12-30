@@ -756,7 +756,7 @@ window.LuminaApp = (() => {
     document.getElementById("ob-phone").value = profile.phone || "";
     if (document.getElementById("ob-hide-phone")) document.getElementById("ob-hide-phone").checked = !!profile.hidePhone;
     if (document.getElementById("ob-hide-email")) document.getElementById("ob-hide-email").checked = !!profile.hideEmail;
-    document.getElementById("ob-batch-year").value = profile.batchYear || "2027";
+    // batchYear removed in Wavely
     document.getElementById("onboarding-modal").classList.remove("hidden");
   }
 
@@ -780,9 +780,7 @@ window.LuminaApp = (() => {
     if (document.getElementById("settings-phone")) document.getElementById("settings-phone").value = profile.phone || "";
     if (document.getElementById("settings-hide-phone")) document.getElementById("settings-hide-phone").checked = !!profile.hidePhone;
     if (document.getElementById("settings-hide-email")) document.getElementById("settings-hide-email").checked = !!profile.hideEmail;
-    if (document.getElementById("settings-batch-year") && profile.batchYear) {
-      document.getElementById("settings-batch-year").value = profile.batchYear;
-    }
+    // batchYear removed in Wavely
     document.getElementById("settings-bio").value = profile.bio || "";
     syncAdminButtonVisibility(profile);
     renderAccountSwitcher();
@@ -1268,7 +1266,7 @@ window.LuminaApp = (() => {
       p.phone = document.getElementById("settings-phone").value.trim();
       p.hidePhone = !!document.getElementById("settings-hide-phone")?.checked;
       p.hideEmail = !!document.getElementById("settings-hide-email")?.checked;
-      p.batchYear = document.getElementById("settings-batch-year").value;
+      p.batchYear = "";
       p.bio = document.getElementById("settings-bio").value.trim();
       window.LuminaFirebase.setProfile(p);
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
@@ -1451,7 +1449,7 @@ window.LuminaApp = (() => {
       const phone = document.getElementById("ob-phone").value.trim();
       const hidePhone = !!document.getElementById("ob-hide-phone")?.checked;
       const hideEmail = !!document.getElementById("ob-hide-email")?.checked;
-      const batchYear = document.getElementById("ob-batch-year").value;
+      const batchYear = "";
       const errBox = document.getElementById("ob-error");
       errBox.classList.add("hidden");
 
@@ -1462,7 +1460,7 @@ window.LuminaApp = (() => {
       }
 
       const p = window.LuminaFirebase.profile;
-      const updates = { name, username, phone, hidePhone, hideEmail, batchYear, bio: `A/L ${batchYear} Student` };
+      const updates = { name, username, phone, hidePhone, hideEmail, batchYear: "", bio: "Hello, I'm feeling loved on Wavely." };
       window.LuminaFirebase.setProfile({ ...p, ...updates });
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         await window.LuminaFirebase.db.ref(`users/${p.uid}`).update(updates).catch(() => {});
@@ -1851,8 +1849,8 @@ window.LuminaApp = (() => {
           phone: merged.phone || "",
           hidePhone: !!merged.hidePhone,
           hideEmail: !!merged.hideEmail,
-          batchYear: merged.batchYear || "2027",
-          bio: merged.bio || `A/L ${merged.batchYear || "2027"} Student`,
+          batchYear: "",
+          bio: (merged.bio && !/A\/L/i.test(merged.bio)) ? merged.bio : "Hello, I'm feeling loved on Wavely.",
           dp: merged.dp || "./assets/wavely-logo.png",
           cover: merged.cover || "",
           emailVerified: true,
@@ -2333,7 +2331,7 @@ window.LuminaApp = (() => {
             }
           }
           // CRITICAL FIX: Save pending profile BEFORE createUser so onAuthStateChanged never falls back to "Wavely User"!
-          const pendingProf = { name, username, phone, hidePhone, hideEmail, batchYear, email, bio: `A/L ${batchYear} Student` };
+          const pendingProf = { name, username, phone, hidePhone, hideEmail, batchYear: "", email, bio: "Hello, I'm feeling loved on Wavely." };
           localStorage.setItem("lumina_pending_v10_profile", JSON.stringify(pendingProf));
 
           await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
@@ -2794,6 +2792,7 @@ window.LuminaApp = (() => {
   }
 
   function hideSplash() {
+    document.body.classList.remove("wavely-splashing");
     const splash = document.getElementById("lumina-splash");
     if (splash) {
       splash.classList.add("fade-out");
@@ -3131,18 +3130,23 @@ document.addEventListener("click", (e) => {
   });
 })();
 
-// === Wavely Horizontal Swipe Navigation Between Bottom-Nav Tabs ===
+// === Wavely Horizontal Swipe Navigation Between Bottom-Nav Tabs (Exact 5-Tab Order + Edge Back Guard) ===
 (function () {
-  const TAB_ORDER = ["status", "messages", "calls", "settings", "ai"];
+  // Exact left-to-right order matching .bottom-nav buttons:
+  // Status | Chats (messages) | Calls | Settings | Wavely AI (lumina-ai)
+  const TAB_ORDER = ["status", "messages", "calls", "settings", "lumina-ai"];
   let sx = 0, sy = 0, tracking = false;
 
   document.addEventListener("touchstart", (e) => {
     if (e.touches.length !== 1) return;
-    // Ignore when inside an open chat room, any open modal, or horizontal chip scroller
+    const x = e.touches[0].clientX;
+    // Preserve iOS/Android edge swipe-back gesture (ignore touches within 28px of left/right screen edge)
+    if (x < 28 || x > (window.innerWidth - 28)) return;
+    // Ignore when inside an open chat room, any open modal, lightbox, or horizontal scroller
     if (window.LuminaChat?.isRoomOpen?.()) return;
-    if (document.querySelector(".modal-backdrop:not(.hidden)")) return;
-    if (e.target.closest?.(".chat-filters, .nl-profile-tabs, .wa-album-strip, input, textarea, select")) return;
-    sx = e.touches[0].clientX;
+    if (document.querySelector(".modal-backdrop:not(.hidden), .lightbox-overlay:not(.hidden), #wavely-call-overlay:not(.hidden)")) return;
+    if (e.target.closest?.(".chat-filters, .nl-profile-tabs, .wa-album-strip, .tg-tabs-bar, input, textarea, select")) return;
+    sx = x;
     sy = e.touches[0].clientY;
     tracking = true;
   }, { passive: true });
@@ -3154,13 +3158,14 @@ document.addEventListener("click", (e) => {
     if (!t) return;
     const dx = t.clientX - sx;
     const dy = t.clientY - sy;
-    if (Math.abs(dx) < 68 || Math.abs(dy) > Math.abs(dx) * 0.65) return;
+    // Require clear horizontal swipe (dx >= 70px and mostly horizontal)
+    if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.55) return;
 
     const aiShell = document.getElementById("lai-shell");
-    const isAiOpen = aiShell && aiShell.classList.contains("open");
+    const isAiOpen = !!(aiShell && aiShell.classList.contains("open"));
     let curTab = "messages";
     if (isAiOpen) {
-      curTab = "ai";
+      curTab = "lumina-ai";
     } else {
       const activeBtn = document.querySelector(".bottom-nav .nav-item.active");
       curTab = activeBtn?.dataset?.nav || "messages";
@@ -3168,15 +3173,16 @@ document.addEventListener("click", (e) => {
     const idx = TAB_ORDER.indexOf(curTab);
     if (idx < 0) return;
 
-    // Swipe left (dx < 0) -> next tab; Swipe right (dx > 0) -> previous tab
+    // Finger right->left (dx < 0, swipe left) moves strictly to the RIGHT tab: Status -> Chats -> Calls -> Settings -> Wavely AI
+    // Finger left->right (dx > 0, swipe right) moves strictly to the LEFT tab: Wavely AI -> Settings -> Calls -> Chats -> Status
     const nextIdx = dx < 0 ? idx + 1 : idx - 1;
     if (nextIdx < 0 || nextIdx >= TAB_ORDER.length) return;
     const nextTab = TAB_ORDER[nextIdx];
 
-    if (isAiOpen && nextTab !== "ai") {
+    if (isAiOpen && nextTab !== "lumina-ai") {
       document.getElementById("lai-back-lumina")?.click();
     }
-    if (nextTab === "ai") {
+    if (nextTab === "lumina-ai") {
       window.LuminaAI?.open?.();
     } else {
       window.LuminaApp?.switchView?.(nextTab);

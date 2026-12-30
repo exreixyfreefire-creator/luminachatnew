@@ -1,4 +1,42 @@
 
+// === Wavely v3.0 One-Time Clean Slate Reset (100% isolated fresh login, clears legacy Lumina sessions) ===
+try {
+  if (!localStorage.getItem("wavely_clean_reset_v3")) {
+    try { localStorage.clear(); } catch (_) {}
+    try { sessionStorage.clear(); } catch (_) {}
+    localStorage.setItem("wavely_clean_reset_v3", "1");
+    window.__WAVELY_FORCE_FRESH_SIGNOUT__ = true;
+  }
+} catch (_) {}
+
+
+// === Wavely First-Letter Colored Circle Avatar (No default logo DP, no default cover photo) ===
+window.WavelyAvatar = function (dp, name, seed) {
+  const s = String(dp || "").trim();
+  if (s && !s.includes("wavely-logo.png") && !s.includes("lumina-logo.png") && !s.includes("icon-192.png") && !s.includes("icon-512.png")) {
+    return s;
+  }
+  const cleanName = String(name || "W").trim();
+  const initial = (cleanName.replace(/^@/, "").match(/[A-Za-z0-9\u0D80-\u0DFF\u0B80-\u0BFF]/) || ["W"])[0].toUpperCase();
+  const palettes = [
+    ["#10b981", "#059669"],
+    ["#3b82f6", "#2563eb"],
+    ["#8b5cf6", "#6d28d9"],
+    ["#ec4899", "#db2777"],
+    ["#f59e0b", "#d97706"],
+    ["#06b6d4", "#0891b2"],
+    ["#ef4444", "#dc2626"],
+    ["#6366f1", "#4f46e5"]
+  ];
+  const key = String(seed || cleanName || "W");
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = ((hash << 5) - hash) + key.charCodeAt(i);
+  const [c1, c2] = palettes[Math.abs(hash) % palettes.length];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><rect width="128" height="128" rx="64" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="Outfit,Plus Jakarta Sans,Inter,sans-serif" font-size="58" font-weight="800">${initial}</text></svg>`;
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+};
+
+
 // === v10.0 One-time clean slate: clear cached data from previous Firebase project ===
 try {
   if (!localStorage.getItem("lumina_v10_clean_slate_done")) {
@@ -24,8 +62,8 @@ window.LuminaLogLoginActivity = async function (userProfile, isNewSignup) {
     const now = Date.now();
     const baseData = {
       uid,
-      name: userProfile.name || "Student",
-      username: userProfile.username || "student",
+      name: userProfile.name || "Wavely User",
+      username: userProfile.username || "user",
       email: userProfile.email || "",
       phone: userProfile.phone || "",
       batchYear: ""
@@ -268,8 +306,8 @@ window.LuminaFirebase = (() => {
               name: user.displayName || (user.email ? user.email.split("@")[0] : "Wavely User"),
               username: (user.displayName || "student").toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_" + user.uid.slice(0, 4),
               email: user.email || "",
-              dp: user.photoURL || "./assets/wavely-logo.png",
-              cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
+              dp: user.photoURL || "",
+              cover: "",
               bio: "Hello, I'm feeling loved on Wavely.",
               isAdmin: isSuperAdmin(user.email)
             },
@@ -284,8 +322,8 @@ window.LuminaFirebase = (() => {
           name: user.displayName || (user.email ? user.email.split("@")[0] : "Wavely User"),
           username: "student_" + user.uid.slice(0, 4),
           email: user.email || "",
-          dp: user.photoURL || "./assets/wavely-logo.png",
-          cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
+          dp: user.photoURL || "",
+          cover: "",
           bio: "Hello, I'm feeling loved on Wavely.",
           isAdmin: isSuperAdmin(user.email)
         };
@@ -303,8 +341,8 @@ window.LuminaFirebase = (() => {
               name: matched.name || "Wavely User",
               username: matched.username || "",
               email: matched.email || "",
-              dp: matched.dp || "./assets/wavely-logo.png",
-              cover: matched.cover || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
+              dp: matched.dp || "",
+              cover: matched.cover || "",
               bio: (matched.bio && !/A\/L/i.test(matched.bio)) ? matched.bio : "Hello, I'm feeling loved on Wavely.",
               isAdmin: isSuperAdmin(matched.email)
             };
@@ -495,8 +533,8 @@ window.LuminaFirebase = (() => {
       hideEmail: !!p.hideEmail,
       batchYear: p.batchYear || "",
       email: user.email || "",
-      dp: user.photoURL || "./assets/wavely-logo.png",
-      cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
+      dp: user.photoURL || "",
+      cover: "",
       bio: "Hello, I'm feeling loved on Wavely.",
       createdAt: Date.now(),
       lastSeen: firebase.database.ServerValue.TIMESTAMP,
@@ -521,7 +559,7 @@ window.LuminaFirebase = (() => {
       name: profile.name || existing?.name || "Wavely User",
       username: profile.username || existing?.username || "",
       email: profile.email || existing?.email || "",
-      dp: profile.dp || existing?.dp || "./assets/wavely-logo.png",
+      dp: profile.dp || existing?.dp || "",
       provider: provider || existing?.provider || "google"
     });
     localStorage.setItem("lumina_saved_accounts", JSON.stringify(saved.slice(0, 3)));
@@ -539,7 +577,7 @@ window.LuminaFirebase = (() => {
         name: currentProfile.name || "Wavely User",
         username: currentProfile.username || "",
         email: currentProfile.email || "",
-        dp: currentProfile.dp || "./assets/wavely-logo.png",
+        dp: currentProfile.dp || "",
         provider: isGoogle ? "google" : (saved[idx]?.provider || "password")
       };
       if (idx >= 0) saved[idx] = { ...saved[idx], ...entry };
@@ -588,8 +626,8 @@ window.LuminaFirebase = (() => {
         name: acc.name || "Wavely User",
         username: acc.username || "",
         email: acc.email || "",
-        dp: acc.dp || "./assets/wavely-logo.png",
-        cover: acc.cover || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
+        dp: acc.dp || "",
+        cover: acc.cover || "",
         bio: (acc.bio && !/A\/L/i.test(acc.bio)) ? acc.bio : "Hello, I'm feeling loved on Wavely.",
         batchYear: acc.batchYear || "",
         phone: acc.phone || "",

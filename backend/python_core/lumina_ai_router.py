@@ -42,32 +42,30 @@ except ImportError:
 router = APIRouter(prefix="/api/ai", tags=["Wavely AI"])
 
 MODEL_MAP = {
-    "fast": "gemini-3.8-flash",
-    "balanced": "gemini-3.8-flash",
-    "deep": "gemini-4-hydrogen",
+    "fast": "gemini-2.5-flash",
+    "balanced": "gemini-2.5-flash",
+    "deep": "gemini-2.5-pro",
 }
 FALLBACK_CHAINS = {
     "fast": [
-        ("gemini-3.8-flash", False),
-        ("gemini-3.5-flash-lite", False),
         ("gemini-2.5-flash", False),
+        ("gemini-2.5-flash-lite", False),
+        ("gemini-2.0-flash", False),
     ],
     "balanced": [
-        ("gemini-3.8-flash", False),
-        ("gemini-3.5-flash-lite", False),
-        ("gemini-4-hydrogen", True),
         ("gemini-2.5-flash", False),
+        ("gemini-2.5-flash-lite", False),
+        ("gemini-2.0-flash", False),
     ],
     "deep": [
-        ("gemini-4-hydrogen", True),
-        ("gemini-3.8-flash", False),
-        ("gemini-3.5-flash-lite", False),
         ("gemini-2.5-pro", True),
+        ("gemini-2.5-flash", True),
+        ("gemini-2.5-flash-lite", False),
     ],
 }
-IMAGE_MODEL = "gemini-nano-banana-3"
-VIDEO_MODEL = "gemini-omni-1.2-flash"
-TRANSCRIBE_MODEL = "gemini-3.8-flash"
+IMAGE_MODEL = "gemini-2.5-flash-image"
+VIDEO_MODEL = "veo-2.0-generate-001"
+TRANSCRIBE_MODEL = "gemini-2.5-flash"
 
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 GITHUB_REPO = os.getenv("GITHUB_REPO", "exreixyfreefire-creator/luminaedu")
