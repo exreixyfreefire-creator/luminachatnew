@@ -19,8 +19,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.3" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=3.3" />
+  <link rel="stylesheet" href="./css/style.css?v=3.4" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=3.4" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -683,7 +683,7 @@
 
       <section id="view-settings" class="app-view">
         <div class="view-container">
-          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.3</span></h2>
+          <h2>Settings & Profile <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v3.4</span></h2>
           <div class="glass-card profile-settings-card">
             <div class="cover-photo-wrap">
               <img id="settings-cover-preview" src="" alt="Cover" />
@@ -1142,11 +1142,11 @@
           </div>
         </div>
         <button class="btn-primary full-width" id="ri-save-btn"><i class="fa-solid fa-floppy-disk"></i> Save Changes</button>
-        <div id="ri-add-member-wrap" class="hidden" style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.12);">
-          <label style="font-size:0.8rem;font-weight:700;display:block;margin-bottom:6px;"><i class="fa-solid fa-user-plus"></i> Add Members to Group</label>
-          <input type="text" id="ri-add-member-search" placeholder="Search @username or name..." style="width:100%;margin-bottom:6px;" />
-          <div id="ri-add-member-results" style="display:flex;flex-direction:column;gap:6px;max-height:140px;overflow-y:auto;"></div>
-        </div>
+      </div>
+      <div id="ri-add-member-wrap" class="hidden" style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:12px;margin-bottom:14px;">
+        <label style="font-size:0.84rem;font-weight:700;display:block;margin-bottom:6px;"><i class="fa-solid fa-user-plus" style="color:var(--accent);"></i> Add Members</label>
+        <input type="text" id="ri-add-member-search" placeholder="Search saved contacts or @username..." style="width:100%;margin-bottom:6px;" />
+        <div id="ri-add-member-results" style="display:flex;flex-direction:column;gap:6px;max-height:150px;overflow-y:auto;"></div>
       </div>
       <div style="margin-top:6px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -1285,13 +1285,13 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.3"></script>
-  <script src="./js/theme-config.js?v=3.3"></script>
-  <script src="./js/image-cropper.js?v=3.3"></script>
-  <script src="./js/fx-engine.js?v=3.3"></script>
-  <script src="./js/chat-engine.js?v=3.3"></script>
-  <script src="./js/app.js?v=3.3"></script>
-  <script src="./js/lumina-ai.js?v=3.3"></script>
+  <script src="./js/firebase-config.js?v=3.4"></script>
+  <script src="./js/theme-config.js?v=3.4"></script>
+  <script src="./js/image-cropper.js?v=3.4"></script>
+  <script src="./js/fx-engine.js?v=3.4"></script>
+  <script src="./js/chat-engine.js?v=3.4"></script>
+  <script src="./js/app.js?v=3.4"></script>
+  <script src="./js/lumina-ai.js?v=3.4"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1643,9 +1643,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=3.3"></script>
-  <script src="./js/media-cache-idb.js?v=3.3"></script>
-  <script src="./js/chat-nextlevel.js?v=3.3"></script>
+  <script src="./js/webrtc-calls.js?v=3.4"></script>
+  <script src="./js/media-cache-idb.js?v=3.4"></script>
+  <script src="./js/chat-nextlevel.js?v=3.4"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
@@ -1810,6 +1810,45 @@
         <button type="button" class="btn-primary" data-wpin-days="0">Forever</button>
       </div>
       <button type="button" class="btn-glass full-width" id="wpin-cancel">Cancel</button>
+    </div>
+  </div>
+
+
+  <!-- WAVELY GROUP MEMBER ACTION POPUP MODAL -->
+  <div id="wavely-member-action-modal" class="modal-backdrop hidden" style="z-index:1630;">
+    <div class="glass-card modal-card" style="max-width:360px;text-align:center;">
+      <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:14px;">
+        <img id="wma-avatar" src="./assets/wavely-logo.png" alt="" style="width:68px;height:68px;border-radius:50%;object-fit:cover;margin-bottom:8px;border:2px solid rgba(255,255,255,0.2);" />
+        <h3 id="wma-name" style="margin:0 0 2px;">Member</h3>
+        <div id="wma-handle" class="muted" style="font-size:0.82rem;">@user</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="wavely-pro-row" id="wma-add-contact">
+          <span><i class="fa-solid fa-user-plus" style="color:var(--accent);"></i> <span id="wma-contact-label">Add to Contacts</span></span>
+          <i class="fa-solid fa-chevron-right muted"></i>
+        </button>
+        <button type="button" class="wavely-pro-row" id="wma-send-dm">
+          <span><i class="fa-solid fa-comment-dots" style="color:#38bdf8;"></i> Send DM</span>
+          <i class="fa-solid fa-chevron-right muted"></i>
+        </button>
+        <button type="button" class="wavely-pro-row" id="wma-voice-call">
+          <span><i class="fa-solid fa-phone" style="color:#10b981;"></i> Voice Call</span>
+          <i class="fa-solid fa-chevron-right muted"></i>
+        </button>
+        <button type="button" class="wavely-pro-row" id="wma-video-call">
+          <span><i class="fa-solid fa-video" style="color:#8b5cf6;"></i> Video Call</span>
+          <i class="fa-solid fa-chevron-right muted"></i>
+        </button>
+        <button type="button" class="wavely-pro-row hidden" id="wma-promote-admin" style="color:#fbbf24;border-color:rgba(251,191,36,0.3);">
+          <span><i class="fa-solid fa-shield-halved"></i> <span id="wma-admin-label">Promote as an Admin</span></span>
+          <i class="fa-solid fa-chevron-right"></i>
+        </button>
+        <button type="button" class="wavely-pro-row hidden" id="wma-kick-member" style="color:#ff5f6d;border-color:rgba(255,95,109,0.35);background:rgba(255,95,109,0.08);">
+          <span><i class="fa-solid fa-user-xmark"></i> <span id="wma-kick-label">Kick Out From Group</span></span>
+          <i class="fa-solid fa-chevron-right"></i>
+        </button>
+        <button type="button" class="btn-glass full-width" id="wma-cancel" style="margin-top:4px;">Close</button>
+      </div>
     </div>
   </div>
 

@@ -270,6 +270,9 @@ window.LuminaChat = (() => {
 
   let cacheSaveTimer = null;
   function scheduleCacheSave() {
+    if (currentAccountUid) {
+      try { localStorage.setItem(`wavely_instant_acct_${currentAccountUid}`, JSON.stringify({ rooms, messagesByRoom: {}, myContacts })); } catch (_) {}
+    }
     if (!currentAccountUid) return;
     if (cacheSaveTimer) return;
     cacheSaveTimer = setTimeout(() => {
@@ -421,7 +424,7 @@ window.LuminaChat = (() => {
 
     const msgBox = document.getElementById("chat-messages-list");
     if (msgBox) msgBox.innerHTML = "";
-    const listBox = document.getElementById("chat-list");
+    const listBox = document.getElementById("chat-list-container") || document.getElementById("chat-list");
     if (listBox) listBox.innerHTML = "";
 
     if (!profile?.uid) {
@@ -431,14 +434,58 @@ window.LuminaChat = (() => {
       return;
     }
 
+    window.LuminaFirebase.profile = profile;
     seedDefaultData(profile);
     loadScopedLocalState(profile.uid);
+
+    // Millisecond Instant Account Switch: hydrate this account's cached rooms & messages immediately (<5ms)!
+    try {
+      const snapRaw = localStorage.getItem(`wavely_instant_acct_${profile.uid}`);
+      if (snapRaw) {
+        const snap = JSON.parse(snapRaw);
+        if (snap.rooms && typeof snap.rooms === "object") rooms = snap.rooms;
+        if (snap.messagesByRoom && typeof snap.messagesByRoom === "object") messagesByRoom = snap.messagesByRoom;
+        if (snap.myContacts && typeof snap.myContacts === "object") myContacts = snap.myContacts;
+      }
+    } catch (_) {}
+
     renderStickerGrid();
     renderChatList();
     renderStatusFeed();
     updateGlobalUnreadBadge();
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       attachFirebaseListeners();
+      // Fast parallel one-shot sync so fresh rooms for the switched account appear immediately!
+      const db = window.LuminaFirebase.db;
+      const targetUid = profile.uid;
+      Promise.all([
+        db.ref("rooms").once("value"),
+        db.ref(`userContacts/${targetUid}`).once("value")
+      ]).then(([rSnap, cSnap]) => {
+        if (currentAccountUid !== targetUid) return;
+        const rawC = cSnap.val();
+        if (rawC && typeof rawC === "object") myContacts = rawC;
+        const allRooms = rSnap.val() || {};
+        const nextRooms = {};
+        Object.entries(allRooms).forEach(([rid, r]) => {
+          if (!r || rid === "lumina_edu_lk" || rid === "lumina_note_sharing") return;
+          const isDm = r.type === "dm" || rid.startsWith("dm_");
+          const membersObj = r.members || {};
+          const isMem = Array.isArray(membersObj) ? membersObj.includes(targetUid) : !!membersObj[targetUid];
+          const inDmId = isDm && rid.includes(targetUid);
+          if (isMem || inDmId) nextRooms[rid] = { ...r, id: rid };
+        });
+        rooms = nextRooms;
+        renderChatList();
+        updateGlobalUnreadBadge();
+        try {
+          localStorage.setItem(`wavely_instant_acct_${targetUid}`, JSON.stringify({
+            rooms,
+            messagesByRoom: {},
+            myContacts
+          }));
+        } catch (_) {}
+      }).catch(() => {});
     }
   }
 
@@ -1268,7 +1315,7 @@ window.LuminaChat = (() => {
     // Admin Add Members UI (for both Groups & Channels — defaults to saved contacts, supports @username search)
     const addWrap = document.getElementById("ri-add-member-wrap");
     if (addWrap) {
-      const showAdd = canEdit && (room.type === "group" || room.type === "channel");
+      const showAdd = (room.type === "group" && !!me?.uid) || (canEdit && room.type === "channel");
       addWrap.classList.toggle("hidden", !showAdd);
       if (showAdd) {
         const searchIn = document.getElementById("ri-add-member-search");
@@ -1337,7 +1384,7 @@ window.LuminaChat = (() => {
             <div style="font-weight:700;font-size:0.88rem;">${escapeHtml(u.name || "Wavely User")} ${badgeHtml}</div>
             <div class="muted" style="font-size:0.74rem;">@${escapeHtml(u.username || "user")}</div>
           </div>
-          ${promoteBtn}
+          
         </div>
       `;
     }).join("");
@@ -1351,12 +1398,99 @@ window.LuminaChat = (() => {
 
     listEl.querySelectorAll("[data-ri-member]").forEach((row) => {
       row.addEventListener("click", () => {
-        document.getElementById("room-info-modal").classList.add("hidden");
-        openProfileByUid(row.dataset.riMember);
+        const targetUid = row.dataset.riMember;
+        if (!targetUid || targetUid === me?.uid) return;
+        openGroupMemberActionModal(room, targetUid, canEdit);
       });
     });
 
     document.getElementById("room-info-modal").classList.remove("hidden");
+  }
+
+  async function kickMemberFromGroup(roomId, targetUid, memberName) {
+    const room = rooms[roomId];
+    if (!room || !targetUid) return;
+    if (!isRoomAdmin(room, window.LuminaFirebase.profile)) {
+      window.LuminaToast?.("Only group admins can remove members.");
+      return;
+    }
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      await window.LuminaFirebase.db.ref(`rooms/${roomId}/members/${targetUid}`).remove().catch(() => {});
+      await window.LuminaFirebase.db.ref(`rooms/${roomId}/admins/${targetUid}`).remove().catch(() => {});
+    }
+    if (Array.isArray(room.members)) {
+      room.members = room.members.filter((u) => u !== targetUid);
+    } else if (room.members && typeof room.members === "object") {
+      delete room.members[targetUid];
+    }
+    if (room.admins) delete room.admins[targetUid];
+    window.LuminaToast?.(`${memberName || "Member"} removed from "${room.name || "group"}".`);
+    openRoomInfoModal(room);
+  }
+
+  function openGroupMemberActionModal(room, targetUid, iAmAdmin) {
+    const modal = document.getElementById("wavely-member-action-modal");
+    if (!modal || !room || !targetUid) return;
+    const u = usersDirectory[targetUid] || { uid: targetUid, name: "Wavely User", username: "user", dp: "" };
+    const dispName = getContactDisplayName(targetUid, u.name || "Wavely User");
+    const av = window.WavelyAvatar ? window.WavelyAvatar(u.dp, dispName, targetUid) : (u.dp || "./assets/wavely-logo.png");
+    const isSaved = !!(myContacts && myContacts[targetUid]);
+    const isCreator = room.createdBy === targetUid;
+    const isTargetAdmin = !!(room.admins && room.admins[targetUid] === true);
+
+    if (document.getElementById("wma-avatar")) document.getElementById("wma-avatar").src = av;
+    if (document.getElementById("wma-name")) document.getElementById("wma-name").textContent = dispName;
+    if (document.getElementById("wma-handle")) document.getElementById("wma-handle").textContent = `@${(u.username || "user").replace(/^@/, "")}`;
+    if (document.getElementById("wma-contact-label")) document.getElementById("wma-contact-label").textContent = isSaved ? "Edit Saved Contact" : "Add to Contacts";
+
+    const closeAll = () => modal.classList.add("hidden");
+    document.getElementById("wma-cancel").onclick = closeAll;
+
+    document.getElementById("wma-add-contact").onclick = () => {
+      closeAll();
+      openSaveContactModal({ ...u, uid: targetUid });
+    };
+    document.getElementById("wma-send-dm").onclick = () => {
+      closeAll();
+      document.getElementById("room-info-modal")?.classList.add("hidden");
+      openOrCreateDM({ ...u, uid: targetUid });
+    };
+    document.getElementById("wma-voice-call").onclick = () => {
+      closeAll();
+      document.getElementById("room-info-modal")?.classList.add("hidden");
+      window.LuminaCalls?.startCall?.({ uid: targetUid, name: dispName, dp: av }, "voice");
+    };
+    document.getElementById("wma-video-call").onclick = () => {
+      closeAll();
+      document.getElementById("room-info-modal")?.classList.add("hidden");
+      window.LuminaCalls?.startCall?.({ uid: targetUid, name: dispName, dp: av }, "video");
+    };
+
+    const promoteBtn = document.getElementById("wma-promote-admin");
+    const adminLbl = document.getElementById("wma-admin-label");
+    if (promoteBtn) {
+      const canPromote = iAmAdmin && !isCreator;
+      promoteBtn.classList.toggle("hidden", !canPromote);
+      if (adminLbl) adminLbl.textContent = isTargetAdmin ? "Remove Admin" : "Promote as an Admin";
+      promoteBtn.onclick = () => {
+        closeAll();
+        toggleRoomAdmin(room.id, targetUid, !isTargetAdmin);
+      };
+    }
+
+    const kickBtn = document.getElementById("wma-kick-member");
+    const kickLbl = document.getElementById("wma-kick-label");
+    if (kickBtn) {
+      const canKick = iAmAdmin && !isCreator;
+      kickBtn.classList.toggle("hidden", !canKick);
+      if (kickLbl) kickLbl.textContent = `Kick Out From "${room.name || "Group"}"`;
+      kickBtn.onclick = () => {
+        closeAll();
+        kickMemberFromGroup(room.id, targetUid, dispName);
+      };
+    }
+
+    modal.classList.remove("hidden");
   }
 
   async function saveRoomAdminEdits() {

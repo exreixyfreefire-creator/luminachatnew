@@ -2785,22 +2785,32 @@ ${rawInput}`
         messagesEl.scrollTop = messagesEl.scrollHeight;
       };
 
-      // Fast, responsive 60fps typewriter animator (auto-finalizes even if tab backgrounded)
-      const animateTyping = () => {
-        if (hadError || finalized) return;
-        if (displayedLen < targetText.length) {
-          const step = Math.max(8, Math.ceil((targetText.length - displayedLen) / 3));
-          displayedLen = Math.min(targetText.length, displayedLen + step);
-          turn.body.innerHTML = renderMarkdown(targetText.slice(0, displayedLen)) + `<span class="lai-typing-caret"></span>`;
-          messagesEl.scrollTop = messagesEl.scrollHeight;
-          requestAnimationFrame(animateTyping);
-        } else if (!streamFinished) {
-          requestAnimationFrame(animateTyping);
-        } else {
-          finalizeTurn();
-        }
-      };
-      requestAnimationFrame(animateTyping);
+            // Smooth progressive left-to-right materialize reveal (no choppy character-by-character typing)
+      let lastRenderedLen = 0;
+      let revealRafScheduled = false;
+      function scheduleSmoothReveal() {
+        if (revealRafScheduled) return;
+        revealRafScheduled = true;
+        requestAnimationFrame(() => {
+          revealRafScheduled = false;
+          if (targetText.length > lastRenderedLen) {
+            lastRenderedLen = targetText.length;
+            displayedLen = targetText.length;
+            turn.body.innerHTML = renderMarkdown(targetText);
+            turn.body.classList.add("wavely-ai-streaming");
+            const kids = turn.body.children;
+            if (kids.length) kids[kids.length - 1].classList.add("wavely-ai-reveal-chunk");
+            scrollBottom();
+          }
+          if (streamFinished) {
+            turn.body.classList.remove("wavely-ai-streaming");
+            finalizeTurn();
+          } else {
+            setTimeout(scheduleSmoothReveal, 45);
+          }
+        });
+      }
+      scheduleSmoothReveal();
 
       const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
       const fetchTimer = setTimeout(() => {

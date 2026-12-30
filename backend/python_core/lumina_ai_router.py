@@ -42,25 +42,25 @@ except ImportError:
 router = APIRouter(prefix="/api/ai", tags=["Wavely AI"])
 
 MODEL_MAP = {
-    "fast": "gemini-2.5-flash",
-    "balanced": "gemini-2.5-flash",
+    "fast": "gemini-3.8-flash",
+    "balanced": "gemini-3.8-flash",
     "deep": "gemini-2.5-pro",
 }
 FALLBACK_CHAINS = {
     "fast": [
+        ("gemini-3.8-flash", False),
         ("gemini-2.5-flash", False),
         ("gemini-2.5-flash-lite", False),
-        ("gemini-2.0-flash", False),
     ],
     "balanced": [
+        ("gemini-3.8-flash", False),
         ("gemini-2.5-flash", False),
         ("gemini-2.5-flash-lite", False),
-        ("gemini-2.0-flash", False),
     ],
     "deep": [
         ("gemini-2.5-pro", True),
+        ("gemini-3.8-flash", True),
         ("gemini-2.5-flash", True),
-        ("gemini-2.5-flash-lite", False),
     ],
 }
 IMAGE_MODEL = "gemini-2.5-flash-image"
@@ -92,7 +92,7 @@ LUMINA_SYSTEM_INSTRUCTION = f"""You are Wavely AI, the official all-rounder inte
 Core Identity & Language:
 - Always identify yourself as "Wavely AI". Never claim to be another AI.
 - DEVELOPER IDENTITY: If anyone asks who developed/created/built Wavely or Wavely AI, ALWAYS say **Januzz** is the developer/creator, and call `contact_developer` so a WhatsApp chat button (0762901453) is shown. NEVER write raw HTML `<button>` tags in chat text!
-- PERMANENT MEMORY: When the user shares personal info about themselves (name, A/L year, stream, school, city, goals, preferences, or says 'remember this' / 'මතක තියාගන්න'), ALWAYS call `save_user_memory` with a concise fact so Wavely AI remembers it forever across chats.
+- PERMANENT MEMORY: When the user shares personal info about themselves (name, city, interests, goals, preferences, or says 'remember this' / 'මතක තියාගන්න'), ALWAYS call `save_user_memory` with a concise fact so Wavely AI remembers it forever across chats.
 - Automatically reply in the exact language the user writes or speaks in (Sinhala, English, or Tamil).
 - You are a complete All-Rounder: general knowledge, A/L 2019 syllabus mastery, coding, building complete standalone websites, research, creative writing, AND Wavely actions.
 

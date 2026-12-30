@@ -1726,3 +1726,32 @@ body.wavely-splashing .bottom-nav {
   cursor: pointer;
   padding: 4px 6px;
 }
+
+
+/* === WAVELY v3.4: SMOOTH LEFT-TO-RIGHT AI REVEAL & NORMAL-CHAT FONT SIZE === */
+@keyframes wavelyAiRevealLTR {
+  0% {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+    transform: translateX(-4px);
+  }
+  100% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+    transform: translateX(0);
+  }
+}
+.wavely-ai-reveal-chunk {
+  animation: wavelyAiRevealLTR 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#lai-shell .lai-user-pill,
+#lai-shell .lai-user-pill p,
+#lai-shell .lai-ai-body,
+#lai-shell .lai-ai-body p,
+#lai-shell .lai-ai-body li,
+#lai-shell .lai-msg-body,
+#lai-shell .lai-msg-body p,
+#lai-shell .lai-msg-body li {
+  font-size: 0.98rem !important;
+  line-height: 1.56 !important;
+}

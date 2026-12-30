@@ -803,7 +803,9 @@ window.LuminaApp = (() => {
   function onAccountSwitched(profile) {
     window.LuminaAdmin?.handleAccountChanged?.(profile);
     applyProfileToUI(profile);
+    window.LuminaFirebase.profile = profile;
     window.LuminaChat?.resetForAccount?.(profile);
+    window.LuminaCalls?.initForUser?.(profile?.uid);
     window.LuminaAI?.reloadForAccount?.(profile);
     renderClassesStage();
     showSwitchSuccessPopup(profile);
@@ -836,7 +838,7 @@ window.LuminaApp = (() => {
       return;
     }
     const openBackdrop = [
-      "wavely-confirm-delete-modal", "wavely-exit-group-modal", "wavely-pin-duration-modal",
+      "wavely-member-action-modal", "wavely-confirm-delete-modal", "wavely-exit-group-modal", "wavely-pin-duration-modal",
       "nl-pin-duration-modal", "nl-privacy-picker-modal", "wavely-create-room-modal",
       "nl-rich-profile-modal", "vpn-popup-modal", "room-info-modal", "msg-context-overlay",
       "chat-preview-overlay", "msg-info-modal", "forward-modal", "user-profile-modal",
