@@ -557,8 +557,24 @@
     };
     $("nl-rp-more-btn").onclick = () => $("nl-rp-more-sheet")?.classList.toggle("hidden");
 
-    if ($("nl-rp-edit-contact-btn")) {
-      $("nl-rp-edit-contact-btn").onclick = () => window.LuminaChat?.openSaveContactModal?.(userObj);
+    const editBtnEl = $("nl-rp-edit-contact-btn");
+    if (editBtnEl) {
+      const isMeProfile = userObj.uid === myUid;
+      editBtnEl.classList.toggle("hidden", isMeProfile);
+      const isAlreadySaved = !!window.LuminaChat?.isSavedContact?.(userObj.uid);
+      editBtnEl.innerHTML = isAlreadySaved
+        ? `<i class="fa-solid fa-pen"></i> Edit`
+        : `<i class="fa-solid fa-user-plus"></i> Add`;
+      editBtnEl.setAttribute("title", isAlreadySaved ? "Edit Contact" : "Add to Contacts");
+      editBtnEl.onclick = () => window.LuminaChat?.openSaveContactModal?.(userObj);
+    }
+    const dmTileBtn = $("nl-rp-dm-tile-btn");
+    if (dmTileBtn) {
+      dmTileBtn.classList.toggle("hidden", userObj.uid === myUid);
+      dmTileBtn.onclick = () => {
+        modal.classList.add("hidden");
+        window.LuminaChat?.sendDirectMessageToUser?.(userObj);
+      };
     }
     if ($("nl-rp-send-msg-btn")) {
       $("nl-rp-send-msg-btn").onclick = () => { modal.classList.add("hidden"); window.LuminaChat?.sendDirectMessageToUser?.(userObj); };

@@ -5,7 +5,7 @@
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js");
 
-const CACHE_NAME = "wavely-v4.1-shell";
+const CACHE_NAME = "wavely-v4.2-shell";
 const BACKEND_API = "https://luminachatnew.onrender.com";
 const SHELL_ASSETS = [
   "./",
@@ -90,10 +90,10 @@ try {
     const body = notif.body || data.body || (isCall ? "Tap to answer call" : "New message");
     const icon = data.senderDp || notif.icon || "./assets/icon-192.png";
 
-    // Immediately acknowledge delivery / ringing back to backend while phone is online in background!
-    sendBackgroundAck(data);
-
-    return self.registration.showNotification(title, {
+    // Immediately acknowledge delivery / ringing back to backend AND keep SW alive until both complete!
+    return Promise.all([
+      sendBackgroundAck(data),
+      self.registration.showNotification(title, {
       body,
       icon,
       badge: "./assets/icon-192.png",
@@ -102,7 +102,8 @@ try {
       requireInteraction: isCall,
       vibrate: isCall ? [300, 150, 300, 150, 300] : [120, 60, 120],
       data: { url: data.clickUrl || "./" }
-    });
+      })
+    ]);
   });
 } catch {}
 

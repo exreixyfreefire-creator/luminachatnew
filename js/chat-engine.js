@@ -427,6 +427,12 @@ window.LuminaChat = (() => {
     myContacts = {};
     statusesList = [];
     activeRoomId = null;
+    currentFilter = "all";
+    const searchInputEl = document.getElementById("chat-search-input");
+    if (searchInputEl) searchInputEl.value = "";
+    document.querySelectorAll("[data-chat-filter]").forEach((b) => {
+      b.classList.toggle("active", (b.dataset.chatFilter || "").toLowerCase() === "all");
+    });
     notifiedMsgIds = new Set();
     initializedAt = Date.now();
 
@@ -558,6 +564,35 @@ window.LuminaChat = (() => {
     return (u && u.name) || fallbackName || "Wavely User";
   }
 
+  async function findUserByPhone(rawPhone) {
+    const cleanDigits = String(rawPhone || "").replace(/\D/g, "");
+    if (cleanDigits.length < 7) return null;
+    const tail9 = cleanDigits.slice(-9);
+    const myUid = window.LuminaFirebase?.profile?.uid || "";
+    const matchUser = (u) => {
+      if (!u || !u.uid || u.uid === myUid || u.uid === "u_admin") return false;
+      const d = String(u.phone || "").replace(/\D/g, "");
+      if (!d) return false;
+      return d === cleanDigits || (tail9.length >= 9 && d.slice(-9) === tail9) || d.endsWith(cleanDigits);
+    };
+    const localHit = Object.values(usersDirectory || {}).find(matchUser);
+    if (localHit) return localHit;
+    const db = window.LuminaFirebase?.db;
+    if (!db) return null;
+    try {
+      const snap = await db.ref("users").once("value");
+      const allU = snap.val() || {};
+      for (const [uid, u] of Object.entries(allU)) {
+        const candidate = { ...u, uid };
+        if (matchUser(candidate)) {
+          usersDirectory[uid] = candidate;
+          return candidate;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   function openSaveContactModal(user) {
     if (!user || !user.uid) return;
     saveContactTargetUser = user;
@@ -604,7 +639,41 @@ window.LuminaChat = (() => {
       if (contactBtn && !document.getElementById("user-profile-modal")?.classList.contains("hidden")) {
         contactBtn.innerHTML = `<i class="fa-solid fa-pen"></i> Edit Contact`;
       }
-      window.LuminaToast?.(`Saved as "${alias}"!`);
+      const rpName = document.getElementById("nl-rp-name");
+      if (rpName && !document.getElementById("nl-rich-profile-modal")?.classList.contains("hidden")) {
+        rpName.textContent = alias;
+      }
+      const rpEditBtn = document.getElementById("nl-rp-edit-contact-btn");
+      if (rpEditBtn && !document.getElementById("nl-rich-profile-modal")?.classList.contains("hidden")) {
+        rpEditBtn.innerHTML = `<i class="fa-solid fa-pen"></i> Edit`;
+      }
+      // Save directly to user's phone contacts via native .vcf vCard when phone number is available
+      const phoneToSave = String(saveContactTargetUser.phone || usersDirectory[uid]?.phone || "").trim();
+      if (phoneToSave) {
+        try {
+          const safeFn = alias.replace(/[\r\n;]/g, " ");
+          const safeTel = phoneToSave.replace(/[^\d+]/g, "");
+          const vcf = [
+            "BEGIN:VCARD",
+            "VERSION:3.0",
+            `FN:${safeFn}`,
+            `N:;${safeFn};;;`,
+            `TEL;TYPE=CELL:${safeTel}`,
+            `NOTE:Saved from Wavely`,
+            "END:VCARD"
+          ].join("\r\n");
+          const blob = new Blob([vcf], { type: "text/vcard;charset=utf-8" });
+          const vUrl = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = vUrl;
+          a.download = `${safeFn.replace(/[^a-zA-Z0-9_-]/g, "_") || "Wavely_Contact"}.vcf`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(vUrl), 4000);
+        } catch (_) {}
+      }
+      window.LuminaToast?.(phoneToSave ? `Saved "${alias}" & exported to Phone Contacts!` : `Saved as "${alias}"!`);
     });
     document.getElementById("sc-remove-btn")?.addEventListener("click", async () => {
       if (!saveContactTargetUser?.uid) return;
@@ -645,8 +714,13 @@ window.LuminaChat = (() => {
     return { name: room.name || "Group", dp: room.dp || "./assets/wavely-logo.png" };
   }
 
-  function ensureRoomMessageListener(roomId) {
-    if (!roomId || roomMsgRefs[roomId]) return;
+  function ensureRoomMessageListener(roomId, forceReattach = false) {
+    if (!roomId) return;
+    if (roomMsgRefs[roomId]) {
+      if (!forceReattach) return;
+      try { roomMsgRefs[roomId].off(); } catch (_) {}
+      delete roomMsgRefs[roomId];
+    }
     const db = window.LuminaFirebase.db;
     const myUid = window.LuminaFirebase.profile?.uid;
     if (!db || !myUid) return;
@@ -865,6 +939,18 @@ window.LuminaChat = (() => {
       presenceUiRefreshTimer = setInterval(() => {
         if (activeRoomId) refreshActiveRoomHeader();
       }, 15000);
+    }
+    if (!window._wavelyLiveSyncBound) {
+      window._wavelyLiveSyncBound = true;
+      const resyncActiveRoom = () => {
+        if (document.visibilityState === "hidden") return;
+        if (activeRoomId && rooms[activeRoomId]) {
+          ensureRoomMessageListener(activeRoomId, true);
+          refreshActiveRoomHeader();
+        }
+      };
+      document.addEventListener("visibilitychange", resyncActiveRoom);
+      window.addEventListener("online", resyncActiveRoom);
     }
 
     db.ref(`blocks/${myUid}`).on("value", (snap) => {
@@ -1219,14 +1305,29 @@ window.LuminaChat = (() => {
       composerEl.classList.toggle("hidden", hideForPageSubscriber);
     }
 
-    if (room.type === "channel") {
+    const myUidHdr = window.LuminaFirebase?.profile?.uid || "";
+    const isSelfNotesRoom = room.id === `dm_${myUidHdr}_self` || String(room.id || "").endsWith("_self");
+    if (isSelfNotesRoom) {
+      subEl.textContent = `Personal Cloud Notes${disappearTag}`;
+    } else if (room.type === "channel") {
       const subList = Array.isArray(room.members) ? room.members : Object.keys(room.members || {});
       const subCnt = subList.filter((u) => u && u !== "u_admin").length;
       subEl.textContent = `${subCnt} ${subCnt === 1 ? "subscriber" : "subscribers"}${disappearTag}`;
-    } else if (room.type === "dm") {
+    } else if (room.type === "group") {
+      if (remoteActs.length) {
+        subEl.innerHTML = `<span class="tg-activity-badge">${dotsHtml} ${escapeHtml(formatGroupActivityText(remoteActs))}</span>${disappearTag}`;
+      } else {
+        const memList = (Array.isArray(room.members) ? room.members : Object.keys(room.members || {})).filter((u) => u && u !== "u_admin");
+        const onlineCnt = memList.filter((u) => formatPresence(u) === "Online").length;
+        const memWord = memList.length === 1 ? "member" : "members";
+        subEl.textContent = onlineCnt > 0
+          ? `${memList.length} ${memWord}, ${onlineCnt} online${disappearTag}`
+          : `${memList.length} ${memWord}${disappearTag}`;
+      }
+    } else if (isDmRoom(room, room.id)) {
       const otherUid = getOtherUserIdInDM(room);
-      if (!otherUid) {
-        subEl.textContent = `Message yourself • Personal Notes${disappearTag}`;
+      if (!otherUid || otherUid === myUidHdr) {
+        subEl.textContent = `Personal Cloud Notes${disappearTag}`;
       } else {
         const statusStr = formatPresence(otherUid);
         const otherAct = remoteActs.find((a) => a.uid === otherUid) || remoteActs[0];
@@ -1239,15 +1340,8 @@ window.LuminaChat = (() => {
         }
       }
     } else {
-      if (remoteActs.length) {
-        subEl.innerHTML = `<span class="tg-activity-badge">${dotsHtml} ${escapeHtml(formatGroupActivityText(remoteActs))}</span>${disappearTag}`;
-      } else {
-        const memList = Array.isArray(room.members) ? room.members : Object.keys(room.members || {});
-        const onlineCnt = memList.filter((u) => formatPresence(u) === "Online").length;
-        subEl.textContent = onlineCnt > 0
-          ? `${onlineCnt} ${onlineCnt === 1 ? "member" : "members"} online${disappearTag}`
-          : `${memList.length} members${disappearTag}`;
-      }
+      const memList = (Array.isArray(room.members) ? room.members : Object.keys(room.members || {})).filter((u) => u && u !== "u_admin");
+      subEl.textContent = `${memList.length} ${memList.length === 1 ? "member" : "members"}${disappearTag}`;
     }
     updateBlockedUI();
   }
@@ -1776,13 +1870,35 @@ window.LuminaChat = (() => {
   }
 
   function bindUI() {
-    document.getElementById("chat-search-input")?.addEventListener("input", renderChatList);
+    const chatSearchIn = document.getElementById("chat-search-input");
+    chatSearchIn?.addEventListener("input", renderChatList);
+    chatSearchIn?.addEventListener("keydown", async (e) => {
+      if (e.key !== "Enter") return;
+      const raw = (chatSearchIn.value || "").trim();
+      const digits = raw.replace(/\D/g, "");
+      if (digits.length >= 7) {
+        e.preventDefault();
+        const found = await findUserByPhone(raw);
+        if (found) {
+          chatSearchIn.value = "";
+          renderChatList();
+          openOrCreateDM(found);
+        } else {
+          window.LuminaToast?.("No Wavely user found for that phone number.");
+        }
+      }
+    });
     document.querySelectorAll("[data-chat-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
         document.querySelectorAll("[data-chat-filter]").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
-        currentFilter = btn.dataset.chatFilter;
+        currentFilter = (btn.dataset.chatFilter || "all").trim().toLowerCase();
+        if (currentFilter === "all" && chatSearchIn && chatSearchIn.value.trim()) {
+          chatSearchIn.value = "";
+        }
         renderChatList();
+        const listBox = document.getElementById("chat-list-container");
+        if (listBox) listBox.scrollTop = 0;
       });
     });
 
@@ -2393,22 +2509,37 @@ window.LuminaChat = (() => {
 
     try {
       const uploadFile = isVid ? file : await compressPhotoToStandard(file, 512, 0.85);
-      const url = await uploadFileToR2WithProgress(
-        uploadFile,
-        "stickers",
-        {
-          mode: isVid ? "sticker" : "raw",
-          startSec: isVid ? startSec : null,
-          endSec: isVid ? endSec : null
-        },
-        (pct) => {
-          const disp = isVid ? Math.min(95, Math.round(pct * 0.85)) : pct;
-          if (labelEl) labelEl.textContent = `${prefix}... ${disp}%`;
-        },
-        () => {
-          if (isVid && labelEl) labelEl.textContent = `${prefix}... 92%`;
-        }
-      );
+      let url = "";
+      try {
+        url = await uploadFileToR2WithProgress(
+          uploadFile,
+          "stickers",
+          {
+            mode: isVid ? "sticker" : "raw",
+            startSec: isVid ? startSec : null,
+            endSec: isVid ? endSec : null
+          },
+          (pct) => {
+            const disp = isVid ? Math.min(90, Math.round(pct * 0.85)) : pct;
+            if (labelEl) labelEl.textContent = `${prefix}... ${disp}%`;
+          },
+          () => {
+            if (isVid && labelEl) labelEl.textContent = `${prefix}... 92%`;
+          }
+        );
+      } catch (primaryErr) {
+        if (!isVid) throw primaryErr;
+        // Fallback: if backend ffmpeg transcode stalls/fails at 92%, upload raw video directly to R2!
+        if (labelEl) labelEl.textContent = `${prefix}... 95%`;
+        url = await uploadFileToR2WithProgress(
+          uploadFile,
+          "stickers",
+          { mode: "raw" },
+          (pct) => {
+            if (labelEl) labelEl.textContent = `${prefix}... ${Math.max(92, Math.min(99, pct))}%`;
+          }
+        );
+      }
       if (labelEl) labelEl.textContent = `${prefix}... 100%`;
       const sType = isVid ? "video" : "image";
       saveFavoriteSticker(url, sType);
@@ -3288,7 +3419,7 @@ window.LuminaChat = (() => {
         return (
           (u.name || "").toLowerCase().includes(q) ||
           (u.username || "").toLowerCase().includes(cleanQ) ||
-          (!u.hidePhone && (u.phone || "").toLowerCase().includes(q)) ||
+          ((() => { const qd = q.replace(/\D/g, ""); const ud = String(u.phone || "").replace(/\D/g, ""); return !!(qd.length >= 4 && ud && (ud.includes(qd) || (qd.length >= 9 && ud.slice(-9) === qd.slice(-9)))); })()) ||
           (!u.hideEmail && (u.email || "").toLowerCase().includes(q))
         );
       })
@@ -3446,7 +3577,7 @@ window.LuminaChat = (() => {
       if (currentFilter === "unread" && getUnreadCount(r.id) === 0) return false;
       // Show DM as soon as it has messages locally OR on Firebase (r.lastMessageAt > 0)
       if (isDm && r.id !== `dm_${myUidFilter}_self` && r.id !== activeRoomId) {
-        if (getVisibleMessages(r.id).length === 0 && !r.lastMessageAt) return false;
+        if (getVisibleMessages(r.id).length === 0 && !r.lastMessageAt && !r.lastMessageTs && !r.lastMessage) return false;
       }
       const disp = getRoomDisplayInfo(r);
       if (q && !disp.name.toLowerCase().includes(q)) return false;
@@ -3472,6 +3603,23 @@ window.LuminaChat = (() => {
     });
 
     const qClean = q.trim().replace(/^@+/, "");
+    const qDigits = qClean.replace(/\D/g, "");
+    const myUidSearch = window.LuminaFirebase?.profile?.uid || "";
+    const existingDmPeerUids = new Set(items.filter((r) => isDmRoom(r, r.id)).map((r) => getOtherUserIdInDM(r)).filter(Boolean));
+    const peopleSearchHits = (qClean.length >= 2)
+      ? Object.values(usersDirectory || {}).filter((u) => {
+          if (!u || !u.uid || u.uid === myUidSearch || u.uid === "u_admin") return false;
+          if (existingDmPeerUids.has(u.uid)) return false;
+          const uName = String(u.name || "").toLowerCase();
+          const uHandle = String(u.username || "").replace(/^@+/, "").toLowerCase();
+          const uPhoneDigits = String(u.phone || "").replace(/\D/g, "");
+          const phoneMatch = qDigits.length >= 5 && uPhoneDigits && (
+            uPhoneDigits.includes(qDigits) ||
+            (qDigits.length >= 9 && uPhoneDigits.slice(-9) === qDigits.slice(-9))
+          );
+          return phoneMatch || uHandle.includes(qClean) || uName.includes(qClean);
+        }).slice(0, 8)
+      : [];
     const discoverHits = qClean
       ? Object.values(discoverableChannels || {}).filter((ch) => {
           if (!ch || !ch.id || rooms[ch.id]) return false;
@@ -3482,8 +3630,30 @@ window.LuminaChat = (() => {
       : [];
 
     const renderDiscoverChannelsHtml = () => {
-      if (!discoverHits.length) return "";
-      return `
+      let out = "";
+      if (peopleSearchHits.length) {
+        out += `
+          <div style="padding:10px 14px 4px;font-size:0.74rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:rgba(203,213,225,0.68);">People on Wavely</div>
+          ${peopleSearchHits.map((u) => {
+            const dpUrl = window.WavelyAvatar ? window.WavelyAvatar(u.dp, u.name, u.uid) : (u.dp || "./assets/wavely-logo.png");
+            const subTxt = u.phone && !u.hidePhone ? `${u.phone}${u.username ? " • @" + String(u.username).replace(/^@+/, "") : ""}` : (u.username ? "@" + String(u.username).replace(/^@+/, "") : "Wavely User");
+            return `
+              <div class="chat-item wavely-search-person-row" data-search-person-uid="${escapeHtml(u.uid)}">
+                <div class="chat-avatar-wrap">
+                  <img class="chat-avatar" src="${escapeHtml(dpUrl)}" alt="" onerror="this.src='./assets/wavely-logo.png'" />
+                </div>
+                <div class="chat-item-body">
+                  <div class="chat-item-top"><span class="chat-item-name">${escapeHtml(getContactDisplayName(u.uid, u.name || "Wavely User"))}</span></div>
+                  <div class="chat-item-bottom"><span class="chat-item-preview">${escapeHtml(subTxt)}</span></div>
+                </div>
+                <button type="button" class="btn-primary sm" style="flex-shrink:0;white-space:nowrap;border-radius:999px;padding:6px 14px;">Chat</button>
+              </div>
+            `;
+          }).join("")}
+        `;
+      }
+      if (!discoverHits.length) return out;
+      return out + `
         <div style="padding:10px 14px 4px;font-size:0.74rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:rgba(203,213,225,0.68);">Discover Wavely Pages</div>
         ${discoverHits.map((ch) => {
           const dpUrl = window.WavelyAvatar ? window.WavelyAvatar(ch.dp, ch.name, ch.id) : (ch.dp || "./assets/wavely-logo.png");
@@ -3510,6 +3680,17 @@ window.LuminaChat = (() => {
     };
 
     const bindDiscoverJoinButtons = () => {
+      container.querySelectorAll(".wavely-search-person-row").forEach((row) => {
+        row.addEventListener("click", () => {
+          const uid = row.dataset.searchPersonUid;
+          const u = usersDirectory[uid];
+          if (!u) return;
+          const sIn = document.getElementById("chat-search-input");
+          if (sIn) sIn.value = "";
+          renderChatList();
+          openOrCreateDM(u);
+        });
+      });
       container.querySelectorAll(".wavely-join-ch-btn").forEach((btn) => {
         btn.addEventListener("click", async (e) => {
           e.stopPropagation();
@@ -3548,7 +3729,7 @@ window.LuminaChat = (() => {
       });
     };
 
-    if (!items.length && !discoverHits.length) {
+    if (!items.length && !discoverHits.length && !peopleSearchHits.length) {
       container.innerHTML = `<div class="muted" style="text-align:center;padding:28px 14px;font-size:0.85rem;">No chats in this view.</div>`;
       updateGlobalUnreadBadge();
       return;
@@ -3849,15 +4030,15 @@ window.LuminaChat = (() => {
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       ensureRoomMessageListener(roomId);
       const openEpoch = accountSwitchEpoch;
-      window.LuminaFirebase.db.ref(`messages/${roomId}`).once("value").then((snap) => {
+      window.LuminaFirebase.db.ref(`messages/${roomId}`).limitToLast(150).once("value").then((snap) => {
         if (openEpoch !== accountSwitchEpoch) return;
         const val = snap.val() || {};
-        const arr = Object.entries(val).map(([id, m]) => ({ id, ...m })).sort((a, b) => (a.ts || 0) - (b.ts || 0));
-        if (arr.length >= (messagesByRoom[roomId]?.length || 0)) {
-          messagesByRoom[roomId] = arr;
-          if (activeRoomId === roomId) renderMessages(roomId, false);
-          renderChatList();
-        }
+        const arr = Object.entries(val).map(([id, m]) => ({ ...m, id })).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        const serverIds = new Set(arr.map((m) => m.id));
+        const pendingLocal = (messagesByRoom[roomId] || []).filter((m) => m._optimistic && !serverIds.has(m.id));
+        messagesByRoom[roomId] = [...arr, ...pendingLocal].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        if (activeRoomId === roomId) renderMessages(roomId, false);
+        renderChatList();
       }).catch(() => {});
     }
 
@@ -4375,6 +4556,19 @@ window.LuminaChat = (() => {
     listEl.querySelectorAll("[data-mention-handle]").forEach((el) => {
       el.addEventListener("click", (e) => { e.preventDefault(); openProfileByHandle(el.dataset.mentionHandle); });
     });
+    listEl.querySelectorAll("[data-phone-chat]").forEach((el) => {
+      el.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const num = el.dataset.phoneChat || "";
+        const found = await findUserByPhone(num);
+        if (found) {
+          openOrCreateDM(found);
+        } else {
+          window.LuminaToast?.(`No Wavely account found for ${num}.`);
+        }
+      });
+    });
     listEl.querySelectorAll("[data-profile-uid]").forEach((el) => {
       el.addEventListener("click", () => openProfileByUid(el.dataset.profileUid));
     });
@@ -4673,7 +4867,12 @@ window.LuminaChat = (() => {
     const withMentions = withUrlPlaceholders.replace(/@([a-zA-Z0-9_]+)/g, (_, handle) => {
       return `<a href="#" class="mention-link" data-mention-handle="${handle}">@${handle}</a>`;
     });
-    return withMentions.replace(/@@URLTOKEN(\d+)@@/g, (_, idx) => urlTokens[Number(idx)] || "");
+    const withPhones = withMentions.replace(/(^|[\s(>])(\+?\d[\d\s-]{7,14}\d)(?=$|[\s)<.,!?])/g, (full, pre, num) => {
+      const d = num.replace(/\D/g, "");
+      if (d.length < 9 || d.length > 15) return full;
+      return `${pre}<a href="#" class="wavely-chat-link wavely-phone-chat-link" data-phone-chat="${d}">${num}</a>`;
+    });
+    return withPhones.replace(/@@URLTOKEN(\d+)@@/g, (_, idx) => urlTokens[Number(idx)] || "");
   }
 
   function handleMentionInput(e) {
@@ -7196,6 +7395,8 @@ window.LuminaChat = (() => {
       renderChatList();
       if (activeRoomId === roomId) refreshActiveRoomHeader();
     },
+    isSavedContact: (uid) => !!(uid && myContacts && myContacts[uid]),
+    findUserByPhone,
     getCallCandidateLists: () => {
       const meUid = window.LuminaFirebase?.auth?.currentUser?.uid || window.LuminaFirebase?.profile?.uid || "";
       const recentMap = new Map();

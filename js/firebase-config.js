@@ -654,12 +654,24 @@ window.LuminaFirebase = (() => {
         hideEmail: !!acc.hideEmail,
         isAdmin: isSuperAdmin(acc.email)
       };
-      // Switch IMMEDIATELY in 0ms using cached profile so chats render in milliseconds!
+      // v4.2: Show sleek "Switching Account..." overlay so chats hydrate cleanly with 0 mixing!
+      const swOv = document.getElementById("wavely-account-switch-overlay");
+      const swName = document.getElementById("wavely-sw-name");
+      const swAvatar = document.getElementById("wavely-sw-avatar");
+      if (swName) swName.textContent = nextProfile.name || "Account";
+      if (swAvatar) swAvatar.src = nextProfile.dp || "./assets/wavely-logo.png";
+      if (swOv) swOv.classList.remove("hidden");
+
+      const swStartTs = Date.now();
       currentProfile = nextProfile;
       try { localStorage.setItem("lumina_active_switch_uid", nextProfile.uid); } catch (_) {}
       saveAccountToSwitcher(currentProfile, "google");
       setupRealtimePresence(currentProfile.uid);
       window.LuminaApp?.onAccountSwitched?.(currentProfile);
+      window.LuminaCalls?.initForUser?.(currentProfile.uid);
+
+      await new Promise((res) => setTimeout(res, Math.max(1200, 1400 - (Date.now() - swStartTs))));
+      if (swOv) swOv.classList.add("hidden");
 
       // Silently refresh remote profile metadata in the background without blocking UI
       if (isLive && db && acc.uid) {
