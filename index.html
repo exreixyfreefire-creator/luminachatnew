@@ -20,8 +20,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=5.6" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=5.6" />
+  <link rel="stylesheet" href="./css/style.css?v=5.7" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=5.7" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -727,7 +727,7 @@
             <div class="wset-search-results hidden" id="settings-search-results"></div>
           </div>
 
-          <h2 class="wset-title">Settings <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v5.6</span></h2>
+          <h2 class="wset-title">Settings <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v5.7</span></h2>
 
           <!-- Compact WhatsApp-Style Profile Card (Tap to Open Edit Profile Screen) -->
           <button type="button" class="wset-profile-card" id="settings-profile-card">
@@ -938,7 +938,7 @@
       <button type="button" class="ios-action-item" id="cp-pin"><span>Pin Chat</span><i class="fa-solid fa-thumbtack"></i></button>
       <button type="button" class="ios-action-item" id="cp-unread"><span>Mark as Unread</span><i class="fa-regular fa-comment-dots"></i></button>
       <button type="button" class="ios-action-item" id="cp-archive"><span>Archive</span><i class="fa-solid fa-box-archive"></i></button>
-      <button type="button" class="ios-action-item hidden" id="cp-hide-secret"><span>Hide to Secret Chats</span><i class="fa-solid fa-user-secret"></i></button>
+      <button type="button" class="ios-action-item" id="cp-hide-secret"><span>Hide to Secret Chats</span><i class="fa-solid fa-user-secret"></i></button>
       <button type="button" class="ios-action-item" id="cp-mute"><span>Mute</span><i class="fa-solid fa-bell-slash"></i></button>
       <button type="button" class="ios-action-item" id="cp-disappear"><span>Disappearing Messages</span><i class="fa-regular fa-clock"></i></button>
       <button type="button" class="ios-action-item" id="cp-clear"><span>Clear Chat</span><i class="fa-solid fa-broom"></i></button>
@@ -1366,14 +1366,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=5.6"></script>
-  <script src="./js/theme-config.js?v=5.6"></script>
-  <script src="./js/image-cropper.js?v=5.6"></script>
-  <script src="./js/fx-engine.js?v=5.6"></script>
-  <script src="./js/chat-engine.js?v=5.6"></script>
+  <script src="./js/firebase-config.js?v=5.7"></script>
+  <script src="./js/theme-config.js?v=5.7"></script>
+  <script src="./js/image-cropper.js?v=5.7"></script>
+  <script src="./js/fx-engine.js?v=5.7"></script>
+  <script src="./js/chat-engine.js?v=5.7"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-  <script src="./js/app.js?v=5.6"></script>
-  <script src="./js/lumina-ai.js?v=5.6"></script>
+  <script src="./js/app.js?v=5.7"></script>
+  <script src="./js/lumina-ai.js?v=5.7"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1752,9 +1752,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=5.6"></script>
-  <script src="./js/media-cache-idb.js?v=5.6"></script>
-  <script src="./js/chat-nextlevel.js?v=5.6"></script>
+  <script src="./js/webrtc-calls.js?v=5.7"></script>
+  <script src="./js/media-cache-idb.js?v=5.7"></script>
+  <script src="./js/chat-nextlevel.js?v=5.7"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
@@ -2256,6 +2256,16 @@
         <button type="button" class="btn-primary full-width" id="secret-save-pin-btn" disabled>
           <i class="fa-solid fa-lock"></i> Save Secret PIN
         </button>
+        <div class="glass-card" style="margin-top:14px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <div>
+            <div style="font-weight:700;font-size:0.86rem;">Hide "Hide to Secret Chats" Option</div>
+            <div class="muted" style="font-size:0.74rem;line-height:1.35;">Removes the hide button from chat long-press menus for total stealth.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="toggle-stealth-hide-menu" />
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
 
       <!-- Recovery Panel -->

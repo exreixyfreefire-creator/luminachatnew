@@ -2510,12 +2510,16 @@ window.LuminaChat = (() => {
       document.getElementById("wavely-secret-chats-screen")?.classList.add("hidden");
       window.LuminaToast?.("Secret Chats locked.");
     });
-    document.getElementById("cp-hide-secret")?.addEventListener("click", () => {
+    document.getElementById("cp-hide-secret")?.addEventListener("click", async () => {
       const rId = contextRoomId;
-      closeChatContextPopup();
+      closeChatPreviewMenu();
       if (!rId) return;
       if (!window.WavelyHasSecretPin?.()) {
-        window.LuminaToast?.("Set a Secret Chats PIN in Settings › Privacy & Security first.");
+        await window.WavelySyncSecretVault?.();
+      }
+      if (!window.WavelyHasSecretPin?.()) {
+        window.LuminaToast?.("Set your Secret PIN & Recovery Email first to hide chats!");
+        window.WavelyOpenSecretSetupModal?.();
         return;
       }
       if (hiddenRooms[rId]) {
@@ -2523,7 +2527,7 @@ window.LuminaChat = (() => {
         window.LuminaToast?.("Chat unhidden.");
       } else {
         hiddenRooms[rId] = true;
-        window.LuminaToast?.("Chat hidden to Secret Chats.");
+        window.LuminaToast?.("Chat hidden to Secret Chats! Type your PIN in Saved Messages to view.");
       }
       saveHiddenRoomsState();
       renderChatList();
@@ -3600,8 +3604,9 @@ window.LuminaChat = (() => {
     document.querySelector("#cp-archive span").textContent = archivedRooms[roomId] ? "Unarchive" : "Archive";
     const hideSecBtn = document.getElementById("cp-hide-secret");
     if (hideSecBtn) {
-      const isSelfRoom = rooms[roomId]?.type === "self" || String(roomId).endsWith("_self");
-      const showSecOpt = !!(window.WavelyHasSecretPin && window.WavelyHasSecretPin()) && !isSelfRoom;
+      const isSelfRoom = rooms[roomId]?.type === "self" || String(roomId).endsWith("_self") || String(roomId).startsWith("self_");
+      const stealthHidden = !!(window.WavelyIsStealthMenuHidden && window.WavelyIsStealthMenuHidden());
+      const showSecOpt = !isSelfRoom && !stealthHidden;
       hideSecBtn.classList.toggle("hidden", !showSecOpt);
       const sp = hideSecBtn.querySelector("span");
       if (sp) sp.textContent = hiddenRooms[roomId] ? "Unhide from Secret Chats" : "Hide to Secret Chats";
@@ -5432,7 +5437,7 @@ window.LuminaChat = (() => {
     const mentions = [...String(text).matchAll(/@([a-zA-Z0-9_]+)/g)].map((m) => m[1]);
     const recipientOnline = otherUid ? isUserOnlineNow(otherUid) : false;
     const isSelfChat = room.type === "self" || String(targetRoomId).startsWith("self_") || (isDmRoom(room, targetRoomId) && !otherUid);
-    if (isSelfChat && text && !payload.attachmentUrl && !payload.audioUrl && !payload.stickerUrl && /^\d{4,7}$/.test(text) && window.WavelyHasSecretPin?.()) {
+    if (!payload._bypassSecretCheck && isSelfChat && text && !payload.attachmentUrl && !payload.audioUrl && !payload.stickerUrl && /^\d{4,7}$/.test(text) && window.WavelyHasSecretPin?.()) {
       if (input) { input.value = ""; window._resetChatInputHeight?.(); }
       window.WavelyVerifySecretPin(text).then((matched) => {
         if (matched) {
@@ -5442,7 +5447,7 @@ window.LuminaChat = (() => {
           sendMessage({ text, _bypassSecretCheck: true });
         }
       });
-      if (!payload._bypassSecretCheck) return;
+      return;
     }
 
     const safeSenderDp = (me.dp && !String(me.dp).startsWith("data:")) ? me.dp : "./assets/wavely-logo.png";

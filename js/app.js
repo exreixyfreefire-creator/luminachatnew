@@ -4317,13 +4317,41 @@ document.addEventListener("click", (e) => {
     try {
       const snap = await window.LuminaFirebase.db.ref(`users/${uid}/secretVault`).once("value");
       const val = snap.val();
-      if (val && val.pinHash) {
-        writeLocalVault(val);
-        return val;
+      if (val) {
+        if (typeof val.hideMenuOption === "boolean") {
+          setStealthMenuHidden(val.hideMenuOption, false);
+        }
+        if (val.pinHash) {
+          writeLocalVault(val);
+          return val;
+        }
       }
     } catch (_) {}
     return readLocalVault();
   }
+
+  function getStealthMenuKey() {
+    const uid = window.LuminaFirebase?.profile?.uid || "guest";
+    return `wavely_stealth_hide_menu_${uid}`;
+  }
+
+  window.WavelyIsStealthMenuHidden = function () {
+    try { return localStorage.getItem(getStealthMenuKey()) === "1"; } catch (_) { return false; }
+  };
+
+  function setStealthMenuHidden(on, syncCloud = true) {
+    try { localStorage.setItem(getStealthMenuKey(), on ? "1" : "0"); } catch (_) {}
+    const tg = document.getElementById("toggle-stealth-hide-menu");
+    if (tg) tg.checked = !!on;
+    if (syncCloud) {
+      const uid = window.LuminaFirebase?.profile?.uid;
+      if (uid && window.LuminaFirebase?.db) {
+        window.LuminaFirebase.db.ref(`users/${uid}/secretVault/hideMenuOption`).set(!!on).catch(() => {});
+      }
+    }
+  }
+
+  window.WavelySyncSecretVault = syncVaultFromFirebase;
 
   window.WavelyHasSecretPin = function () {
     const v = readLocalVault();
@@ -4371,7 +4399,7 @@ document.addEventListener("click", (e) => {
       if (btn) btn.disabled = !setupEmailVerified;
     };
 
-    document.getElementById("nl-open-secret-setup-btn")?.addEventListener("click", async () => {
+    const openSecretSetupModal = async () => {
       document.getElementById("nl-privacy-modal")?.classList.add("hidden");
       const v = await syncVaultFromFirebase();
       const banner = document.getElementById("secret-status-banner");
@@ -4391,8 +4419,19 @@ document.addEventListener("click", (e) => {
       document.getElementById("secret-verify-code-wrap")?.classList.add("hidden");
       if (document.getElementById("secret-pin-1")) document.getElementById("secret-pin-1").value = "";
       if (document.getElementById("secret-pin-2")) document.getElementById("secret-pin-2").value = "";
+      const stealthTg = document.getElementById("toggle-stealth-hide-menu");
+      if (stealthTg) stealthTg.checked = window.WavelyIsStealthMenuHidden();
       refreshSavePinState();
       document.getElementById("wavely-secret-setup-modal")?.classList.remove("hidden");
+    };
+    window.WavelyOpenSecretSetupModal = openSecretSetupModal;
+    document.getElementById("nl-open-secret-setup-btn")?.addEventListener("click", openSecretSetupModal);
+    document.getElementById("toggle-stealth-hide-menu")?.addEventListener("change", (e) => {
+      const on = !!e.target.checked;
+      setStealthMenuHidden(on, true);
+      window.LuminaToast?.(on
+        ? '"Hide to Secret Chats" is now hidden from all chat menus.'
+        : '"Hide to Secret Chats" is now visible in chat long-press menus.');
     });
 
     document.getElementById("close-secret-setup-modal")?.addEventListener("click", () => {
@@ -4505,6 +4544,7 @@ document.addEventListener("click", (e) => {
         pinHash,
         recoveryEmail: verifiedRecoveryEmail,
         recoveryEmailVerified: true,
+        hideMenuOption: window.WavelyIsStealthMenuHidden(),
         updatedAt: Date.now(),
       };
       writeLocalVault(vaultObj);
@@ -4596,6 +4636,7 @@ document.addEventListener("click", (e) => {
         pinHash,
         recoveryEmail: recEmailConfirmed,
         recoveryEmailVerified: true,
+        hideMenuOption: window.WavelyIsStealthMenuHidden(),
         updatedAt: Date.now(),
       };
       writeLocalVault(vaultObj);
@@ -4609,8 +4650,17 @@ document.addEventListener("click", (e) => {
       window.LuminaToast?.("Your Secret Chats PIN has been replaced!");
     });
 
-    // Sync vault from Firebase once logged in
-    setTimeout(() => { syncVaultFromFirebase().catch(() => {}); }, 1800);
+    // Reliably sync vault from Firebase as soon as auth uid is ready
+    let _vaultSyncTries = 0;
+    const _vaultSyncTimer = setInterval(() => {
+      _vaultSyncTries++;
+      if (window.LuminaFirebase?.profile?.uid && window.LuminaFirebase?.db) {
+        clearInterval(_vaultSyncTimer);
+        syncVaultFromFirebase().catch(() => {});
+      } else if (_vaultSyncTries >= 25) {
+        clearInterval(_vaultSyncTimer);
+      }
+    }, 1000);
   }
 
   if (document.readyState === "loading") {
