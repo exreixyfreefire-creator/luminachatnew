@@ -661,9 +661,7 @@ def _translate_visual_prompt_to_english(prompt: str, ref_b64: Optional[str] = No
                 [{
                     "role": "user",
                     "content": (
-                        f"User request: {text}
-
-"
+                        f"User request: {text}\n\n"
                         "Look closely at the person, clothing, pose, and background in this attached photo. "
                         "Write ONE ultra-accurate, vivid English image-generation prompt that preserves the EXACT person "
                         "(exact face shape, eyes, beard/hairstyle, skin tone, age, gender, pose, and setting) while "
@@ -942,6 +940,108 @@ def _generate_free_image_bytes(
         return img_b, prov
 
     raise RuntimeError("AI සර්වර් එක දැනට ටිකක් කාර්යබහුලයි — තත්පර කීපයකින් ආපහු try කරන්න!")
+
+
+class EnhancePromptRequest(BaseModel):
+    prompt: str
+    referenceImageBase64: Optional[str] = None
+    referenceImageMime: Optional[str] = "image/jpeg"
+
+
+class AnimateImageRequest(BaseModel):
+    imageBase64: str
+    trimBottom: bool = True
+
+
+@router.post("/enhance-prompt")
+async def ai_enhance_prompt(req: EnhancePromptRequest):
+    """Fast 1-2s Sinhala/Singlish/Vision -> 100% accurate English visual prompt."""
+    prompt = (req.prompt or "").strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="Prompt is required.")
+    en = await asyncio.to_thread(
+        _translate_visual_prompt_to_english,
+        prompt,
+        req.referenceImageBase64,
+        req.referenceImageMime or "image/jpeg",
+    )
+    return {"englishPrompt": en}
+
+
+def _animate_image_bytes_sync(img_bytes: bytes, trim_bottom: bool = True) -> bytes:
+    """Ultra-fast ~3s Render-safe FFmpeg cinematic 5s MP4 reel from client-fetched HD keyframe + Wavely logo."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        raise RuntimeError("FFmpeg not installed on server")
+
+    tmp_dir = tempfile.mkdtemp(prefix="wavely_anim_")
+    try:
+        img_path = os.path.join(tmp_dir, "frame.jpg")
+        out_mp4 = os.path.join(tmp_dir, "reel.mp4")
+        with open(img_path, "wb") as f:
+            f.write(img_bytes)
+
+        trim_pre = "crop=iw:ih*0.92:0:0," if trim_bottom else ""
+        if WAVELY_LOGO_PATH.exists():
+            fc = (
+                f"[0:v]{trim_pre}scale=640:640:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=640:640,"
+                "zoompan=z='min(zoom+0.0024,1.22)':x='iw/2-(iw/zoom/2)+sin(on/24)*20':y='ih/2-(ih/zoom/2)':"
+                "d=90:s=512x512:fps=18[vid];"
+                "[1:v]scale=38:38,format=rgba,colorchannelmixer=aa=0.88[logo];"
+                "[vid][logo]overlay=W-w-14:H-h-14,format=yuv420p"
+            )
+            cmd = [
+                ffmpeg_bin, "-y", "-threads", "1", "-filter_threads", "1",
+                "-loop", "1", "-i", img_path,
+                "-i", str(WAVELY_LOGO_PATH),
+                "-filter_complex", fc,
+                "-t", "5.0",
+                "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0", "-preset", "ultrafast",
+                "-crf", "24", "-movflags", "+faststart",
+                out_mp4,
+            ]
+        else:
+            vf = (
+                f"{trim_pre}scale=640:640:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=640:640,"
+                "zoompan=z='min(zoom+0.0024,1.22)':x='iw/2-(iw/zoom/2)+sin(on/24)*20':y='ih/2-(ih/zoom/2)':"
+                "d=90:s=512x512:fps=18,format=yuv420p"
+            )
+            cmd = [
+                ffmpeg_bin, "-y", "-threads", "1", "-filter_threads", "1",
+                "-loop", "1", "-i", img_path,
+                "-vf", vf,
+                "-t", "5.0",
+                "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0", "-preset", "ultrafast",
+                "-crf", "24", "-movflags", "+faststart",
+                out_mp4,
+            ]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        with open(out_mp4, "rb") as f:
+            return f.read()
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+@router.post("/animate-image")
+async def ai_animate_image(req: AnimateImageRequest):
+    """Animates a client-fetched HD image into a 5s cinematic MP4 with ONLY Wavely logo in ~3 seconds."""
+    raw_b64, _ = _strip_data_url_b64(req.imageBase64 or "")
+    if not raw_b64:
+        raise HTTPException(status_code=400, detail="imageBase64 is required.")
+    try:
+        img_bytes = base64.b64decode(raw_b64)
+        mp4_bytes = await asyncio.to_thread(_animate_image_bytes_sync, img_bytes, bool(req.trimBottom))
+        if upload_bytes_to_r2:
+            try:
+                url = await asyncio.to_thread(upload_bytes_to_r2, mp4_bytes, "wavely_ai_video.mp4", "video/mp4", "ai_media")
+                if url:
+                    return {"videoUrl": url, "provider": "wavely-fast-reel"}
+            except Exception:
+                pass
+        b64 = base64.b64encode(mp4_bytes).decode("ascii")
+        return {"videoUrl": f"data:video/mp4;base64,{b64}", "provider": "wavely-fast-reel"}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Video animation failed: {exc}")
 
 
 @router.post("/generate-image")

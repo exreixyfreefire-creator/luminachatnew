@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WAVELY AI PRO ($0 SUITE) — js/lumina-ai.js (v4.9)
+   WAVELY AI PRO ($0 SUITE) — js/lumina-ai.js (v5.0)
    Complete drop-in replacement for Wavely AI:
    - Liquid Glass Prism UI + Mode Pills (Chat | Pro | Photo | Video | Code ZIP)
    - Smooth Left-to-Right Fade-In Text Reveal (zero clunky typewriter cursor)
@@ -389,60 +389,154 @@ Rules:
     return String(raw).slice(0, 140);
   }
 
+  async function enhanceVisualPrompt(prompt, refImageObj = null) {
+    try {
+      const body = { prompt };
+      if (refImageObj?.base64) {
+        body.referenceImageBase64 = refImageObj.base64;
+        body.referenceImageMime = refImageObj.mime || "image/jpeg";
+      }
+      const res = await fetchWithTimeout(`${API_BASE}/api/ai/enhance-prompt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }, 14000);
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.englishPrompt && data.englishPrompt.trim().length > 3) {
+          return data.englishPrompt.trim();
+        }
+      }
+    } catch (_) {}
+    return prompt;
+  }
+
+  function loadImgFromUrl(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("Image decode failed"));
+      img.src = src;
+    });
+  }
+
+  async function bakeWavelyWatermarkOnBlob(blob, trimBottomPct = 0.08, drawLogo = true) {
+    const objUrl = URL.createObjectURL(blob);
+    try {
+      const img = await loadImgFromUrl(objUrl);
+      const w = img.naturalWidth || img.width || 768;
+      const fullH = img.naturalHeight || img.height || 768;
+      const cropH = Math.max(256, Math.round(fullH * (1 - trimBottomPct)));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = cropH;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, cropH, 0, 0, w, cropH);
+
+      if (drawLogo) {
+        try {
+          const logo = await loadImgFromUrl("./assets/wavely-logo.png");
+          const sz = Math.max(36, Math.round(Math.min(w, cropH) * 0.062));
+          const pad = Math.max(12, Math.round(sz * 0.34));
+          const x = w - sz - pad;
+          const y = cropH - sz - pad;
+          ctx.save();
+          ctx.globalAlpha = 0.90;
+          ctx.beginPath();
+          ctx.arc(x + sz / 2, y + sz / 2, sz / 2, 0, Math.PI * 2);
+          ctx.closePath();
+          ctx.clip();
+          ctx.drawImage(logo, x, y, sz, sz);
+          ctx.restore();
+        } catch (_) {}
+      }
+      return canvas.toDataURL("image/jpeg", 0.90);
+    } finally {
+      URL.revokeObjectURL(objUrl);
+    }
+  }
+
+  async function fetchFastDirectImageBlob(enPrompt) {
+    const seed = Math.floor(Math.random() * 999999);
+    const fullPrompt = `${enPrompt}, photorealistic, sharp focus, vivid natural lighting`;
+    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=768&height=768&nologo=true&seed=${seed}`;
+    const res = await fetchWithTimeout(url, { method: "GET", mode: "cors" }, 24000);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (!ct.startsWith("image/")) throw new Error("Non-image response");
+    const blob = await res.blob();
+    if (!blob || blob.size < 4000) throw new Error("Empty image");
+    return blob;
+  }
+
   async function callAiPhoto(prompt, refImageObj = null) {
-    const body = { prompt, width: 768, height: 768 };
+    // Step 1: 1-2s accurate English prompt (Sinhala/Singlish + Reference Photo Vision)
+    const enPrompt = await enhanceVisualPrompt(prompt, refImageObj);
+
+    // Step 2: 3-6s Direct User-IP HD Image (ZERO Render shared-IP 402!) + Canvas Wavely Logo ONLY
+    try {
+      const blob = await fetchFastDirectImageBlob(enPrompt);
+      const dataUrl = await bakeWavelyWatermarkOnBlob(blob, 0.08, true);
+      return { imageUrl: dataUrl, provider: "wavely-direct-fast" };
+    } catch (_) {}
+
+    // Step 3: Fallback to Render backend (HF / AI Horde) if user IP is in 45s cooldown
+    const body = { prompt: enPrompt, width: 768, height: 768 };
     if (refImageObj?.base64) {
       body.referenceImageBase64 = refImageObj.base64;
       body.referenceImageMime = refImageObj.mime || "image/jpeg";
     }
-    let lastErr = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetchWithTimeout(`${API_BASE}/api/ai/generate-image`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }, 55000);
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.imageUrl) return data;
-        }
-        const errTxt = await res.text().catch(() => "");
-        lastErr = new Error(parseServerErrorText(errTxt));
-      } catch (e) {
-        lastErr = e;
-      }
-      if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
+    const res = await fetchWithTimeout(`${API_BASE}/api/ai/generate-image`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }, 50000);
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.imageUrl) return data;
     }
-    throw lastErr || new Error("ෆොටෝ එක හදන්න බැරි වුණා");
+    const errTxt = await res.text().catch(() => "");
+    throw new Error(parseServerErrorText(errTxt));
   }
 
   async function callAiVideo(prompt, refImageObj = null) {
-    const body = { prompt };
+    // Step 1: 1-2s accurate English prompt
+    const enPrompt = await enhanceVisualPrompt(prompt, refImageObj);
+
+    // Step 2: 3-6s Direct User-IP HD keyframe -> 3s Render FFmpeg cinematic animate + Wavely Logo ONLY!
+    try {
+      const blob = await fetchFastDirectImageBlob(`${enPrompt}, cinematic wide film still`);
+      const cleanDataUrl = await bakeWavelyWatermarkOnBlob(blob, 0.08, false);
+      const animRes = await fetchWithTimeout(`${API_BASE}/api/ai/animate-image`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: cleanDataUrl, trimBottom: false }),
+      }, 45000);
+      if (animRes.ok) {
+        const data = await animRes.json();
+        if (data?.videoUrl) return data;
+      }
+    } catch (_) {}
+
+    // Step 3: Fallback to full Render /api/ai/generate-video
+    const body = { prompt: enPrompt };
     if (refImageObj?.base64) {
       body.referenceImageBase64 = refImageObj.base64;
       body.referenceImageMime = refImageObj.mime || "image/jpeg";
     }
-    let lastErr = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetchWithTimeout(`${API_BASE}/api/ai/generate-video`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }, 65000);
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.videoUrl) return data;
-        }
-        const errTxt = await res.text().catch(() => "");
-        lastErr = new Error(parseServerErrorText(errTxt));
-      } catch (e) {
-        lastErr = e;
-      }
-      if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
+    const res = await fetchWithTimeout(`${API_BASE}/api/ai/generate-video`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }, 65000);
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.videoUrl) return data;
     }
-    throw lastErr || new Error("වීඩියෝ එක හදන්න බැරි වුණා");
+    const errTxt = await res.text().catch(() => "");
+    throw new Error(parseServerErrorText(errTxt));
   }
 
   async function callAiBuildZip(prompt) {
