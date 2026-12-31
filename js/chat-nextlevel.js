@@ -70,11 +70,7 @@
 
   // ---- 2. ANIMATED CONNECTION / SYNC HEADER ----
   function getCurrentHeaderTitle() {
-    const activeSec = document.querySelector(".app-view.active")?.id || "view-messages";
-    if (activeSec === "view-status") return "Status";
-    if (activeSec === "view-calls") return "Calls";
-    if (activeSec === "view-settings") return "Settings";
-    return "Chats";
+    return "Wavely";
   }
 
   function renderSyncHeader() {
@@ -83,13 +79,13 @@
     const statusHeaderEl = $("wa-updates-title");
     const dots = ".".repeat(dotCount);
 
-    let text = getCurrentHeaderTitle();
+    let text = "Wavely";
     let spinning = false;
-    if (syncState === "connecting") {
-      text = `Connecting${dots}`;
+    if (syncState === "connecting" || !navigator.onLine) {
+      text = `Connecting To Wavely${dots}`;
       spinning = true;
     } else if (syncState === "updating") {
-      text = `Updating${dots}`;
+      text = `Connecting To Wavely${dots}`;
       spinning = true;
     }
 
@@ -525,10 +521,16 @@
     if ($("nl-rp-phone")) $("nl-rp-phone").textContent = userObj.hidePhone ? "Hidden" : (userObj.phone || "Not set");
     if ($("nl-rp-username")) $("nl-rp-username").textContent = userObj.username ? `@${userObj.username.replace(/^@/, "")}` : "Not set";
     const handleShareContact = () => {
-      const uname = (userObj.username || "").replace(/^@/, "").trim();
+      const uname = (userObj.username || "").replace(/^@+/, "").trim();
+      const phone = (!userObj.hidePhone && userObj.phone) ? String(userObj.phone).replace(/[^0-9+]/g, "").trim() : "";
       const base = "https://exreixyfreefire-creator.github.io/luminachatnew/";
-      const link = uname ? `${base}?chat=@${encodeURIComponent(uname)}` : base;
-      const msg = `Hey, "${dispName}" is on Wavely! Tap to chat: ${link}`;
+      const shortDisp = uname ? `wv.us/${uname}` : (phone ? `wv.me/${phone}` : "");
+      const link = uname
+        ? `${base}?wv=us/${encodeURIComponent(uname)}`
+        : (phone ? `${base}?wv=me/${encodeURIComponent(phone)}` : base);
+      const msg = shortDisp
+        ? `Hey, "${dispName}" is on Wavely (${shortDisp})! Tap to chat: ${link}`
+        : `Hey, "${dispName}" is on Wavely! Tap to chat: ${link}`;
       $("nl-rp-more-sheet")?.classList.add("hidden");
       window.WavelyShareText?.(dispName, msg, link);
     };
@@ -942,6 +944,11 @@
         const sel = $(`nl-priv-${field}`);
         if (sel) sel.value = p[field]?.scope || "everyone";
       });
+      const udSel = $("nl-priv-usernameDiscoverability");
+      if (udSel) {
+        const udVal = (u.usernameDiscoverability === "nobody" || p.usernameDiscoverability === "nobody") ? "nobody" : "everyone";
+        udSel.value = udVal;
+      }
       const blockedListEl = $("nl-blocked-users-list");
       const blocked = u.blockedUsers || {};
       if (blockedListEl) {
@@ -970,7 +977,16 @@
       neverInput.split(",").map((s) => s.trim()).filter(Boolean).forEach((id) => { neverMap[id] = true; });
       updates[`privacy/${field}`] = { scope, neverShareWith: neverMap };
     });
+    const udVal = $("nl-priv-usernameDiscoverability")?.value === "nobody" ? "nobody" : "everyone";
+    updates.usernameDiscoverability = udVal;
+    updates["privacy/usernameDiscoverability"] = udVal;
     await db.ref(`users/${myUid}`).update(updates);
+    if (window.LuminaFirebase?.profile) {
+      window.LuminaFirebase.profile.usernameDiscoverability = udVal;
+      window.LuminaFirebase.setProfile(window.LuminaFirebase.profile);
+    }
+    if ($("privacy-username-discover")) $("privacy-username-discover").value = udVal;
+    if ($("settings-username-discover")) $("settings-username-discover").value = udVal;
     window.LuminaToast?.("Privacy & Security settings saved!");
     $("nl-privacy-modal")?.classList.add("hidden");
   }
@@ -1452,8 +1468,9 @@
     if (!handle) return [];
     const myUid = window.LuminaFirebase?.profile?.uid;
     const dir = window.LuminaChat?.getUsersDirectory?.() || {};
+    const canDiscoverByUsername = (u) => String(u?.usernameDiscoverability || u?.privacy?.usernameDiscoverability || "everyone").toLowerCase() !== "nobody";
     let matches = Object.values(dir).filter((u) =>
-      u && u.uid && u.uid !== myUid && String(u.username || "").toLowerCase().replace(/^@/, "").includes(handle)
+      u && u.uid && u.uid !== myUid && canDiscoverByUsername(u) && String(u.username || "").toLowerCase().replace(/^@/, "").includes(handle)
     );
     if (!matches.length && window.LuminaFirebase?.db) {
       try {
@@ -1461,7 +1478,7 @@
         const all = snap.val() || {};
         matches = Object.entries(all)
           .map(([uid, u]) => ({ uid, ...u }))
-          .filter((u) => u.uid !== myUid && String(u.username || "").toLowerCase().replace(/^@/, "").includes(handle));
+          .filter((u) => u.uid !== myUid && canDiscoverByUsername(u) && String(u.username || "").toLowerCase().replace(/^@/, "").includes(handle));
       } catch (_) {}
     }
     return matches.slice(0, 15);
@@ -1472,9 +1489,9 @@
     const id = e.target?.id;
     if (id !== "chat-search-input" && id !== "nc-search-input") return;
     const val = (e.target.value || "").trim();
-    const listEl = id === "chat-search-input"
-      ? document.getElementById("chat-list")
-      : document.getElementById("nc-users-list");
+    // chat-search-input is handled cleanly by chat-engine.js renderChatList(); only handle nc-search-input here!
+    if (id !== "nc-search-input") return;
+    const listEl = document.getElementById("nc-users-list");
     if (!listEl) return;
 
     if (!val.startsWith("@")) return;
@@ -1559,14 +1576,17 @@
     const savedOnly = allUsers.filter((u) => !!myContacts[u.uid]);
     const pool = q ? allUsers : savedOnly;
 
+    const isAtQ = q.startsWith("@");
     const filtered = pool.filter((u) => {
       if (!q) return true;
+      const canFindByUname = String(u?.usernameDiscoverability || u?.privacy?.usernameDiscoverability || "everyone").toLowerCase() !== "nobody";
+      if (isAtQ && !canFindByUname) return false;
       const alias = (myContacts[u.uid]?.alias || "").toLowerCase();
       return (
-        alias.includes(q) ||
-        (u.name || "").toLowerCase().includes(q) ||
-        (u.username || "").toLowerCase().includes(cleanQ) ||
-        (!u.hidePhone && (u.phone || "").toLowerCase().includes(q))
+        (!isAtQ && alias.includes(q)) ||
+        (!isAtQ && (u.name || "").toLowerCase().includes(q)) ||
+        (canFindByUname && (u.username || "").toLowerCase().includes(cleanQ)) ||
+        (!isAtQ && !u.hidePhone && (u.phone || "").toLowerCase().includes(q))
       );
     }).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
 
@@ -1631,11 +1651,22 @@
     const createBtn = document.getElementById("wcr-create-btn");
 
     const uidWrap = document.getElementById("wcr-page-uid-wrap");
+    const uidLbl = document.getElementById("wcr-uid-label");
+    const uidPrefix = document.getElementById("wcr-uid-prefix");
     const uidIn = document.getElementById("wcr-page-uid-input");
     const uidStatus = document.getElementById("wcr-uid-status");
     const nextBtn = document.getElementById("wcr-next-btn");
-    if (uidWrap) uidWrap.classList.toggle("hidden", !isCh);
-    if (uidIn) uidIn.value = "";
+    if (uidWrap) uidWrap.classList.remove("hidden");
+    if (uidLbl) {
+      uidLbl.innerHTML = isCh
+        ? 'Page ID * <span class="muted" style="font-weight:400;font-size:0.75rem;">(unique link wv.pg/...)</span>'
+        : 'Group ID <span class="muted" style="font-weight:400;font-size:0.75rem;">(optional custom link wv.gp/...)</span>';
+    }
+    if (uidPrefix) uidPrefix.textContent = isCh ? "wv.pg/" : "wv.gp/";
+    if (uidIn) {
+      uidIn.value = "";
+      uidIn.placeholder = isCh ? "e.g. tech_daily_lk" : "e.g. my_squad_lk";
+    }
     if (uidStatus) { uidStatus.classList.add("hidden"); uidStatus.innerHTML = ""; }
     if (nextBtn) nextBtn.innerHTML = isCh ? 'Next: Add Subscribers <i class="fa-solid fa-arrow-right"></i>' : 'Next: Select Members <i class="fa-solid fa-arrow-right"></i>';
 
@@ -1662,14 +1693,15 @@
         document.getElementById("wcr-name-input")?.focus();
         return;
       }
-      if (wcrMode === "channel") {
-        const uidIn = document.getElementById("wcr-page-uid-input");
-        const uidStatus = document.getElementById("wcr-uid-status");
-        const rawUid = (uidIn?.value || "").trim().replace(/^@+/, "").toLowerCase();
+      const isCh = wcrMode === "channel";
+      const uidIn = document.getElementById("wcr-page-uid-input");
+      const uidStatus = document.getElementById("wcr-uid-status");
+      const rawUid = (uidIn?.value || "").trim().replace(/^@+/, "").replace(/^wv\.(?:pg|gp)\//i, "").toLowerCase();
+      if (isCh || rawUid) {
         if (!rawUid || !/^[a-z0-9_.-]{3,32}$/.test(rawUid)) {
           if (uidStatus) {
             uidStatus.classList.remove("hidden");
-            uidStatus.innerHTML = `<span class="wcr-uid-badge err"><i class="fa-solid fa-xmark"></i></span><span style="color:#f87171;">Enter a valid Page UID (3–32 letters, numbers, or _).</span>`;
+            uidStatus.innerHTML = `<span class="wcr-uid-badge err"><i class="fa-solid fa-xmark"></i></span><span style="color:#f87171;">Enter a valid ${isCh ? "Page ID" : "Group ID"} (3–32 letters, numbers, or _).</span>`;
           }
           uidIn?.focus();
           return;
@@ -1677,7 +1709,7 @@
         if (uidIn) uidIn.value = rawUid;
         if (uidStatus) {
           uidStatus.classList.remove("hidden");
-          uidStatus.innerHTML = `<span class="wcr-uid-badge spin"><i class="fa-solid fa-spinner fa-spin"></i></span><span style="color:#38bdf8;">Checking...</span>`;
+          uidStatus.innerHTML = `<span class="wcr-uid-badge spin"><i class="fa-solid fa-spinner fa-spin"></i></span><span style="color:#38bdf8;">Checking availability...</span>`;
         }
         const nextBtn = document.getElementById("wcr-next-btn");
         if (nextBtn) nextBtn.disabled = true;
@@ -1692,21 +1724,25 @@
             const allU = uSnap.val() || {};
             const allR = rSnap.val() || {};
             taken = Object.values(allU).some((u) => u && String(u.username || "").replace(/^@+/, "").toLowerCase() === rawUid)
-              || Object.values(allR).some((r) => r && String(r.pageUid || "").replace(/^@+/, "").toLowerCase() === rawUid);
+              || Object.values(allR).some((r) => r && (
+                String(r.pageUid || "").replace(/^@+/, "").toLowerCase() === rawUid ||
+                String(r.groupId || "").replace(/^@+/, "").toLowerCase() === rawUid
+              ));
           }
           if (taken) {
             if (uidStatus) {
-              uidStatus.innerHTML = `<span class="wcr-uid-badge err"><i class="fa-solid fa-xmark"></i></span><span style="color:#f87171;">Your UID is Already Reserved By Another Admin</span>`;
+              uidStatus.innerHTML = `<span class="wcr-uid-badge err"><i class="fa-solid fa-xmark"></i></span><span style="color:#f87171;">${isCh ? "This Page ID is already taken by another Page" : "This Group ID is already taken by another Group"}</span>`;
             }
             return;
           }
           if (uidStatus) {
-            uidStatus.innerHTML = `<span class="wcr-uid-badge ok"><i class="fa-solid fa-check"></i></span><span style="color:#4ade80;">Available!</span>`;
+            const previewLink = isCh ? `wv.pg/${rawUid}` : `wv.gp/${rawUid}`;
+            uidStatus.innerHTML = `<span class="wcr-uid-badge ok"><i class="fa-solid fa-check"></i></span><span style="color:#4ade80;">Available! Your link: <strong>${previewLink}</strong></span>`;
           }
           setTimeout(() => showWcrStep(2), 380);
         } catch (_) {
           if (uidStatus) {
-            uidStatus.innerHTML = `<span class="wcr-uid-badge err"><i class="fa-solid fa-xmark"></i></span><span style="color:#f87171;">Could not verify UID right now. Try again.</span>`;
+            uidStatus.innerHTML = `<span class="wcr-uid-badge err"><i class="fa-solid fa-xmark"></i></span><span style="color:#f87171;">Could not verify ID right now. Try again.</span>`;
           }
         } finally {
           if (nextBtn) nextBtn.disabled = false;
@@ -1733,15 +1769,17 @@
         wcrSelected.forEach((uid) => { if (uid) membersMap[uid] = true; });
         const adminsMap = { [myUid]: true };
 
-        const cleanPageUid = isCh
-          ? (document.getElementById("wcr-page-uid-input")?.value || "").trim().replace(/^@+/, "").toLowerCase()
-          : "";
+        const typedId = (document.getElementById("wcr-page-uid-input")?.value || "").trim().replace(/^@+/, "").replace(/^wv\.(?:pg|gp)\//i, "").toLowerCase().replace(/[^a-z0-9_.-]/g, "");
+        const autoSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 18);
+        const cleanPageUid = isCh ? (typedId || (autoSlug ? `${autoSlug}_${String(Date.now()).slice(-4)}` : id)) : "";
+        const cleanGroupId = !isCh ? (typedId || (autoSlug ? `${autoSlug}_${String(Date.now()).slice(-4)}` : id)) : "";
         const roomData = {
           id,
           name,
           type: isCh ? "channel" : "group",
           readOnly: isCh,
           ...(isCh && cleanPageUid ? { pageUid: cleanPageUid } : {}),
+          ...(!isCh && cleanGroupId ? { groupId: cleanGroupId } : {}),
           dp: "",
           cover: "",
           description: desc || (isCh ? "Wavely Page" : "Wavely Group"),
@@ -1755,6 +1793,11 @@
 
         if (window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
           await window.LuminaFirebase.db.ref(`rooms/${id}`).set(roomData);
+          if (isCh && cleanPageUid) {
+            window.LuminaFirebase.db.ref(`pageIds/${cleanPageUid.replace(/[.#$\[\]]/g, "_")}`).set(id).catch(() => {});
+          } else if (!isCh && cleanGroupId) {
+            window.LuminaFirebase.db.ref(`groupIds/${cleanGroupId.replace(/[.#$\[\]]/g, "_")}`).set(id).catch(() => {});
+          }
         }
         window.LuminaChat?.registerRoomLocal?.(roomData);
         document.getElementById("wavely-create-room-modal")?.classList.add("hidden");
@@ -1774,93 +1817,251 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindWcrEvents);
   else bindWcrEvents();
 
-  // --- Deep-Link Handler: ?chat=@username and ?join=<roomId> ---
-  let deepLinkHandled = false;
-  window.LuminaFirebase?.onReady?.(async (user, prof) => {
-    if (deepLinkHandled || !prof?.uid) return;
+  // --- Unified Deep-Link Handler: wv.me / wv.us / wv.pg / wv.gp + App/Web Prompt ---
+  const PENDING_DL_KEY = "wavely_pending_deeplink_v52";
+
+  function parseIncomingUrlDeepLink() {
     const params = new URLSearchParams(window.location.search);
+    const wvParam = (params.get("wv") || "").trim();
     const chatParam = (params.get("chat") || "").trim();
     const chatUidParam = (params.get("chat_uid") || "").trim();
     const joinParam = (params.get("join") || "").trim();
-    if (!chatParam && !chatUidParam && !joinParam) return;
-    deepLinkHandled = true;
+    if (wvParam) {
+      const parsed = window.WavelyLinks?.parse?.(wvParam);
+      if (parsed) return parsed;
+    }
+    if (chatParam) {
+      const u = chatParam.replace(/^@+/, "").trim();
+      if (u) return { type: "us", val: u, display: `wv.us/${u}` };
+    }
+    if (chatUidParam) return { type: "uid", val: chatUidParam, display: "Wavely Direct Chat" };
+    if (joinParam) return { type: "room", val: joinParam, display: "Wavely Invite" };
+    return null;
+  }
 
-    // Clean URL query params cleanly so reload doesn't re-trigger
+  async function executeDeepLinkTarget(target, prof) {
+    if (!target || !prof?.uid) return;
+    const db = window.LuminaFirebase?.db;
+    if (!db) return;
+
+    const joinRoomByObj = async (roomId, r) => {
+      const alreadyMember = Array.isArray(r.members)
+        ? r.members.includes(prof.uid)
+        : !!(r.members && r.members[prof.uid]);
+      if (Array.isArray(r.members)) {
+        const nextMembers = alreadyMember ? r.members : [...r.members, prof.uid];
+        await db.ref(`rooms/${roomId}/members`).set(nextMembers);
+        r.members = nextMembers;
+      } else {
+        await db.ref(`rooms/${roomId}/members/${prof.uid}`).set(true);
+        r.members = { ...(r.members || {}), [prof.uid]: true };
+      }
+      await db.ref(`userRooms/${prof.uid}/${roomId}`).set(true).catch(() => {});
+      if (r.type !== "channel" && !alreadyMember) {
+        const myName = prof.name || prof.username || "Member";
+        await db.ref(`rooms/${roomId}/memberJoinedAt/${prof.uid}`).set(Date.now()).catch(() => {});
+        await db.ref(`messages/${roomId}`).push({
+          type: "system",
+          subtype: "member_joined",
+          text: `"${myName}" Joined Using Invite Link`,
+          joinedUid: prof.uid,
+          joinedName: myName,
+          senderId: "system",
+          senderName: "System",
+          ts: Date.now(),
+        }).catch(() => {});
+      }
+      const roomObj = { ...r, id: roomId };
+      setTimeout(() => {
+        window.LuminaChat?.registerRoomLocal?.(roomObj);
+        window.LuminaChat?.openRoomById?.(roomId);
+        window.LuminaToast?.(r.type === "channel" ? `Opened "${r.name || "Wavely Page"}"!` : `Opened "${r.name || "Wavely Group"}"!`);
+      }, 350);
+    };
+
     try {
+      if (target.type === "me") {
+        // wv.me/<phone>
+        const qDigits = String(target.val || "").replace(/\D/g, "");
+        const snap = await db.ref("users").once("value");
+        const all = snap.val() || {};
+        const hit = Object.entries(all).find(([, u]) => {
+          if (!u) return false;
+          const ud = String(u.phone || "").replace(/\D/g, "");
+          return ud && qDigits && (ud === qDigits || (qDigits.length >= 9 && ud.slice(-9) === qDigits.slice(-9)));
+        });
+        if (hit) {
+          const [uid, u] = hit;
+          setTimeout(() => window.LuminaChat?.openDMWithUser?.({ uid, ...u }), 350);
+        } else {
+          window.LuminaToast?.(`No Wavely user found for ${target.display}`);
+        }
+      } else if (target.type === "us") {
+        // wv.us/<username>
+        const cleanU = String(target.val || "").replace(/^@+/, "").toLowerCase();
+        const snap = await db.ref("users").once("value");
+        const all = snap.val() || {};
+        const hit = Object.entries(all).find(([, u]) => u && String(u.username || "").replace(/^@+/, "").toLowerCase() === cleanU);
+        if (hit) {
+          const [uid, u] = hit;
+          setTimeout(() => window.LuminaChat?.openDMWithUser?.({ uid, ...u }), 350);
+        } else {
+          window.LuminaToast?.(`User ${target.display} not found on Wavely.`);
+        }
+      } else if (target.type === "pg") {
+        // wv.pg/<pageid>
+        const cleanPg = String(target.val || "").replace(/^@+/, "").toLowerCase();
+        const snap = await db.ref("rooms").once("value");
+        const all = snap.val() || {};
+        const hit = Object.entries(all).find(([rid, r]) =>
+          r && r.type === "channel" && (
+            String(r.pageUid || "").replace(/^@+/, "").toLowerCase() === cleanPg ||
+            String(rid).toLowerCase() === cleanPg
+          )
+        );
+        if (hit) {
+          await joinRoomByObj(hit[0], hit[1]);
+        } else {
+          window.LuminaToast?.(`Wavely Page ${target.display} not found.`);
+        }
+      } else if (target.type === "gp") {
+        // wv.gp/<groupid>
+        const cleanGp = String(target.val || "").replace(/^@+/, "").toLowerCase();
+        const snap = await db.ref("rooms").once("value");
+        const all = snap.val() || {};
+        const hit = Object.entries(all).find(([rid, r]) =>
+          r && r.type === "group" && (
+            String(r.groupId || "").replace(/^@+/, "").toLowerCase() === cleanGp ||
+            String(rid).toLowerCase() === cleanGp
+          )
+        );
+        if (hit) {
+          await joinRoomByObj(hit[0], hit[1]);
+        } else {
+          window.LuminaToast?.(`Wavely Group ${target.display} not found.`);
+        }
+      } else if (target.type === "uid") {
+        const snap = await db.ref(`users/${target.val}`).once("value");
+        const u = snap.val();
+        if (u) setTimeout(() => window.LuminaChat?.openDMWithUser?.({ uid: target.val, ...u }), 350);
+        else window.LuminaToast?.("User not found on Wavely.");
+      } else if (target.type === "room") {
+        const snap = await db.ref(`rooms/${target.val}`).once("value");
+        const r = snap.val();
+        if (r) await joinRoomByObj(target.val, r);
+        else window.LuminaToast?.("Invite link is invalid or room no longer exists.");
+      }
+    } catch (_) {}
+  }
+
+  window.WavelyHandleShortLinkClick = (rawShort) => {
+    const parsed = window.WavelyLinks?.parse?.(rawShort);
+    const prof = window.LuminaFirebase?.profile;
+    if (!parsed) return;
+    if (prof?.uid) {
+      executeDeepLinkTarget(parsed, prof);
+    } else {
+      try { sessionStorage.setItem(PENDING_DL_KEY, JSON.stringify(parsed)); } catch (_) {}
+      window.LuminaToast?.("Please log in to open this Wavely link.");
+    }
+  };
+
+  function showDeepLinkLandingModal(target, onContinueWeb) {
+    const modal = document.getElementById("wavely-deeplink-modal");
+    if (!modal) { onContinueWeb?.(); return; }
+    const titleEl = document.getElementById("wdl-title");
+    const badgeEl = document.getElementById("wdl-short-badge");
+    const descEl = document.getElementById("wdl-desc");
+    const openAppBtn = document.getElementById("wdl-open-app-btn");
+    const webBtn = document.getElementById("wdl-continue-web-btn");
+    const cancelBtn = document.getElementById("wdl-cancel-btn");
+
+    const labelMap = {
+      me: "Chat on Wavely",
+      us: "Chat on Wavely",
+      pg: "Open Wavely Page",
+      gp: "Join Wavely Group",
+      uid: "Chat on Wavely",
+      room: "Join on Wavely",
+    };
+    const isLoggedIn = !!window.LuminaFirebase?.profile?.uid;
+    if (titleEl) titleEl.textContent = labelMap[target.type] || "Open in Wavely";
+    if (badgeEl) badgeEl.textContent = target.display || "Wavely";
+    if (descEl) {
+      descEl.textContent = isLoggedIn
+        ? "Open this link in the installed Wavely app or continue right here on Wavely Web."
+        : "Open in the Wavely app if installed, or log in on Wavely Web to open this link automatically.";
+    }
+    if (webBtn) {
+      webBtn.innerHTML = isLoggedIn
+        ? '<i class="fa-solid fa-globe"></i> Open on Wavely Web'
+        : '<i class="fa-solid fa-right-to-bracket"></i> Log In on Wavely Web';
+    }
+
+    if (openAppBtn) {
+      openAppBtn.onclick = () => {
+        const protoUrl = `web+wavely://${target.type}/${encodeURIComponent(target.val)}`;
+        try { window.location.href = protoUrl; } catch (_) {}
+        window.LuminaToast?.("Opening Wavely App... If not installed, tap Continue on Web.");
+      };
+    }
+    if (webBtn) {
+      webBtn.onclick = () => {
+        modal.classList.add("hidden");
+        onContinueWeb?.();
+      };
+    }
+    if (cancelBtn) {
+      cancelBtn.onclick = () => {
+        modal.classList.add("hidden");
+        try { sessionStorage.removeItem(PENDING_DL_KEY); } catch (_) {}
+      };
+    }
+    modal.classList.remove("hidden");
+  }
+
+  // Capture incoming URL deep-link immediately (even before login!)
+  let deepLinkHandled = false;
+  const incomingUrlTarget = parseIncomingUrlDeepLink();
+  if (incomingUrlTarget) {
+    try {
+      sessionStorage.setItem(PENDING_DL_KEY, JSON.stringify(incomingUrlTarget));
       const cleanUrl = window.location.origin + window.location.pathname;
       window.history.replaceState({}, document.title, cleanUrl);
     } catch (_) {}
 
-    const db = window.LuminaFirebase?.db;
-    if (!db) return;
-
-    if (chatUidParam) {
-      try {
-        const snap = await db.ref(`users/${chatUidParam}`).once("value");
-        const u = snap.val();
-        if (u) {
-          setTimeout(() => window.LuminaChat?.openDMWithUser?.({ uid: chatUidParam, ...u }), 450);
-        } else {
-          window.LuminaToast?.("User not found on Wavely.");
-        }
-      } catch (_) {}
-    } else if (chatParam) {
-      const cleanUname = chatParam.replace(/^@/, "").toLowerCase();
-      try {
-        const snap = await db.ref("users").once("value");
-        const all = snap.val() || {};
-        const hit = Object.entries(all).find(([, u]) => u && String(u.username || "").replace(/^@/, "").toLowerCase() === cleanUname);
-        if (hit) {
-          const [uid, u] = hit;
-          setTimeout(() => {
-            window.LuminaChat?.openDMWithUser?.({ uid, ...u });
-          }, 500);
-        } else {
-          window.LuminaToast?.(`User @${cleanUname} not found on Wavely.`);
-        }
-      } catch (_) {}
-    } else if (joinParam) {
-      try {
-        const snap = await db.ref(`rooms/${joinParam}`).once("value");
-        const r = snap.val();
-        if (r) {
-          const alreadyMember = Array.isArray(r.members)
-            ? r.members.includes(prof.uid)
-            : !!(r.members && r.members[prof.uid]);
-          if (Array.isArray(r.members)) {
-            const nextMembers = alreadyMember ? r.members : [...r.members, prof.uid];
-            await db.ref(`rooms/${joinParam}/members`).set(nextMembers);
-            r.members = nextMembers;
-          } else {
-            await db.ref(`rooms/${joinParam}/members/${prof.uid}`).set(true);
-            r.members = { ...(r.members || {}), [prof.uid]: true };
+    const isStandalonePwa = window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator?.standalone === true;
+    if (!isStandalonePwa) {
+      const openPromptNow = () => {
+        showDeepLinkLandingModal(incomingUrlTarget, () => {
+          const prof = window.LuminaFirebase?.profile;
+          if (prof?.uid && !deepLinkHandled) {
+            deepLinkHandled = true;
+            try { sessionStorage.removeItem(PENDING_DL_KEY); } catch (_) {}
+            executeDeepLinkTarget(incomingUrlTarget, prof);
           }
-          await db.ref(`userRooms/${prof.uid}/${joinParam}`).set(true).catch(() => {});
-          // Post "Joined Using Invite Link" ONLY in Groups (NEVER in Wavely Pages!)
-          if (r.type !== "channel" && !alreadyMember) {
-            const myName = prof.name || prof.username || "Member";
-            await db.ref(`rooms/${joinParam}/memberJoinedAt/${prof.uid}`).set(Date.now()).catch(() => {});
-            await db.ref(`messages/${joinParam}`).push({
-              type: "system",
-              subtype: "member_joined",
-              text: `"${myName}" Joined Using Invite Link`,
-              joinedUid: prof.uid,
-              joinedName: myName,
-              senderId: "system",
-              senderName: "System",
-              ts: Date.now(),
-            }).catch(() => {});
-          }
-          const roomObj = { ...r, id: joinParam };
-          setTimeout(() => {
-            window.LuminaChat?.registerRoomLocal?.(roomObj);
-            window.LuminaChat?.openRoomById?.(joinParam);
-            window.LuminaToast?.(r.type === "channel" ? `Subscribed to "${r.name || "Wavely Page"}"!` : `Joined "${r.name || "Wavely Group"}"!`);
-          }, 500);
-        } else {
-          window.LuminaToast?.("Invite link is invalid or room no longer exists.");
-        }
-      } catch (_) {}
+        });
+      };
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", openPromptNow);
+      else openPromptNow();
     }
+  }
+
+  window.LuminaFirebase?.onReady?.(async (user, prof) => {
+    if (deepLinkHandled || !prof?.uid) return;
+    let pending = null;
+    try {
+      const raw = sessionStorage.getItem(PENDING_DL_KEY);
+      if (raw) pending = JSON.parse(raw);
+    } catch (_) {}
+    if (!pending) return;
+
+    // If user is still looking at the App/Web modal, let their click trigger it; otherwise auto-open!
+    const dlModal = document.getElementById("wavely-deeplink-modal");
+    if (dlModal && !dlModal.classList.contains("hidden")) return;
+
+    deepLinkHandled = true;
+    try { sessionStorage.removeItem(PENDING_DL_KEY); } catch (_) {}
+    await executeDeepLinkTarget(pending, prof);
   });
 })();

@@ -344,17 +344,27 @@ def run_free_llm_chain(
             json_mode=False, image_b64=image_b64, image_mime=image_mime,
         ))
 
-    if groq_key and not image_b64:
-        groq_models = (
-            ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
-            if mode in ("fast", "pro")
-            else ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"]
-        )
-        tasks.append(lambda gm=groq_models: _try_openai_compatible(
-            "https://api.groq.com/openai/v1/chat/completions",
-            groq_key, gm, messages, system_prompt, "groq",
-            timeout=timeout, max_tokens=max_toks, json_mode=json_mode,
-        ))
+    if groq_key:
+        if image_b64:
+            # Groq Native Multimodal Vision (Llama-4-Scout 17B) — fast & accurate on uploaded photos!
+            groq_vision_models = ["meta-llama/llama-4-scout-17b-16e-instruct"]
+            tasks.append(lambda gm=groq_vision_models: _try_openai_compatible(
+                "https://api.groq.com/openai/v1/chat/completions",
+                groq_key, gm, messages, system_prompt, "groq-vision",
+                timeout=timeout, max_tokens=max_toks, json_mode=False,
+                image_b64=image_b64, image_mime=image_mime,
+            ))
+        else:
+            groq_models = (
+                ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+                if mode in ("fast", "pro")
+                else ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"]
+            )
+            tasks.append(lambda gm=groq_models: _try_openai_compatible(
+                "https://api.groq.com/openai/v1/chat/completions",
+                groq_key, gm, messages, system_prompt, "groq",
+                timeout=timeout, max_tokens=max_toks, json_mode=json_mode,
+            ))
 
     if tasks:
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks)) as pool:
@@ -367,14 +377,15 @@ def run_free_llm_chain(
                 except Exception:
                     continue
 
-    # Final fallback
-    res = _try_openai_compatible(
-        "https://text.pollinations.ai/openai",
-        "", ["openai"], messages, system_prompt, "pollinations",
-        timeout=18, max_tokens=max_toks,
-    )
-    if res:
-        return res
+    # Final fallback (text-only: skip if image_b64 is present so it never hallucinates blind!)
+    if not image_b64:
+        res = _try_openai_compatible(
+            "https://text.pollinations.ai/openai",
+            "", ["openai"], messages, system_prompt, "pollinations",
+            timeout=18, max_tokens=max_toks,
+        )
+        if res:
+            return res
 
     raise RuntimeError("AI සේවාව දැනට ටිකක් busy — තත්පර කිහිපයකින් ආපහු try කරන්න!")
 
@@ -792,6 +803,117 @@ def _try_gemini_native_image(
     return None
 
 
+def _translate_edit_instruction_to_english(prompt: str) -> str:
+    """Translates a Sinhala/Singlish photo edit request into a crisp English pixel-editing command."""
+    text = (prompt or "").strip()
+    if not text:
+        return "Enhance photo quality naturally while keeping the exact same person, face, pose, and background unchanged."
+    if not (SINHALA_UNICODE_RX.search(text) or SINGLISH_HINTS.search(text)):
+        return f"{text}. Keep the exact same person, face, hair, pose, hands, and background completely unchanged."
+    try:
+        en, _ = run_free_llm_chain(
+            [{"role": "user", "content": text}],
+            mode="fast",
+            system_prompt=(
+                "Translate this Sinhala or Singlish photo-editing instruction into ONE clear, direct English image-editing command "
+                "for an image-to-image model (like Qwen-Image-Edit / FLUX Kontext). "
+                "Specify exact color/clothing/object changes requested and end with: "
+                "'Keep the exact same person, face, hair, beard, pose, hands, and background completely unchanged.' "
+                "Return ONLY the English edit command (max 55 words), nothing else."
+            ),
+        )
+        en = (en or "").strip().strip('"')
+        if en and len(en) > 8:
+            return en
+    except Exception:
+        pass
+    return f"{text}. Keep the exact same person, face, pose, and background completely unchanged."
+
+
+def _try_hf_image_edit(
+    edit_prompt: str,
+    ref_b64: str,
+    ref_mime: str = "image/jpeg",
+    timeout: int = 28,
+) -> Optional[tuple[bytes, str]]:
+    """
+    Real pixel-preserving Image-to-Image Photo Editing via Hugging Face Inference Providers:
+      1. fal-ai/qwen-image-edit (best open photo edit model)
+      2. fal-ai/flux-pro/kontext (FLUX Kontext pixel edit)
+      3. hf-inference black-forest-labs/FLUX.1-Kontext-dev
+    """
+    hf_key = (os.getenv("HF_API_KEY") or os.getenv("HUGGINGFACE_API_KEY") or "").strip()
+    if not hf_key or not ref_b64:
+        return None
+    raw_b64, mime = _strip_data_url_b64(ref_b64)
+    mime = ref_mime or mime or "image/jpeg"
+    data_uri = f"data:{mime};base64,{raw_b64}"
+
+    # 1 & 2: fal-ai router endpoints (return JSON with images[0].url or raw image bytes)
+    for model_path, label in (
+        ("fal-ai/fal-ai/qwen-image-edit", "hf-edit:qwen-image-edit"),
+        ("fal-ai/fal-ai/flux-pro/kontext", "hf-edit:flux-kontext"),
+    ):
+        try:
+            url = f"https://router.huggingface.co/{model_path}"
+            body = json.dumps({
+                "prompt": edit_prompt,
+                "image_url": data_uri,
+                "num_images": 1,
+                "output_format": "jpeg",
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={
+                    "Authorization": f"Bearer {hf_key}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json, image/jpeg, image/png",
+                    "User-Agent": "Wavely-AI/5.1",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                raw = resp.read()
+                if ctype.startswith("image/") and len(raw) > 4000:
+                    return raw, label
+                if raw:
+                    parsed = json.loads(raw.decode("utf-8", errors="ignore"))
+                    img_url = None
+                    if isinstance(parsed.get("images"), list) and parsed["images"]:
+                        first = parsed["images"][0]
+                        img_url = first.get("url") if isinstance(first, dict) else (first if isinstance(first, str) else None)
+                    elif isinstance(parsed.get("image"), dict):
+                        img_url = parsed["image"].get("url")
+                    elif isinstance(parsed.get("url"), str):
+                        img_url = parsed["url"]
+                    if img_url:
+                        if img_url.startswith("data:image/"):
+                            ib64, _ = _strip_data_url_b64(img_url)
+                            img_b = base64.b64decode(ib64)
+                        else:
+                            img_b = _http_bytes(img_url, timeout=16)
+                        if img_b and len(img_b) > 4000:
+                            return img_b, label
+        except Exception:
+            continue
+
+    # 3: hf-inference direct FLUX.1-Kontext-dev
+    try:
+        img_bytes = _http_bytes(
+            "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-Kontext-dev",
+            payload={"inputs": raw_b64, "parameters": {"prompt": edit_prompt}},
+            headers={"Authorization": f"Bearer {hf_key}", "Accept": "image/jpeg"},
+            timeout=timeout,
+        )
+        if img_bytes and len(img_bytes) > 5000 and not img_bytes[:15].lstrip().startswith(b"<"):
+            return img_bytes, "hf-edit:flux-kontext-dev"
+    except Exception:
+        pass
+    return None
+
+
 def _try_hf_image(en_prompt: str, width: int = 768, height: int = 768, timeout: int = 16) -> Optional[tuple[bytes, str]]:
     hf_key = (os.getenv("HF_API_KEY") or os.getenv("HUGGINGFACE_API_KEY") or "").strip()
     if not hf_key:
@@ -901,13 +1023,39 @@ def _generate_free_image_bytes(
     w = min(768, max(512, int(width or 768)))
     h = min(768, max(512, int(height or 768)))
 
-    # PARALLEL RACE: First fast provider to finish wins in 3-8 seconds!
+    # If user attached a reference photo, try REAL pixel-preserving photo edit FIRST (HF Qwen-Image-Edit / FLUX Kontext / Gemini)!
+    if ref_b64:
+        edit_cmd = _translate_edit_instruction_to_english(prompt)
+        edit_winner: Optional[tuple[bytes, str]] = None
+        epool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+        try:
+            efuts = [
+                epool.submit(lambda: _try_hf_image_edit(edit_cmd, ref_b64, ref_mime, timeout=26)),
+                epool.submit(lambda: _try_gemini_native_image(edit_cmd, ref_b64=ref_b64, ref_mime=ref_mime, timeout=16)),
+            ]
+            for fut in concurrent.futures.as_completed(efuts, timeout=28):
+                try:
+                    res = fut.result()
+                    if res and res[0] and len(res[0]) > 4000:
+                        edit_winner = res
+                        break
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        finally:
+            epool.shutdown(wait=False, cancel_futures=True)
+        if edit_winner:
+            img_b, prov = edit_winner
+            if add_wavely_watermark:
+                img_b = _apply_wavely_image_watermark(img_b, trim_bottom_pct=0.0)
+            return img_b, prov
+
+    # PARALLEL RACE: First fast text-to-image provider to finish wins in 3-8 seconds!
     tasks = [
         lambda: _try_hf_image(en_prompt, w, h, timeout=16),
         lambda: _try_pollinations_image(en_prompt, w, h, timeout=18),
     ]
-    if ref_b64:
-        tasks.insert(0, lambda: _try_gemini_native_image(en_prompt, ref_b64=ref_b64, ref_mime=ref_mime, timeout=14))
 
     winner: Optional[tuple[bytes, str]] = None
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks))
@@ -1042,6 +1190,54 @@ async def ai_animate_image(req: AnimateImageRequest):
         return {"videoUrl": f"data:video/mp4;base64,{b64}", "provider": "wavely-fast-reel"}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Video animation failed: {exc}")
+
+
+@router.post("/edit-image")
+async def ai_edit_image(req: ImageRequest):
+    """Real pixel-preserving photo edit endpoint (Qwen-Image-Edit / FLUX Kontext / Gemini) with Wavely Logo ONLY."""
+    prompt = (req.prompt or "").strip()
+    if not prompt or not req.referenceImageBase64:
+        raise HTTPException(status_code=400, detail="Both prompt and referenceImageBase64 are required.")
+    try:
+        edit_cmd = await asyncio.to_thread(_translate_edit_instruction_to_english, prompt)
+        def _race_edit():
+            epool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+            try:
+                efuts = [
+                    epool.submit(lambda: _try_hf_image_edit(edit_cmd, req.referenceImageBase64, req.referenceImageMime or "image/jpeg", timeout=26)),
+                    epool.submit(lambda: _try_gemini_native_image(edit_cmd, ref_b64=req.referenceImageBase64, ref_mime=req.referenceImageMime or "image/jpeg", timeout=16)),
+                ]
+                for fut in concurrent.futures.as_completed(efuts, timeout=28):
+                    try:
+                        res = fut.result()
+                        if res and res[0] and len(res[0]) > 4000:
+                            return res
+                    except Exception:
+                        continue
+            except Exception:
+                pass
+            finally:
+                epool.shutdown(wait=False, cancel_futures=True)
+            return None
+
+        winner = await asyncio.to_thread(_race_edit)
+        if not winner:
+            raise HTTPException(status_code=503, detail="Pixel-edit providers busy")
+        img_bytes, provider = winner
+        img_bytes = await asyncio.to_thread(_apply_wavely_image_watermark, img_bytes, 0.0)
+        if upload_bytes_to_r2:
+            try:
+                url = await asyncio.to_thread(upload_bytes_to_r2, img_bytes, "wavely_ai_edit.jpg", "image/jpeg", "ai_media")
+                if url:
+                    return {"imageUrl": url, "provider": provider}
+            except Exception:
+                pass
+        b64 = base64.b64encode(img_bytes).decode("ascii")
+        return {"imageUrl": f"data:image/jpeg;base64,{b64}", "provider": provider}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Image edit failed: {exc}")
 
 
 @router.post("/generate-image")
@@ -1271,3 +1467,61 @@ async def ai_build_zip(req: BuildZipRequest):
         }
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Code ZIP build failed: {exc}")
+
+
+class TranscribeRequest(BaseModel):
+    audioBase64: str
+    mimeType: Optional[str] = "audio/webm"
+    language: Optional[str] = "si"
+
+
+def _groq_whisper_transcribe(audio_bytes: bytes, mime_type: str = "audio/webm", language: str = "si") -> str:
+    groq_key = (os.getenv("GROQ_API_KEY") or "").strip()
+    if not groq_key or not audio_bytes:
+        return ""
+    ext = "mp4" if ("mp4" in mime_type or "m4a" in mime_type) else ("ogg" if "ogg" in mime_type else "webm")
+    boundary = "----WavelyWhisperBoundary987654321"
+    parts = []
+    def add_field(name: str, val: str):
+        parts.append(
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n".encode("utf-8")
+        )
+    add_field("model", "whisper-large-v3-turbo")
+    if language and language in ("si", "en"):
+        add_field("language", language)
+    add_field("response_format", "json")
+    parts.append(
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.{ext}\"\r\nContent-Type: {mime_type}\r\n\r\n".encode("utf-8")
+        + audio_bytes
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    body = b"".join(parts)
+    req = urllib.request.Request(
+        "https://api.groq.com/openai/v1/audio/transcriptions",
+        data=body,
+        headers={
+            "Authorization": f"Bearer {groq_key}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "User-Agent": "Wavely-AI/5.3",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=18) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        return str(data.get("text") or "").strip()
+
+
+@router.post("/transcribe")
+async def ai_transcribe(req: TranscribeRequest):
+    """Fast Groq Whisper voice transcription for Wavely Live Talk (iOS/Android universal support)."""
+    raw_b64, mime = _strip_data_url_b64(req.audioBase64 or "")
+    if not raw_b64:
+        raise HTTPException(status_code=400, detail="audioBase64 is required")
+    try:
+        audio_bytes = base64.b64decode(raw_b64)
+        lang_code = "si" if str(req.language or "").lower().startswith("si") else "en"
+        text = await asyncio.to_thread(_groq_whisper_transcribe, audio_bytes, req.mimeType or mime or "audio/webm", lang_code)
+        return {"text": text}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Transcription failed: {exc}")

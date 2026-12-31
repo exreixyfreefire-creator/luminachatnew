@@ -525,6 +525,7 @@ window.LuminaFirebase = (() => {
         if (pendingSignupData.phone) updates.phone = pendingSignupData.phone;
         if (typeof pendingSignupData.hidePhone === "boolean") updates.hidePhone = pendingSignupData.hidePhone;
         if (typeof pendingSignupData.hideEmail === "boolean") updates.hideEmail = pendingSignupData.hideEmail;
+        if (pendingSignupData.usernameDiscoverability) updates.usernameDiscoverability = pendingSignupData.usernameDiscoverability;
         if (pendingSignupData.batchYear) updates.batchYear = pendingSignupData.batchYear;
         pendingSignupData = null;
       }
@@ -550,6 +551,7 @@ window.LuminaFirebase = (() => {
       phone: p.phone || "",
       hidePhone: !!p.hidePhone,
       hideEmail: !!p.hideEmail,
+      usernameDiscoverability: p.usernameDiscoverability === "nobody" ? "nobody" : "everyone",
       batchYear: p.batchYear || "",
       email: user.email || "",
       dp: user.photoURL || "",
@@ -652,6 +654,7 @@ window.LuminaFirebase = (() => {
         phone: acc.phone || "",
         hidePhone: !!acc.hidePhone,
         hideEmail: !!acc.hideEmail,
+        usernameDiscoverability: acc.usernameDiscoverability === "nobody" ? "nobody" : "everyone",
         isAdmin: isSuperAdmin(acc.email)
       };
       // v4.2: Show sleek "Switching Account..." overlay so chats hydrate cleanly with 0 mixing!

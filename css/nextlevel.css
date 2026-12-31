@@ -1094,6 +1094,7 @@ body.has-active-voice-bar #app-shell {
 #nl-rich-profile-modal > .glass-card,
 #user-profile-popup > .glass-card,
 #room-info-modal > .glass-card,
+.wavely-fullscreen-modal > .glass-card,
 .wavely-fs-sheet {
   width: 100vw !important;
   max-width: 100vw !important;
@@ -1996,15 +1997,24 @@ body.wavely-splashing .bottom-nav {
 /* Smooth Liquid Glass Sliding Pill on Bottom Navigation Bar */
 .liquid-glass-nav {
   position: fixed !important;
+  left: 50% !important;
+  bottom: 0 !important;
+  transform: translateX(-50%) !important;
+  width: min(520px, 100%) !important;
+  height: auto !important;
+  min-height: 60px !important;
+  padding: 6px 8px max(8px, env(safe-area-inset-bottom)) !important;
+  border-radius: 22px 22px 0 0 !important;
+  border-bottom: none !important;
 }
 .liquid-glass-nav .nav-glass-slider {
   position: absolute;
   top: 6px;
-  bottom: 6px;
+  bottom: max(8px, env(safe-area-inset-bottom));
   left: 0;
   border-radius: 999px;
-  background: linear-gradient(135deg, var(--accent, #00e5a8), color-mix(in srgb, var(--accent, #00e5a8) 72%, #1d4ed8));
-  box-shadow: 0 6px 20px color-mix(in srgb, var(--accent, #00e5a8) 52%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: var(--accent-grad, linear-gradient(135deg, var(--accent, #00e5a8), var(--accent-2, #0ea5e9))) !important;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--accent, #00e5a8) 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
   transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), width 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
   pointer-events: none;
   z-index: 0;
@@ -2134,6 +2144,32 @@ body.wavely-splashing .bottom-nav {
 /* WhatsApp iOS 26 Style Settings Layout */
 .wavely-settings-screen {
   padding-top: 6px;
+  padding-bottom: calc(var(--nav-height, 68px) + max(48px, env(safe-area-inset-bottom) + 32px)) !important;
+}
+#view-calls .view-container {
+  padding-bottom: calc(var(--nav-height, 68px) + max(48px, env(safe-area-inset-bottom) + 32px)) !important;
+}
+.chat-search-clear-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.chat-search-clear-btn:active {
+  transform: scale(0.9);
+  background: rgba(255, 255, 255, 0.24);
+}
+.chat-search-clear-btn.hidden {
+  display: none !important;
 }
 .wset-topbar {
   display: flex;
@@ -2688,4 +2724,101 @@ body.wavely-splashing .bottom-nav {
 }
 @keyframes wavelySpin {
   to { transform: rotate(360deg); }
+}
+
+/* Wavely Short Link QR Toggle & Deep-Link Modal (v5.2) */
+.wqr-mode-toggle {
+  display: inline-flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  margin: 8px auto 12px;
+}
+.wqr-mode-pill {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.wqr-mode-pill.active {
+  background: var(--accent-grad, linear-gradient(135deg, #00e5a8, #0ea5e9));
+  color: #04131c;
+}
+.wdl-short-badge {
+  display: inline-block;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(0, 224, 168, 0.14);
+  border: 1px solid rgba(0, 224, 168, 0.35);
+  color: #5eead4;
+  font-weight: 800;
+  font-size: 0.88rem;
+  letter-spacing: 0.01em;
+}
+
+/* ============================================================
+   WAVELY v5.3 — 18-COLOR PICKER, REDUCE ANIMATIONS & CONNECTING BAR
+   ============================================================ */
+.wavely-color-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.wavely-color-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.wavely-color-card.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.wavely-color-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+.wavely-color-name {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.15;
+}
+
+/* Low-End Phones: Reduce Animations & Heavy Blur */
+body.wavely-reduce-animations *,
+body.wavely-reduce-animations *::before,
+body.wavely-reduce-animations *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+body.wavely-reduce-animations .glass-card,
+body.wavely-reduce-animations .glass-surface,
+body.wavely-reduce-animations .liquid-glass-nav,
+body.wavely-reduce-animations .modal-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.wavely-reduce-animations #cursor-glow {
+  display: none !important;
 }

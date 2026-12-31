@@ -556,6 +556,12 @@ window.LuminaChat = (() => {
   }
 
   // Always resolves the RIGHT name & DP for DMs (never shows your own name!) and channels (never shows "Chat"!)
+  function isUserFindableByUsername(u) {
+    if (!u) return false;
+    const pref = String(u.usernameDiscoverability || u.privacy?.usernameDiscoverability || "everyone").toLowerCase();
+    return pref !== "nobody";
+  }
+
   function getContactDisplayName(uid, fallbackName) {
     if (!uid) return fallbackName || "Wavely User";
     const c = myContacts && myContacts[uid];
@@ -1519,10 +1525,20 @@ window.LuminaChat = (() => {
     dpEl.onclick = () => { if (room.dp && !String(room.dp).includes("wavely-logo.png")) window.LuminaLightbox?.open(resolvedRoomDp); };
     const doShareRoom = () => {
       const base = "https://exreixyfreefire-creator.github.io/luminachatnew/";
-      const link = `${base}?join=${encodeURIComponent(room.id)}`;
+      let shortDisp = "";
+      let link = `${base}?join=${encodeURIComponent(room.id)}`;
+      if (room.type === "channel") {
+        const pgId = String(room.pageUid || room.id || "").replace(/^@+/, "").trim();
+        shortDisp = pgId ? `wv.pg/${pgId}` : "";
+        link = pgId ? `${base}?wv=pg/${encodeURIComponent(pgId)}` : link;
+      } else {
+        const gpId = String(room.groupId || room.id || "").replace(/^@+/, "").trim();
+        shortDisp = gpId ? `wv.gp/${gpId}` : "";
+        link = gpId ? `${base}?wv=gp/${encodeURIComponent(gpId)}` : link;
+      }
       const msg = room.type === "channel"
-        ? `Hey, check out "${disp.name}" on Wavely Pages! Tap to open: ${link}`
-        : `Hey, join "${disp.name}" group on Wavely! Tap to join: ${link}`;
+        ? `Hey, check out "${disp.name}" on Wavely Pages (${shortDisp})! Tap to open: ${link}`
+        : `Hey, join "${disp.name}" group on Wavely (${shortDisp})! Tap to join: ${link}`;
       window.WavelyShareText?.(disp.name, msg, link);
     };
     const shareBtn = document.getElementById("ri-share-btn");
@@ -1559,6 +1575,13 @@ window.LuminaChat = (() => {
     }
     if (canEdit) {
       document.getElementById("ri-edit-name").value = disp.name;
+      const gidWrap = document.getElementById("ri-edit-groupid-wrap");
+      const gidIn = document.getElementById("ri-edit-groupid");
+      if (gidWrap && gidIn) {
+        const isGrp = room.type === "group";
+        gidWrap.classList.toggle("hidden", !isGrp);
+        gidIn.value = isGrp ? String(room.groupId || "").replace(/^@+/, "") : "";
+      }
       document.getElementById("ri-edit-desc").value = room.description || room.pinnedText || "";
     }
 
@@ -1600,11 +1623,23 @@ window.LuminaChat = (() => {
     const membersHeading = document.getElementById("ri-members-heading");
 
     if (pageTiles) pageTiles.classList.toggle("hidden", !isChannel);
-    if (pageUidRow) pageUidRow.classList.toggle("hidden", !isChannel);
+    const pageUidLbl = document.getElementById("ri-page-uid-label");
+    const cleanRoomShortId = isChannel
+      ? String(room.pageUid || room.id || "wavely").replace(/^@+/, "")
+      : String(room.groupId || room.id || "").replace(/^@+/, "");
+    const showShortCard = isChannel || !!cleanRoomShortId;
+    if (pageUidRow) {
+      pageUidRow.classList.toggle("hidden", !showShortCard);
+      pageUidRow.onclick = () => {
+        if (showShortCard) doShareRoom();
+      };
+    }
+    if (pageUidLbl) pageUidLbl.textContent = isChannel ? "Wavely Page Link" : "Wavely Group Link";
+    if (pageUidVal && showShortCard) {
+      pageUidVal.textContent = isChannel ? `wv.pg/${cleanRoomShortId}` : `wv.gp/${cleanRoomShortId}`;
+    }
     if (groupRows) groupRows.classList.toggle("hidden", isChannel);
     if (isChannel) {
-      const cleanPageUid = String(room.pageUid || room.id || "wavely").replace(/^@/, "");
-      if (pageUidVal) pageUidVal.textContent = `@${cleanPageUid}`;
       const pMuteBtn = document.getElementById("ri-page-mute-btn");
       const pMuteLbl = document.getElementById("ri-page-mute-label");
       const isMuted = !!(mutedRooms && mutedRooms[room.id]);
@@ -1647,11 +1682,16 @@ window.LuminaChat = (() => {
           const q = (searchIn?.value || "").trim().toLowerCase();
           const cleanQ = q.replace(/^@/, "");
           const pool = q ? Object.values(usersDirectory) : Object.values(usersDirectory).filter((u) => u && myContacts && myContacts[u.uid]);
+          const isAtQuery = q.startsWith("@");
           const candidates = pool.filter((u) => {
             if (!u || !u.uid || u.uid === "u_admin" || memberIds.includes(u.uid)) return false;
             if (!q) return true;
-            if (u.hidePhone) return (u.username || "").toLowerCase().includes(cleanQ) || (u.name || "").toLowerCase().includes(q);
-            return (u.name || "").toLowerCase().includes(q) || (u.username || "").toLowerCase().includes(cleanQ) || (u.phone || "").toLowerCase().includes(q);
+            const canFindByUname = isUserFindableByUsername(u);
+            if (isAtQuery && !canFindByUname) return false;
+            const unameMatch = canFindByUname && (u.username || "").toLowerCase().includes(cleanQ);
+            const nameMatch = !isAtQuery && (u.name || "").toLowerCase().includes(q);
+            if (u.hidePhone) return unameMatch || nameMatch;
+            return nameMatch || unameMatch || (!isAtQuery && (u.phone || "").toLowerCase().includes(q));
           }).slice(0, 15);
           resEl.innerHTML = candidates.length
             ? candidates.map((u) => {
@@ -1838,6 +1878,41 @@ window.LuminaChat = (() => {
       updates.description = newDesc;
       updates.pinnedText = newDesc;
 
+      // Admin Edit Group ID (wv.gp/<groupid>) with uniqueness verification!
+      const curRoom = rooms[editingRoomId];
+      if (curRoom && curRoom.type === "group") {
+        const rawGid = (document.getElementById("ri-edit-groupid")?.value || "").trim().replace(/^@+/, "").replace(/^wv\.gp\//i, "").toLowerCase().replace(/[^a-z0-9_.-]/g, "");
+        const prevGid = String(curRoom.groupId || "").trim().toLowerCase();
+        if (rawGid && rawGid !== prevGid) {
+          if (!/^[a-z0-9_.-]{3,32}$/.test(rawGid)) {
+            window.LuminaToast?.("Group ID must be 3–32 letters, numbers, or _");
+            return;
+          }
+          if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+            const [uSnap, rSnap] = await Promise.all([
+              window.LuminaFirebase.db.ref("users").once("value"),
+              window.LuminaFirebase.db.ref("rooms").once("value"),
+            ]);
+            const allU = uSnap.val() || {};
+            const allR = rSnap.val() || {};
+            const taken = Object.values(allU).some((u) => u && String(u.username || "").replace(/^@+/, "").toLowerCase() === rawGid)
+              || Object.entries(allR).some(([rid, r]) => rid !== editingRoomId && r && (
+                String(r.pageUid || "").replace(/^@+/, "").toLowerCase() === rawGid ||
+                String(r.groupId || "").replace(/^@+/, "").toLowerCase() === rawGid
+              ));
+            if (taken) {
+              window.LuminaToast?.("That Group ID is already taken by another group or user.");
+              return;
+            }
+            if (prevGid) {
+              window.LuminaFirebase.db.ref(`groupIds/${prevGid.replace(/[.#$\[\]]/g, "_")}`).remove().catch(() => {});
+            }
+            window.LuminaFirebase.db.ref(`groupIds/${rawGid.replace(/[.#$\[\]]/g, "_")}`).set(editingRoomId).catch(() => {});
+          }
+          updates.groupId = rawGid;
+        }
+      }
+
       if (dpFile) {
         window.LuminaToast?.("Uploading profile photo...");
         updates.dp = await uploadFileToR2(dpFile, "group_avatars");
@@ -1871,7 +1946,23 @@ window.LuminaChat = (() => {
 
   function bindUI() {
     const chatSearchIn = document.getElementById("chat-search-input");
-    chatSearchIn?.addEventListener("input", renderChatList);
+    const chatSearchClearBtn = document.getElementById("chat-search-clear-btn");
+    const syncChatSearchClearBtn = () => {
+      if (!chatSearchClearBtn || !chatSearchIn) return;
+      chatSearchClearBtn.classList.toggle("hidden", !chatSearchIn.value.trim());
+    };
+    chatSearchIn?.addEventListener("input", () => {
+      syncChatSearchClearBtn();
+      renderChatList();
+    });
+    chatSearchClearBtn?.addEventListener("click", () => {
+      if (chatSearchIn) {
+        chatSearchIn.value = "";
+        chatSearchIn.blur();
+      }
+      syncChatSearchClearBtn();
+      renderChatList();
+    });
     chatSearchIn?.addEventListener("keydown", async (e) => {
       if (e.key !== "Enter") return;
       const raw = (chatSearchIn.value || "").trim();
@@ -1893,9 +1984,10 @@ window.LuminaChat = (() => {
         document.querySelectorAll("[data-chat-filter]").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         currentFilter = (btn.dataset.chatFilter || "all").trim().toLowerCase();
-        if (currentFilter === "all" && chatSearchIn && chatSearchIn.value.trim()) {
+        if (chatSearchIn && chatSearchIn.value.trim()) {
           chatSearchIn.value = "";
         }
+        syncChatSearchClearBtn();
         renderChatList();
         const listBox = document.getElementById("chat-list-container");
         if (listBox) listBox.scrollTop = 0;
@@ -3421,17 +3513,22 @@ window.LuminaChat = (() => {
     const filtered = pool
       .filter((u) => {
         if (!q) return true;
+        const isAtQuery = q.startsWith("@");
         const cleanQ = q.replace(/^@/, "");
+        const canFindByUname = isUserFindableByUsername(u);
         const alias = (myContacts[u.uid]?.alias || "").toLowerCase();
-        if (alias.includes(q)) return true;
+        if (!isAtQuery && alias.includes(q)) return true;
+        if (isAtQuery && !canFindByUname) return false;
+        const unameMatch = canFindByUname && (u.username || "").toLowerCase().includes(cleanQ);
+        const nameMatch = !isAtQuery && (u.name || "").toLowerCase().includes(q);
         if (u.hidePhone && !alias) {
-          return (u.username || "").toLowerCase().includes(cleanQ) || (u.name || "").toLowerCase().includes(q);
+          return unameMatch || nameMatch;
         }
         return (
-          (u.name || "").toLowerCase().includes(q) ||
-          (u.username || "").toLowerCase().includes(cleanQ) ||
-          ((() => { const qd = q.replace(/\D/g, ""); const ud = String(u.phone || "").replace(/\D/g, ""); return !!(qd.length >= 4 && ud && (ud.includes(qd) || (qd.length >= 9 && ud.slice(-9) === qd.slice(-9)))); })()) ||
-          (!u.hideEmail && (u.email || "").toLowerCase().includes(q))
+          nameMatch ||
+          unameMatch ||
+          (!isAtQuery && (() => { const qd = q.replace(/\D/g, ""); const ud = String(u.phone || "").replace(/\D/g, ""); return !!(qd.length >= 4 && ud && (ud.includes(qd) || (qd.length >= 9 && ud.slice(-9) === qd.slice(-9)))); })()) ||
+          (!isAtQuery && !u.hideEmail && (u.email || "").toLowerCase().includes(q))
         );
       })
       .sort((a, b) => getContactDisplayName(a.uid, a.name).localeCompare(getContactDisplayName(b.uid, b.name)));
@@ -3569,30 +3666,45 @@ window.LuminaChat = (() => {
     badge.classList.toggle("hidden", total === 0);
   }
 
+  let _rclRafId = 0;
   function renderChatList() {
+    if (_rclRafId) return;
+    _rclRafId = requestAnimationFrame(() => {
+      _rclRafId = 0;
+      _renderChatListNow();
+    });
+  }
+  function _renderChatListNow() {
     persistInstantAccountSnapshot();
     const container = document.getElementById("chat-list-container");
     if (!container) return;
-    const q = (document.getElementById("chat-search-input")?.value || "").toLowerCase();
+    const qRaw = (document.getElementById("chat-search-input")?.value || "").trim();
+    const q = qRaw.toLowerCase();
+    const clearBtnEl = document.getElementById("chat-search-clear-btn");
+    if (clearBtnEl) clearBtnEl.classList.toggle("hidden", !qRaw);
 
-    const items = Object.values(rooms).filter((r) => {
-      if (deletedRooms[r.id]) return false;
-      const isArch = !!archivedRooms[r.id];
-      if (currentFilter === "archived") return isArch;
-      if (isArch) return false;
-      const myUidFilter = window.LuminaFirebase.profile?.uid;
-      const isDm = isDmRoom(r, r.id);
-      if (currentFilter === "chats" && !isDm) return false;
-      if (currentFilter === "channels" && r.type !== "channel") return false;
-      if (currentFilter === "groups" && r.type !== "group") return false;
-      if (currentFilter === "unread" && getUnreadCount(r.id) === 0) return false;
-      // Show DM as soon as it has messages locally OR on Firebase (r.lastMessageAt > 0)
-      if (isDm && r.id !== `dm_${myUidFilter}_self` && r.id !== activeRoomId) {
-        if (getVisibleMessages(r.id).length === 0 && !r.lastMessageAt && !r.lastMessageTs && !r.lastMessage) return false;
+    const items = Object.values(rooms || {}).filter((r) => {
+      try {
+        if (!r || !r.id || deletedRooms[r.id]) return false;
+        const isArch = !!archivedRooms[r.id];
+        if (currentFilter === "archived") return isArch;
+        if (isArch) return false;
+        const myUidFilter = window.LuminaFirebase.profile?.uid;
+        const isDm = isDmRoom(r, r.id);
+        if (currentFilter === "chats" && !isDm) return false;
+        if (currentFilter === "channels" && r.type !== "channel") return false;
+        if (currentFilter === "groups" && r.type !== "group") return false;
+        if (currentFilter === "unread" && getUnreadCount(r.id) === 0) return false;
+        // Show DM as soon as it has messages locally OR on Firebase (r.lastMessageAt > 0)
+        if (isDm && r.id !== `dm_${myUidFilter}_self` && r.id !== activeRoomId) {
+          if (getVisibleMessages(r.id).length === 0 && !r.lastMessageAt && !r.lastMessageTs && !r.lastMessage) return false;
+        }
+        const disp = getRoomDisplayInfo(r);
+        if (q && !String(disp?.name || "").toLowerCase().includes(q)) return false;
+        return true;
+      } catch (_) {
+        return false;
       }
-      const disp = getRoomDisplayInfo(r);
-      if (q && !disp.name.toLowerCase().includes(q)) return false;
-      return true;
     });
 
     items.sort((a, b) => {
@@ -3617,18 +3729,23 @@ window.LuminaChat = (() => {
     const qDigits = qClean.replace(/\D/g, "");
     const myUidSearch = window.LuminaFirebase?.profile?.uid || "";
     const existingDmPeerUids = new Set(items.filter((r) => isDmRoom(r, r.id)).map((r) => getOtherUserIdInDM(r)).filter(Boolean));
+    const isAtSearch = q.startsWith("@");
     const peopleSearchHits = (qClean.length >= 2)
       ? Object.values(usersDirectory || {}).filter((u) => {
           if (!u || !u.uid || u.uid === myUidSearch || u.uid === "u_admin") return false;
           if (existingDmPeerUids.has(u.uid)) return false;
+          const canFindByUname = isUserFindableByUsername(u);
+          if (isAtSearch && !canFindByUname) return false;
           const uName = String(u.name || "").toLowerCase();
           const uHandle = String(u.username || "").replace(/^@+/, "").toLowerCase();
           const uPhoneDigits = String(u.phone || "").replace(/\D/g, "");
-          const phoneMatch = qDigits.length >= 5 && uPhoneDigits && (
+          const phoneMatch = !isAtSearch && !u.hidePhone && qDigits.length >= 5 && uPhoneDigits && (
             uPhoneDigits.includes(qDigits) ||
             (qDigits.length >= 9 && uPhoneDigits.slice(-9) === qDigits.slice(-9))
           );
-          return phoneMatch || uHandle.includes(qClean) || uName.includes(qClean);
+          const handleMatch = canFindByUname && uHandle && uHandle.includes(qClean);
+          const nameMatch = !isAtSearch && uName.includes(qClean);
+          return phoneMatch || handleMatch || nameMatch;
         }).slice(0, 8)
       : [];
     const discoverHits = qClean
@@ -3747,6 +3864,7 @@ window.LuminaChat = (() => {
     }
 
     container.innerHTML = items.map((r) => {
+      try {
       const disp = getRoomDisplayInfo(r);
       const msgs = getVisibleMessages(r.id);
       const last = msgs[msgs.length - 1];
@@ -3830,6 +3948,9 @@ window.LuminaChat = (() => {
           </div>
         </div>
       `;
+      } catch (_) {
+        return "";
+      }
     }).join("") + renderDiscoverChannelsHtml();
     bindDiscoverJoinButtons();
 
@@ -4892,7 +5013,12 @@ window.LuminaChat = (() => {
     const withMentions = withUrlPlaceholders.replace(/@([a-zA-Z0-9_]+)/g, (_, handle) => {
       return `<a href="#" class="mention-link" data-mention-handle="${handle}">@${handle}</a>`;
     });
-    const withPhones = withMentions.replace(/(^|[\s(>])(\+?\d[\d\s-]{7,14}\d)(?=$|[\s)<.,!?])/g, (full, pre, num) => {
+    const withWavelyShort = withMentions.replace(/(^|[\s(>])(wv\.(?:me|us|pg|gp)\/[a-zA-Z0-9_.+-]+)/gi, (full, pre, shortLink) => {
+      const clean = shortLink.replace(/[.,!?)]+$/, "");
+      const trail = shortLink.slice(clean.length);
+      return `${pre}<a href="#" class="wavely-chat-link wavely-short-deeplink" data-wavely-short="${escapeHtml(clean)}" onclick="event.preventDefault();event.stopPropagation();window.WavelyHandleShortLinkClick?.(this.dataset.wavelyShort);">${escapeHtml(clean)}</a>${trail}`;
+    });
+    const withPhones = withWavelyShort.replace(/(^|[\s(>])(\+?\d[\d\s-]{7,14}\d)(?=$|[\s)<.,!?])/g, (full, pre, num) => {
       const d = num.replace(/\D/g, "");
       if (d.length < 9 || d.length > 15) return full;
       return `${pre}<a href="#" class="wavely-chat-link wavely-phone-chat-link" data-phone-chat="${d}">${num}</a>`;

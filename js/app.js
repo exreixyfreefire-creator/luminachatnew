@@ -756,6 +756,7 @@ window.LuminaApp = (() => {
     document.getElementById("ob-phone").value = profile.phone || "";
     if (document.getElementById("ob-hide-phone")) document.getElementById("ob-hide-phone").checked = !!profile.hidePhone;
     if (document.getElementById("ob-hide-email")) document.getElementById("ob-hide-email").checked = !!profile.hideEmail;
+    if (document.getElementById("ob-username-discover")) document.getElementById("ob-username-discover").value = (profile.usernameDiscoverability === "nobody") ? "nobody" : "everyone";
     // batchYear removed in Wavely
     document.getElementById("onboarding-modal").classList.remove("hidden");
   }
@@ -780,6 +781,10 @@ window.LuminaApp = (() => {
     if (document.getElementById("settings-phone")) document.getElementById("settings-phone").value = profile.phone || "";
     if (document.getElementById("settings-hide-phone")) document.getElementById("settings-hide-phone").checked = !!profile.hidePhone;
     if (document.getElementById("settings-hide-email")) document.getElementById("settings-hide-email").checked = !!profile.hideEmail;
+    const udVal = (profile.usernameDiscoverability === "nobody") ? "nobody" : "everyone";
+    if (document.getElementById("settings-username-discover")) document.getElementById("settings-username-discover").value = udVal;
+    if (document.getElementById("privacy-username-discover")) document.getElementById("privacy-username-discover").value = udVal;
+    if (document.getElementById("nl-priv-usernameDiscoverability")) document.getElementById("nl-priv-usernameDiscoverability").value = udVal;
     // batchYear removed in Wavely
     document.getElementById("settings-bio").value = profile.bio || "";
     syncAdminButtonVisibility(profile);
@@ -1249,6 +1254,24 @@ window.LuminaApp = (() => {
       }
       window.LuminaToast?.("Last Seen privacy updated.");
     });
+    document.getElementById("privacy-username-discover")?.addEventListener("change", (e) => {
+      const val = e.target.value === "nobody" ? "nobody" : "everyone";
+      localStorage.setItem("lumina_privacy_username_discover", val);
+      const p = window.LuminaFirebase.profile;
+      if (p) {
+        p.usernameDiscoverability = val;
+        window.LuminaFirebase.setProfile(p);
+        if (document.getElementById("settings-username-discover")) document.getElementById("settings-username-discover").value = val;
+        if (document.getElementById("nl-priv-usernameDiscoverability")) document.getElementById("nl-priv-usernameDiscoverability").value = val;
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+          window.LuminaFirebase.db.ref(`users/${p.uid}`).update({
+            usernameDiscoverability: val,
+            "privacy/usernameDiscoverability": val
+          }).catch(() => {});
+        }
+      }
+      window.LuminaToast?.(val === "nobody" ? "Nobody can find you by @username now." : "Everyone can find you by @username now.");
+    });
     document.getElementById("privacy-read-receipts")?.addEventListener("change", (e) => {
       localStorage.setItem("lumina_privacy_read_receipts", String(e.target.checked));
       const p = window.LuminaFirebase.profile;
@@ -1266,12 +1289,15 @@ window.LuminaApp = (() => {
       p.phone = document.getElementById("settings-phone").value.trim();
       p.hidePhone = !!document.getElementById("settings-hide-phone")?.checked;
       p.hideEmail = !!document.getElementById("settings-hide-email")?.checked;
+      p.usernameDiscoverability = (document.getElementById("settings-username-discover")?.value === "nobody") ? "nobody" : "everyone";
+      if (document.getElementById("privacy-username-discover")) document.getElementById("privacy-username-discover").value = p.usernameDiscoverability;
+      if (document.getElementById("nl-priv-usernameDiscoverability")) document.getElementById("nl-priv-usernameDiscoverability").value = p.usernameDiscoverability;
       p.batchYear = "";
       p.bio = document.getElementById("settings-bio").value.trim();
       window.LuminaFirebase.setProfile(p);
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({
-          name: p.name, username: p.username, phone: p.phone, hidePhone: p.hidePhone, hideEmail: p.hideEmail, batchYear: p.batchYear, bio: p.bio, dp: p.dp, cover: p.cover || ""
+          name: p.name, username: p.username, phone: p.phone, hidePhone: p.hidePhone, hideEmail: p.hideEmail, usernameDiscoverability: p.usernameDiscoverability, "privacy/usernameDiscoverability": p.usernameDiscoverability, batchYear: p.batchYear, bio: p.bio, dp: p.dp, cover: p.cover || ""
         });
       }
       window.LuminaToast?.("Profile updated!");
@@ -1449,6 +1475,7 @@ window.LuminaApp = (() => {
       const phone = document.getElementById("ob-phone").value.trim();
       const hidePhone = !!document.getElementById("ob-hide-phone")?.checked;
       const hideEmail = !!document.getElementById("ob-hide-email")?.checked;
+      const usernameDiscoverability = (document.getElementById("ob-username-discover")?.value === "nobody") ? "nobody" : "everyone";
       const batchYear = "";
       const errBox = document.getElementById("ob-error");
       errBox.classList.add("hidden");
@@ -1460,7 +1487,7 @@ window.LuminaApp = (() => {
       }
 
       const p = window.LuminaFirebase.profile;
-      const updates = { name, username, phone, hidePhone, hideEmail, batchYear: "", bio: "Hello, I'm feeling loved on Wavely." };
+      const updates = { name, username, phone, hidePhone, hideEmail, usernameDiscoverability, batchYear: "", bio: "Hello, I'm feeling loved on Wavely." };
       window.LuminaFirebase.setProfile({ ...p, ...updates });
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         await window.LuminaFirebase.db.ref(`users/${p.uid}`).update(updates).catch(() => {});
@@ -1849,6 +1876,7 @@ window.LuminaApp = (() => {
           phone: merged.phone || "",
           hidePhone: !!merged.hidePhone,
           hideEmail: !!merged.hideEmail,
+          usernameDiscoverability: (merged.usernameDiscoverability === "nobody" || merged.privacy?.usernameDiscoverability === "nobody") ? "nobody" : "everyone",
           batchYear: "",
           bio: (merged.bio && !/A\/L/i.test(merged.bio)) ? merged.bio : "Hello, I'm feeling loved on Wavely.",
           dp: merged.dp || "./assets/wavely-logo.png",
@@ -2289,6 +2317,7 @@ window.LuminaApp = (() => {
         const confirmPassword = document.getElementById("auth-password-confirm")?.value || "";
         const hidePhone = !!document.getElementById("auth-hide-phone")?.checked;
         const hideEmail = !!document.getElementById("auth-hide-email")?.checked;
+        const usernameDiscoverability = (document.getElementById("auth-username-discover")?.value === "nobody") ? "nobody" : "everyone";
         const pinVal = (document.getElementById("signup-pin-input")?.value || "").replace(/\D/g, "");
 
         if (!name || !username || !phone || !email || !password || !confirmPassword) {
@@ -2331,7 +2360,7 @@ window.LuminaApp = (() => {
             }
           }
           // CRITICAL FIX: Save pending profile BEFORE createUser so onAuthStateChanged never falls back to "Wavely User"!
-          const pendingProf = { name, username, phone, hidePhone, hideEmail, batchYear: "", email, bio: "Hello, I'm feeling loved on Wavely." };
+          const pendingProf = { name, username, phone, hidePhone, hideEmail, usernameDiscoverability, batchYear: "", email, bio: "Hello, I'm feeling loved on Wavely." };
           localStorage.setItem("lumina_pending_v10_profile", JSON.stringify(pendingProf));
 
           await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
@@ -3294,13 +3323,82 @@ document.addEventListener("click", (e) => {
   }
   window.WavelyRefreshSettingsProfile = refreshSettingsProfileCard;
 
+  // --- Wavely Official Short Links Helper (wv.me / wv.us / wv.pg / wv.gp) ---
+  const WavelyLinks = {
+    base: BASE_CHAT_URL,
+    cleanPhone(raw) {
+      return String(raw || "").replace(/[^0-9+]/g, "").trim();
+    },
+    cleanId(raw) {
+      return String(raw || "").trim().replace(/^@+/, "").toLowerCase().replace(/[^a-z0-9_.-]/g, "");
+    },
+    phoneDisplay(phone) {
+      const p = this.cleanPhone(phone);
+      return p ? `wv.me/${p}` : "";
+    },
+    phoneUrl(phone) {
+      const p = this.cleanPhone(phone);
+      return p ? `${BASE_CHAT_URL}?wv=me/${encodeURIComponent(p)}` : BASE_CHAT_URL;
+    },
+    usernameDisplay(uname) {
+      const u = this.cleanId(uname);
+      return u ? `wv.us/${u}` : "";
+    },
+    usernameUrl(uname) {
+      const u = this.cleanId(uname);
+      return u ? `${BASE_CHAT_URL}?wv=us/${encodeURIComponent(u)}` : BASE_CHAT_URL;
+    },
+    pageDisplay(pageId) {
+      const id = this.cleanId(pageId);
+      return id ? `wv.pg/${id}` : "";
+    },
+    pageUrl(pageId) {
+      const id = this.cleanId(pageId);
+      return id ? `${BASE_CHAT_URL}?wv=pg/${encodeURIComponent(id)}` : BASE_CHAT_URL;
+    },
+    groupDisplay(groupId) {
+      const id = this.cleanId(groupId);
+      return id ? `wv.gp/${id}` : "";
+    },
+    groupUrl(groupId) {
+      const id = this.cleanId(groupId);
+      return id ? `${BASE_CHAT_URL}?wv=gp/${encodeURIComponent(id)}` : BASE_CHAT_URL;
+    },
+    parse(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return null;
+      const cleaned = s.replace(/^web\+wavely:\/\//i, "").replace(/^https?:\/\//i, "");
+      const mShort = cleaned.match(/^(?:wv\.)?(me|us|pg|gp)\/([^\s?#&]+)/i);
+      if (mShort) {
+        const type = mShort[1].toLowerCase();
+        const val = decodeURIComponent(mShort[2]).replace(/^@+/, "").trim();
+        if (val) return { type, val, display: `wv.${type}/${val}` };
+      }
+      return null;
+    }
+  };
+  window.WavelyLinks = WavelyLinks;
+
   // --- Permanent Personal Chat QR Code Generator (Level H + Colored Wavely Logo Center) ---
-  function getPermanentChatLink() {
+  let activeQrMode = "us"; // "us" (wv.us/username) | "me" (wv.me/phone)
+  function getPermanentChatLink(mode = activeQrMode) {
     const p = window.LuminaFirebase?.profile || {};
-    const cleanU = String(p.username || "").replace(/^@+/, "").trim();
-    if (cleanU) return `${BASE_CHAT_URL}?chat=@${encodeURIComponent(cleanU)}`;
+    const cleanU = WavelyLinks.cleanId(p.username);
+    const cleanP = WavelyLinks.cleanPhone(p.phone);
+    if (mode === "me" && cleanP) return WavelyLinks.phoneUrl(cleanP);
+    if (cleanU) return WavelyLinks.usernameUrl(cleanU);
+    if (cleanP) return WavelyLinks.phoneUrl(cleanP);
     if (p.uid) return `${BASE_CHAT_URL}?chat_uid=${encodeURIComponent(p.uid)}`;
     return BASE_CHAT_URL;
+  }
+  function getPermanentShortDisplay(mode = activeQrMode) {
+    const p = window.LuminaFirebase?.profile || {};
+    const cleanU = WavelyLinks.cleanId(p.username);
+    const cleanP = WavelyLinks.cleanPhone(p.phone);
+    if (mode === "me" && cleanP) return WavelyLinks.phoneDisplay(cleanP);
+    if (cleanU) return WavelyLinks.usernameDisplay(cleanU);
+    if (cleanP) return WavelyLinks.phoneDisplay(cleanP);
+    return "wv.us/wavely";
   }
 
   function renderPermanentQrCode() {
@@ -3309,15 +3407,29 @@ document.addEventListener("click", (e) => {
     const ctx = canvas.getContext("2d");
     const p = window.LuminaFirebase?.profile || {};
     const dispName = p.name || "Wavely User";
-    const cleanU = String(p.username || "").replace(/^@+/, "").trim();
-    const link = getPermanentChatLink();
+    const cleanU = WavelyLinks.cleanId(p.username);
+    const cleanP = WavelyLinks.cleanPhone(p.phone);
+    if (activeQrMode === "me" && !cleanP) activeQrMode = "us";
+    if (activeQrMode === "us" && !cleanU && cleanP) activeQrMode = "me";
+    const link = getPermanentChatLink(activeQrMode);
+    const shortDisp = getPermanentShortDisplay(activeQrMode);
 
     const dpEl = document.getElementById("wqr-user-dp");
     const nameEl = document.getElementById("wqr-user-name");
     const handleEl = document.getElementById("wqr-user-handle");
+    const usBtn = document.getElementById("wqr-mode-us");
+    const meBtn = document.getElementById("wqr-mode-me");
     if (dpEl) dpEl.src = window.WavelyAvatar ? window.WavelyAvatar(p.dp, dispName, p.uid) : (p.dp || "./assets/wavely-logo.png");
     if (nameEl) nameEl.textContent = dispName;
-    if (handleEl) handleEl.textContent = cleanU ? `@${cleanU}` : dispName;
+    if (handleEl) handleEl.textContent = shortDisp;
+    if (usBtn) {
+      usBtn.classList.toggle("active", activeQrMode === "us");
+      usBtn.classList.toggle("hidden", !cleanU);
+    }
+    if (meBtn) {
+      meBtn.classList.toggle("active", activeQrMode === "me");
+      meBtn.classList.toggle("hidden", !cleanP);
+    }
 
     const size = 280;
     canvas.width = size;
@@ -3485,10 +3597,17 @@ document.addEventListener("click", (e) => {
     document.getElementById("close-wavely-qr-modal")?.addEventListener("click", () => {
       document.getElementById("wavely-qr-modal")?.classList.add("hidden");
     });
+    document.querySelectorAll("[data-wqr-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeQrMode = btn.dataset.wqrMode === "me" ? "me" : "us";
+        renderPermanentQrCode();
+      });
+    });
     document.getElementById("wqr-share-btn")?.addEventListener("click", () => {
-      const link = getPermanentChatLink();
+      const link = getPermanentChatLink(activeQrMode);
+      const shortDisp = getPermanentShortDisplay(activeQrMode);
       const name = window.LuminaFirebase?.profile?.name || "Wavely";
-      window.WavelyShareText?.(name, `Chat with me on Wavely: ${link}`, link);
+      window.WavelyShareText?.(name, `Chat with me on Wavely (${shortDisp}): ${link}`, link);
     });
     document.getElementById("wqr-download-btn")?.addEventListener("click", () => {
       const canvas = document.getElementById("wavely-qr-canvas");
@@ -3929,4 +4048,169 @@ document.addEventListener("click", (e) => {
     setTimeout(() => syncAdminButtonVisibility(), 900);
     setTimeout(() => syncAdminButtonVisibility(), 2500);
   });
+})();
+
+// ============================================================
+// WAVELY v5.3: 18-COLOR UI PICKER, REDUCE ANIMATIONS & SMOOTH BACK NAV
+// ============================================================
+(function () {
+  const COLOR_STORAGE_KEY = "wavely_ui_accent_color_v53";
+  const REDUCE_ANIM_KEY = "wavely_reduce_animations_v53";
+
+  const WAVELY_UI_COLORS = [
+    { id: "emerald", name: "Emerald Mint", c1: "#00e5a8", c2: "#0ea5e9" },
+    { id: "ocean", name: "Ocean Blue", c1: "#38bdf8", c2: "#2563eb" },
+    { id: "purple", name: "Electric Purple", c1: "#a855f7", c2: "#6366f1" },
+    { id: "rose", name: "Rose Pink", c1: "#f43f5e", c2: "#ec4899" },
+    { id: "sunset", name: "Sunset Orange", c1: "#fb923c", c2: "#f97316" },
+    { id: "cyan", name: "Cyber Cyan", c1: "#06b6d4", c2: "#3b82f6" },
+    { id: "crimson", name: "Crimson Red", c1: "#ef4444", c2: "#dc2626" },
+    { id: "indigo", name: "Royal Indigo", c1: "#6366f1", c2: "#4f46e5" },
+    { id: "amber", name: "Golden Amber", c1: "#fbbf24", c2: "#f59e0b" },
+    { id: "lime", name: "Neon Lime", c1: "#84cc16", c2: "#22c55e" },
+    { id: "lavender", name: "Lavender Dream", c1: "#c084fc", c2: "#818cf8" },
+    { id: "coral", name: "Coral Peach", c1: "#fb7185", c2: "#fb923c" },
+    { id: "teal", name: "Midnight Teal", c1: "#14b8a6", c2: "#0d9488" },
+    { id: "magenta", name: "Magenta Pulse", c1: "#e879f9", c2: "#d946ef" },
+    { id: "azure", name: "Sky Azure", c1: "#60a5fa", c2: "#0284c7" },
+    { id: "jade", name: "Forest Jade", c1: "#34d399", c2: "#059669" },
+    { id: "berry", name: "Berry Violet", c1: "#f472b6", c2: "#9333ea" },
+    { id: "silver", name: "Silver Ice", c1: "#cbd5e1", c2: "#64748b" },
+  ];
+
+  function applyWavelyUiColor(colorId, persist = true) {
+    const preset = WAVELY_UI_COLORS.find((c) => c.id === colorId) || WAVELY_UI_COLORS[0];
+    const root = document.documentElement;
+    const grad = `linear-gradient(135deg, ${preset.c1} 0%, ${preset.c2} 100%)`;
+    root.style.setProperty("--accent", preset.c1);
+    root.style.setProperty("--accent-2", preset.c2);
+    root.style.setProperty("--accent-grad", grad);
+    root.style.setProperty("--nav-active-bg", grad);
+    root.style.setProperty("--nav-active-glow", `${preset.c1}66`);
+    const circleFill = document.getElementById("home-theme-circle-fill");
+    if (circleFill) circleFill.style.background = grad;
+    if (persist) {
+      try { localStorage.setItem(COLOR_STORAGE_KEY, preset.id); } catch (_) {}
+    }
+    document.querySelectorAll(".wavely-color-card").forEach((el) => {
+      el.classList.toggle("active", el.dataset.colorId === preset.id);
+    });
+  }
+
+  function openWavelyColorPicker() {
+    const modal = document.getElementById("wavely-color-theme-modal");
+    const grid = document.getElementById("wavely-color-swatch-grid");
+    if (!modal || !grid) return;
+    let savedId = "emerald";
+    try { savedId = localStorage.getItem(COLOR_STORAGE_KEY) || "emerald"; } catch (_) {}
+    grid.innerHTML = WAVELY_UI_COLORS.map((c) => `
+      <button type="button" class="wavely-color-card ${c.id === savedId ? "active" : ""}" data-color-id="${c.id}">
+        <span class="wavely-color-dot" style="background:linear-gradient(135deg,${c.c1},${c.c2});"></span>
+        <span class="wavely-color-name">${c.name}</span>
+      </button>
+    `).join("");
+    grid.querySelectorAll(".wavely-color-card").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyWavelyUiColor(btn.dataset.colorId, true);
+        window.LuminaToast?.(`UI color changed to ${btn.querySelector(".wavely-color-name")?.textContent || "Custom"}!`);
+      });
+    });
+    modal.classList.remove("hidden");
+    try { history.pushState({ wavelyLayer: "color-picker" }, ""); } catch (_) {}
+  }
+  window.WavelyOpenColorPicker = openWavelyColorPicker;
+  window.WavelyApplyUiColor = applyWavelyUiColor;
+
+  function applyReduceAnimations(enabled) {
+    document.body.classList.toggle("wavely-reduce-animations", !!enabled);
+    const chk = document.getElementById("toggle-reduce-animations");
+    if (chk) chk.checked = !!enabled;
+    try { localStorage.setItem(REDUCE_ANIM_KEY, enabled ? "1" : "0"); } catch (_) {}
+  }
+
+  function initV53Enhancements() {
+    // 1. Restore saved UI accent color
+    try {
+      const savedColor = localStorage.getItem(COLOR_STORAGE_KEY);
+      if (savedColor) applyWavelyUiColor(savedColor, false);
+    } catch (_) {}
+
+    // 2. Restore Reduce Animations preference
+    try {
+      const savedRA = localStorage.getItem(REDUCE_ANIM_KEY) === "1";
+      applyReduceAnimations(savedRA);
+    } catch (_) {}
+
+    document.getElementById("open-wavely-colors-btn")?.addEventListener("click", openWavelyColorPicker);
+    document.getElementById("close-wavely-color-modal")?.addEventListener("click", () => {
+      document.getElementById("wavely-color-theme-modal")?.classList.add("hidden");
+    });
+    document.getElementById("toggle-reduce-animations")?.addEventListener("change", (e) => {
+      applyReduceAnimations(!!e.target.checked);
+      window.LuminaToast?.(e.target.checked ? "Reduce Animations ON — smoother performance!" : "Full animations restored.");
+    });
+
+    // 3. Smooth Lag-Free Universal Back Navigation (Hardware Back / Swipe Back / In-App Back)
+    const viewHistory = ["messages"];
+    document.querySelectorAll(".nav-item[data-nav]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.nav;
+        if (target && viewHistory[viewHistory.length - 1] !== target) {
+          viewHistory.push(target);
+          if (viewHistory.length > 20) viewHistory.shift();
+          try { history.pushState({ wavelyView: target }, ""); } catch (_) {}
+        }
+      });
+    });
+
+    const closeTopmostLayer = () => {
+      // 1. Wavely AI Live Voice overlay
+      const liveOv = document.querySelector("#wai-live-overlay.open");
+      if (liveOv) {
+        document.querySelector("#wai-live-end-btn")?.click();
+        return true;
+      }
+      // 2. Wavely AI full overlay
+      const aiOv = document.getElementById("lai-overlay");
+      if (aiOv && aiOv.classList.contains("open")) {
+        window.LuminaAI?.close?.();
+        return true;
+      }
+      // 3. Any open modal backdrop (highest z-index first)
+      const openModals = Array.from(document.querySelectorAll(".modal-backdrop:not(.hidden)"))
+        .filter((m) => m.id !== "auth-modal" && m.id !== "onboarding-modal")
+        .sort((a, b) => (parseInt(getComputedStyle(b).zIndex, 10) || 0) - (parseInt(getComputedStyle(a).zIndex, 10) || 0));
+      if (openModals.length) {
+        openModals[0].classList.add("hidden");
+        return true;
+      }
+      // 4. Open chat room on mobile
+      if (document.body.classList.contains("in-chat-room")) {
+        document.getElementById("chat-back-btn")?.click();
+        return true;
+      }
+      // 5. Previous main tab
+      if (viewHistory.length > 1) {
+        viewHistory.pop();
+        const prev = viewHistory[viewHistory.length - 1];
+        document.querySelector(`.nav-item[data-nav="${prev}"]`)?.click();
+        return true;
+      }
+      return false;
+    };
+
+    window.addEventListener("popstate", () => {
+      closeTopmostLayer();
+    });
+
+    // Push a history entry whenever a chat room or modal opens so hardware Back never closes the PWA!
+    document.addEventListener("click", (e) => {
+      if (e.target.closest(".chat-item[data-room-id]") || e.target.closest("#wset-row-ui-colors") || e.target.closest("#settings-profile-card") || e.target.closest("#tg-set-privacy")) {
+        try { history.pushState({ wavelyLayer: Date.now() }, ""); } catch (_) {}
+      }
+    }, true);
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initV53Enhancements);
+  else initV53Enhancements();
 })();

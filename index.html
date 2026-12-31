@@ -8,6 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <meta name="theme-color" content="#070b14" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Wavely" />
@@ -19,8 +20,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=5.0" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=5.0" />
+  <link rel="stylesheet" href="./css/style.css?v=5.3" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=5.3" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -128,6 +129,13 @@
                 <input type="checkbox" id="auth-hide-email" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
                 <span>Hide email address</span>
               </label>
+            </div>
+            <div class="input-group" style="margin-bottom:10px;">
+              <label for="auth-username-discover" style="font-size:0.78rem;color:var(--text-secondary);">Who can find me by my username</label>
+              <select id="auth-username-discover" class="speed-select" style="width:100%;padding:9px 12px;border-radius:12px;">
+                <option value="everyone">Everyone</option>
+                <option value="nobody">Nobody</option>
+              </select>
             </div>
 
 
@@ -429,6 +437,13 @@
               <input type="checkbox" id="ob-hide-email" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
               <span>Hide my email address</span>
             </label>
+            <div style="margin-top:8px;">
+              <label for="ob-username-discover" style="display:block;font-size:0.78rem;color:var(--text-secondary);margin-bottom:4px;">Who can find me by my username</label>
+              <select id="ob-username-discover" class="speed-select" style="width:100%;padding:8px 10px;border-radius:10px;">
+                <option value="everyone">Everyone</option>
+                <option value="nobody">Nobody</option>
+              </select>
+            </div>
           </div>
         </div>
         <div id="ob-error" class="error-banner hidden"></div>
@@ -477,7 +492,7 @@
           <div class="brand-text">
             <div class="nl-sync-header">
               <span class="nl-sync-spinner" id="nl-top-sync-spinner"></span>
-              <span id="nl-top-sync-title">Chats</span>
+              <span id="nl-top-sync-title" style="font-weight:800;letter-spacing:-0.01em;">Wavely</span>
             </div>
           </div>
         </div>
@@ -517,6 +532,7 @@
               <div class="chat-search-box liquid-glass-search">
                 <i class="fa-solid fa-magnifying-glass"></i>
                 <input type="text" id="chat-search-input" placeholder="Search chats, channels, or @username..." autocomplete="off" />
+                <button type="button" id="chat-search-clear-btn" class="chat-search-clear-btn hidden" title="Clear search" aria-label="Clear search"><i class="fa-solid fa-xmark"></i></button>
               </div>
             </div>
             <div class="chat-filter-pills">
@@ -706,7 +722,7 @@
             <div class="wset-search-results hidden" id="settings-search-results"></div>
           </div>
 
-          <h2 class="wset-title">Settings <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v5.0</span></h2>
+          <h2 class="wset-title">Settings <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v5.3</span></h2>
 
           <!-- Compact WhatsApp-Style Profile Card (Tap to Open Edit Profile Screen) -->
           <button type="button" class="wset-profile-card" id="settings-profile-card">
@@ -787,6 +803,13 @@
                 <option value="nobody">Nobody</option>
               </select>
             </div>
+            <div class="setting-row" id="wset-row-username-discover">
+              <div><strong>Who can find me by my username</strong><p>Control if others can search your @username</p></div>
+              <select id="privacy-username-discover" class="speed-select">
+                <option value="everyone">Everyone</option>
+                <option value="nobody">Nobody</option>
+              </select>
+            </div>
             <div class="setting-row" id="wset-row-receipts">
               <div><strong>Read Receipts</strong><p>Show blue ticks when you read messages</p></div>
               <input type="checkbox" id="privacy-read-receipts" checked />
@@ -794,6 +817,14 @@
             <div class="setting-row" id="wset-row-push">
               <div><strong>Push Notifications</strong><p>Instant alerts with sender DP &amp; @mention bypass</p></div>
               <button class="btn-glass" id="enable-push-btn">Enable</button>
+            </div>
+            <div class="setting-row" id="wset-row-ui-colors">
+              <div><strong>Change Wavely UI Colors</strong><p>Pick from 18 custom accent colors for the entire app &amp; bottom nav</p></div>
+              <button class="btn-primary sm" id="open-wavely-colors-btn" style="border-radius:999px;padding:7px 14px;white-space:nowrap;"><i class="fa-solid fa-palette"></i> Colors</button>
+            </div>
+            <div class="setting-row" id="wset-row-reduce-anim">
+              <div><strong>Reduce Animations</strong><p>Smooth lag-free mode for low-end phones</p></div>
+              <input type="checkbox" id="toggle-reduce-animations" />
             </div>
             <div class="setting-row" id="wset-row-theme">
               <div><strong>Theme Mode</strong><p>Switch between Midnight Dark and Crystal Light</p></div>
@@ -1125,9 +1156,9 @@
           <button type="button" class="tg-tile-btn" id="ri-page-share-btn"><i class="fa-solid fa-share-nodes"></i><span>Share</span></button>
           <button type="button" class="tg-tile-btn danger" id="ri-page-leave-btn"><i class="fa-solid fa-right-from-bracket"></i><span>Leave</span></button>
         </div>
-        <div class="wavely-page-uid-card hidden" id="ri-page-uid-row">
-          <div class="wavely-page-uid-label">Page UID</div>
-          <div class="wavely-page-uid-val" id="ri-page-uid-val">@wavely</div>
+        <div class="wavely-page-uid-card hidden" id="ri-page-uid-row" style="cursor:pointer;" title="Tap to copy link">
+          <div class="wavely-page-uid-label" id="ri-page-uid-label">Page Link</div>
+          <div class="wavely-page-uid-val" id="ri-page-uid-val">wv.pg/wavely</div>
         </div>
         <div class="wavely-profile-settings-rows" id="ri-group-action-rows" style="margin:12px 0;">
           <button type="button" class="wavely-pro-row" id="ri-share-btn">
@@ -1157,6 +1188,13 @@
         <div class="input-group" style="margin-bottom:8px;">
           <label id="ri-edit-name-label">Group / Wavely Page Name</label>
           <input type="text" id="ri-edit-name" placeholder="Name" />
+        </div>
+        <div class="input-group hidden" id="ri-edit-groupid-wrap" style="margin-bottom:8px;">
+          <label>Group ID <span class="muted" style="font-weight:400;font-size:0.74rem;">(wv.gp/...)</span></label>
+          <div class="wcr-uid-input-row">
+            <span class="wcr-uid-at" style="font-size:0.8rem;padding:0 8px;">wv.gp/</span>
+            <input type="text" id="ri-edit-groupid" placeholder="e.g. my_squad_lk" maxlength="32" autocomplete="off" spellcheck="false" />
+          </div>
         </div>
         <div class="input-group" style="margin-bottom:8px;">
           <label>Description</label>
@@ -1319,14 +1357,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=5.0"></script>
-  <script src="./js/theme-config.js?v=5.0"></script>
-  <script src="./js/image-cropper.js?v=5.0"></script>
-  <script src="./js/fx-engine.js?v=5.0"></script>
-  <script src="./js/chat-engine.js?v=5.0"></script>
+  <script src="./js/firebase-config.js?v=5.3"></script>
+  <script src="./js/theme-config.js?v=5.3"></script>
+  <script src="./js/image-cropper.js?v=5.3"></script>
+  <script src="./js/fx-engine.js?v=5.3"></script>
+  <script src="./js/chat-engine.js?v=5.3"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-  <script src="./js/app.js?v=5.0"></script>
-  <script src="./js/lumina-ai.js?v=5.0"></script>
+  <script src="./js/app.js?v=5.3"></script>
+  <script src="./js/lumina-ai.js?v=5.3"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1572,6 +1610,13 @@
         <button type="button" class="icon-btn" id="close-nl-privacy-modal"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="input-group">
+        <label>Who can find me by my username</label>
+        <select id="nl-priv-usernameDiscoverability">
+          <option value="everyone">Everyone</option>
+          <option value="nobody">Nobody</option>
+        </select>
+      </div>
+      <div class="input-group">
         <label>Last Seen &amp; Online</label>
         <select id="nl-priv-lastSeen"><option value="everyone">Everyone</option><option value="contacts">My Contacts</option></select>
         <input type="text" id="nl-priv-never-lastSeen" placeholder="Never share with (comma-separated @usernames / UIDs)" style="margin-top:6px;font-size:0.8rem;" />
@@ -1690,9 +1735,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=5.0"></script>
-  <script src="./js/media-cache-idb.js?v=5.0"></script>
-  <script src="./js/chat-nextlevel.js?v=5.0"></script>
+  <script src="./js/webrtc-calls.js?v=5.3"></script>
+  <script src="./js/media-cache-idb.js?v=5.3"></script>
+  <script src="./js/chat-nextlevel.js?v=5.3"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
@@ -1792,11 +1837,11 @@
           <label id="wcr-name-label">Group Name *</label>
           <input type="text" id="wcr-name-input" placeholder="Enter group name..." maxlength="60" />
         </div>
-        <div class="input-group hidden" id="wcr-page-uid-wrap" style="margin-bottom:12px;">
-          <label>Page UID * <span class="muted" style="font-weight:400;font-size:0.75rem;">(unique @handle)</span></label>
+        <div class="input-group" id="wcr-page-uid-wrap" style="margin-bottom:12px;">
+          <label id="wcr-uid-label">Group ID <span class="muted" style="font-weight:400;font-size:0.75rem;">(unique link wv.gp/...)</span></label>
           <div class="wcr-uid-input-row">
-            <span class="wcr-uid-at">@</span>
-            <input type="text" id="wcr-page-uid-input" placeholder="e.g. tech_daily_lk" maxlength="32" autocomplete="off" spellcheck="false" />
+            <span class="wcr-uid-at" id="wcr-uid-prefix" style="font-size:0.82rem;padding:0 8px;">wv.gp/</span>
+            <input type="text" id="wcr-page-uid-input" placeholder="e.g. my_squad_lk" maxlength="32" autocomplete="off" spellcheck="false" />
           </div>
           <div id="wcr-uid-status" class="wcr-uid-status hidden"></div>
         </div>
@@ -1942,6 +1987,13 @@
                   <input type="checkbox" id="settings-hide-email" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
                   <span>Hide my email address</span>
                 </label>
+                <div style="margin-top:8px;">
+                  <label for="settings-username-discover" style="display:block;font-size:0.78rem;color:var(--text-secondary);margin-bottom:4px;">Who can find me by my username</label>
+                  <select id="settings-username-discover" class="speed-select" style="width:100%;padding:8px 10px;border-radius:10px;">
+                    <option value="everyone">Everyone</option>
+                    <option value="nobody">Nobody</option>
+                  </select>
+                </div>
               </div>
             </div>
             <div class="input-group"><label>Bio</label><input type="text" id="settings-bio" placeholder="Hello, I'm feeling loved on Wavely." /></div>
@@ -1962,7 +2014,11 @@
       <div class="wqr-card">
         <img id="wqr-user-dp" class="wqr-avatar" src="./assets/wavely-logo.png" alt="Profile" />
         <div id="wqr-user-name" class="wqr-name">Wavely User</div>
-        <div id="wqr-user-handle" class="wqr-handle">@username</div>
+        <div id="wqr-user-handle" class="wqr-handle">wv.us/username</div>
+        <div class="wqr-mode-toggle" id="wqr-mode-toggle">
+          <button type="button" class="wqr-mode-pill active" id="wqr-mode-us" data-wqr-mode="us">wv.us/username</button>
+          <button type="button" class="wqr-mode-pill" id="wqr-mode-me" data-wqr-mode="me">wv.me/phone</button>
+        </div>
         <div class="wqr-canvas-frame">
           <canvas id="wavely-qr-canvas" width="280" height="280"></canvas>
         </div>
@@ -1971,6 +2027,39 @@
           <button type="button" class="btn-primary" id="wqr-share-btn" style="flex:1;"><i class="fa-solid fa-share-nodes"></i> Share Link</button>
           <button type="button" class="btn-glass" id="wqr-download-btn" style="flex:1;"><i class="fa-solid fa-download"></i> Save QR</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WAVELY 18-COLOR UI THEME PICKER MODAL -->
+  <div id="wavely-color-theme-modal" class="modal-backdrop hidden" style="z-index:1660;">
+    <div class="glass-card modal-card" style="max-width:420px;width:94%;max-height:84vh;overflow-y:auto;padding:20px;">
+      <div class="modal-header" style="margin-bottom:10px;">
+        <h3><i class="fa-solid fa-palette" style="color:var(--accent);"></i> Change Wavely UI Colors</h3>
+        <button type="button" class="icon-btn" id="close-wavely-color-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <p class="muted" style="font-size:0.8rem;margin:0 0 14px;">Tap any color to apply it across the entire Wavely app &amp; bottom navigation bar.</p>
+      <div id="wavely-color-swatch-grid" class="wavely-color-swatch-grid"></div>
+    </div>
+  </div>
+
+  <!-- WAVELY DEEP-LINK LANDING MODAL (wv.me / wv.us / wv.pg / wv.gp) -->
+  <div id="wavely-deeplink-modal" class="modal-backdrop hidden" style="z-index:1650;">
+    <div class="glass-card modal-card" style="max-width:380px;width:92%;text-align:center;padding:24px 20px;">
+      <img src="./assets/wavely-logo.png" alt="Wavely" style="width:64px;height:64px;border-radius:18px;margin:0 auto 12px;box-shadow:0 8px 24px rgba(0,224,168,0.28);" />
+      <h3 id="wdl-title" style="margin:0 0 6px;font-size:1.15rem;">Open in Wavely</h3>
+      <div id="wdl-short-badge" class="wdl-short-badge">wv.us/username</div>
+      <p id="wdl-desc" class="muted" style="font-size:0.84rem;line-height:1.45;margin:10px 0 18px;">
+        If Wavely is installed on your device, open it directly in the app — or continue on Wavely Web.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:9px;">
+        <button type="button" class="btn-primary full-width" id="wdl-open-app-btn">
+          <i class="fa-solid fa-up-right-from-square"></i> Open in Wavely App
+        </button>
+        <button type="button" class="btn-glass full-width" id="wdl-continue-web-btn">
+          <i class="fa-solid fa-globe"></i> Continue on Web / Log In
+        </button>
+        <button type="button" class="btn-glass full-width" id="wdl-cancel-btn" style="opacity:0.75;font-size:0.82rem;">Cancel</button>
       </div>
     </div>
   </div>

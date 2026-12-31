@@ -291,28 +291,68 @@
       setTimeout(() => applyBandwidthOptimization(pc), 350);
     }
 
+    if (!window._wavelyRemoteStreams) window._wavelyRemoteStreams = {};
     pc.ontrack = (ev) => {
-      const remoteStream = ev.streams[0];
-      if (!remoteStream) return;
+      let remoteStream = ev.streams && ev.streams[0];
+      if (!remoteStream) {
+        if (!window._wavelyRemoteStreams[peerUid]) window._wavelyRemoteStreams[peerUid] = new MediaStream();
+        remoteStream = window._wavelyRemoteStreams[peerUid];
+        if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
+          remoteStream.addTrack(ev.track);
+        }
+      } else {
+        window._wavelyRemoteStreams[peerUid] = remoteStream;
+      }
       stopRingtone();
       startCallTimer();
+
+      const hasVideo = activeCallType === "video" || ev.track?.kind === "video" || remoteStream.getVideoTracks().length > 0;
+      if (hasVideo && activeCallType !== "video") {
+        activeCallType = "video";
+        $("nl-call-video-stage")?.classList.remove("hidden");
+        $("nl-video-filters-bar")?.classList.remove("hidden");
+        $("nl-call-flip-btn")?.classList.remove("hidden");
+        $("nl-call-cam-btn")?.classList.remove("hidden");
+      }
+
       let el = document.getElementById(`remote-media-${peerUid}`);
+      // If an <audio> element was created earlier and remote video just turned ON, upgrade it to <video>!
+      if (el && hasVideo && el.tagName !== "VIDEO") {
+        try { el.srcObject = null; el.remove(); } catch (_) {}
+        el = null;
+      }
       if (!el) {
-        if (activeCallType === "video") {
+        if (hasVideo) {
           el = document.createElement("video");
           el.autoplay = true;
           el.playsInline = true;
+          el.setAttribute("autoplay", "");
+          el.setAttribute("playsinline", "");
+          el.setAttribute("webkit-playsinline", "");
+          el.style.width = "100%";
+          el.style.height = "100%";
+          el.style.objectFit = "cover";
           $("nl-call-remote-grid")?.appendChild(el);
         } else {
           el = document.createElement("audio");
           el.autoplay = true;
+          el.setAttribute("autoplay", "");
           document.body.appendChild(el);
         }
         el.id = `remote-media-${peerUid}`;
       }
-      el.srcObject = remoteStream;
-      if (el.play) el.play().catch(() => {});
-      if (activeCallType === "video") {
+      if (el.srcObject !== remoteStream) el.srcObject = remoteStream;
+      const tryPlay = () => { if (el && el.play) el.play().catch(() => {}); };
+      tryPlay();
+      if (ev.track) {
+        ev.track.onunmute = () => {
+          if (ev.track.kind === "video") {
+            $("nl-call-video-stage")?.classList.remove("hidden");
+          }
+          tryPlay();
+        };
+      }
+      if (hasVideo) {
         const pip = $("nl-pip-video");
         if (pip) {
           pip.srcObject = remoteStream;
@@ -660,17 +700,29 @@
         } catch (_) {}
       }
     });
+    const ansCbChg = ansRef.on("child_changed", async (snap) => {
+      const peerUid = snap.key;
+      const ans = snap.val();
+      const pc = peers[peerUid];
+      if (pc && ans?.sdp && pc.signalingState === "have-local-offer") {
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(ans));
+          await flushPendingCandidates(peerUid, pc);
+        } catch (_) {}
+      }
+    });
     signalUnsubs.push(() => ansRef.off("child_added", ansCb));
+    signalUnsubs.push(() => ansRef.off("child_changed", ansCbChg));
 
-    // Listen for mesh offers sent to me (e.g., when a 3rd participant joins/connects)
+    // Listen for initial AND renegotiation offers (e.g. when remote peer turns video ON mid-call!)
     const offerRef = db.ref(`calls/${callId}/offers/${myUid}`);
-    const offerCb = offerRef.on("child_added", async (snap) => {
+    const handleIncomingOffer = async (snap) => {
       const peerUid = snap.key;
       const offer = snap.val();
       if (!offer?.sdp || !peerUid || peerUid === myUid) return;
-      if (peers[peerUid] && peers[peerUid].remoteDescription) return;
       try {
         const pc = peers[peerUid] || createPeerConnection(peerUid);
+        if (pc.remoteDescription && pc.remoteDescription.sdp === offer.sdp) return;
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
         await flushPendingCandidates(peerUid, pc);
         const answer = await pc.createAnswer();
@@ -678,10 +730,14 @@
         await db.ref(`calls/${callId}/answers/${peerUid}/${myUid}`).set({
           type: answer.type,
           sdp: answer.sdp,
+          ts: Date.now(),
         });
       } catch (_) {}
-    });
-    signalUnsubs.push(() => offerRef.off("child_added", offerCb));
+    };
+    const offerCbAdd = offerRef.on("child_added", handleIncomingOffer);
+    const offerCbChg = offerRef.on("child_changed", handleIncomingOffer);
+    signalUnsubs.push(() => offerRef.off("child_added", offerCbAdd));
+    signalUnsubs.push(() => offerRef.off("child_changed", offerCbChg));
 
     // Listen for ICE candidates sent to me (with queue before remoteDescription!)
     const candRef = db.ref(`calls/${callId}/candidates/${myUid}`);
@@ -1331,9 +1387,56 @@
       $("nl-call-mute-btn")?.classList.toggle("active", isMuted);
     });
 
-    $("nl-call-cam-btn")?.addEventListener("click", () => {
+    $("nl-call-cam-btn")?.addEventListener("click", async () => {
+      const existingVidTracks = [
+        ...(localRawStream?.getVideoTracks() || []),
+        ...(localProcessedStream?.getVideoTracks() || []),
+      ];
+      if (!existingVidTracks.length) {
+        // Dynamically enable camera & renegotiate with all active peers!
+        try {
+          const camStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: currentFacingMode || "user", width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false,
+          });
+          const vTrack = camStream.getVideoTracks()[0];
+          if (vTrack) {
+            if (localRawStream) localRawStream.addTrack(vTrack);
+            else localRawStream = camStream;
+            activeCallType = "video";
+            isCameraOff = false;
+            $("nl-call-video-stage")?.classList.remove("hidden");
+            $("nl-video-filters-bar")?.classList.remove("hidden");
+            $("nl-call-flip-btn")?.classList.remove("hidden");
+            const localVid = $("nl-call-local-video");
+            if (localVid) { localVid.srcObject = localRawStream; localVid.play?.().catch(() => {}); }
+            const db = getDb();
+            const myUid = getMyUid();
+            for (const [peerUid, pc] of Object.entries(peers)) {
+              try {
+                const vSender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
+                if (vSender) await vSender.replaceTrack(vTrack);
+                else pc.addTrack(vTrack, localRawStream);
+                if (db && activeCallId && myUid) {
+                  const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
+                  await pc.setLocalDescription(offer);
+                  await db.ref(`calls/${activeCallId}/offers/${peerUid}/${myUid}`).set({
+                    type: offer.type,
+                    sdp: offer.sdp,
+                    ts: Date.now(),
+                  });
+                }
+              } catch (_) {}
+            }
+            $("nl-call-cam-btn")?.classList.remove("active");
+          }
+        } catch (_) {
+          window.LuminaToast?.("Could not turn on camera — check camera permission.");
+        }
+        return;
+      }
       isCameraOff = !isCameraOff;
-      [localRawStream, localProcessedStream].forEach((s) => s?.getVideoTracks().forEach((t) => { t.enabled = !isCameraOff; }));
+      existingVidTracks.forEach((t) => { t.enabled = !isCameraOff; });
       $("nl-call-cam-btn")?.classList.toggle("active", isCameraOff);
     });
 

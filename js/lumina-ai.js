@@ -472,7 +472,26 @@ Rules:
   }
 
   async function callAiPhoto(prompt, refImageObj = null) {
-    // Step 1: 1-2s accurate English prompt (Sinhala/Singlish + Reference Photo Vision)
+    // Step 0 (Reference Photo Uploaded): Try REAL pixel-preserving photo edit FIRST (Qwen-Image-Edit / FLUX Kontext / Gemini)!
+    if (refImageObj?.base64) {
+      try {
+        const editRes = await fetchWithTimeout(`${API_BASE}/api/ai/edit-image`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt,
+            referenceImageBase64: refImageObj.base64,
+            referenceImageMime: refImageObj.mime || "image/jpeg",
+          }),
+        }, 32000);
+        if (editRes.ok) {
+          const editData = await editRes.json();
+          if (editData?.imageUrl) return editData;
+        }
+      } catch (_) {}
+    }
+
+    // Step 1: 1-2s accurate English prompt (Sinhala/Singlish + Groq Llama-4-Scout / Gemini Vision!)
     const enPrompt = await enhanceVisualPrompt(prompt, refImageObj);
 
     // Step 2: 3-6s Direct User-IP HD Image (ZERO Render shared-IP 402!) + Canvas Wavely Logo ONLY
@@ -1496,13 +1515,14 @@ Rules:
         <button type="button" class="wai-top-btn" id="wai-new-chat-btn" title="New Chat"><i class="fa-solid fa-plus"></i></button>
       </div>
 
-      <div class="wai-modes-bar" id="wai-modes-bar">
-        <button type="button" class="wai-mode-pill active" data-wai-mode="fast"><i class="fa-solid fa-bolt"></i> Chat</button>
-        <button type="button" class="wai-mode-pill" data-wai-mode="pro"><i class="fa-solid fa-sparkles"></i> Pro</button>
-        <button type="button" class="wai-mode-pill" data-wai-mode="photo"><i class="fa-solid fa-image"></i> Photo</button>
-        <button type="button" class="wai-mode-pill" data-wai-mode="video"><i class="fa-solid fa-film"></i> Video</button>
-        <button type="button" class="wai-mode-pill" data-wai-mode="code"><i class="fa-solid fa-file-zipper"></i> Code ZIP</button>
-        <span class="wai-quota-chip" id="wai-quota-badge">∞</span>
+      <div class="wai-modes-bar" id="wai-modes-bar" style="gap:5px;padding:6px 10px;">
+        <button type="button" class="wai-mode-pill active" data-wai-mode="fast" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-bolt"></i> Chat</button>
+        <button type="button" class="wai-mode-pill" data-wai-mode="pro" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-sparkles"></i> Pro</button>
+        <button type="button" class="wai-mode-pill" data-wai-mode="photo" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-image"></i> Photo</button>
+        <button type="button" class="wai-mode-pill" data-wai-mode="video" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-film"></i> Video</button>
+        <button type="button" class="wai-mode-pill" data-wai-mode="code" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-file-zipper"></i> ZIP</button>
+        <button type="button" class="wai-mode-pill" id="wai-ui-colors-btn" title="Change Wavely UI Colors" style="padding:5px 10px;font-size:0.74rem;border-color:var(--accent);color:var(--accent);"><i class="fa-solid fa-palette"></i> Colors</button>
+        <span class="wai-quota-chip" id="wai-quota-badge" style="font-size:0.7rem;padding:3px 7px;">∞</span>
       </div>
 
       <div class="wai-messages" id="wai-messages"></div>
@@ -1556,6 +1576,7 @@ Rules:
     inputEl = overlayEl.querySelector("#wai-input");
 
     overlayEl.querySelector("#lai-back-lumina").onclick = close;
+    overlayEl.querySelector("#wai-ui-colors-btn").onclick = () => window.WavelyOpenColorPicker?.();
     overlayEl.querySelector("#wai-new-chat-btn").onclick = () => {
       const modeNames = { fast: "New Chat", pro: "New Pro Chat", photo: "New Photo Session", video: "New Video Session", code: "New Code ZIP" };
       const s = { id: `wai_${activeMode}_${Date.now()}`, mode: activeMode, title: modeNames[activeMode] || "New Chat", messages: [], ts: Date.now() };
@@ -1616,7 +1637,12 @@ Rules:
     overlayEl.querySelector("#wai-live-end-btn").onclick = closeLiveVoiceMode;
     overlayEl.querySelector("#wai-live-orb").onclick = () => {
       if (!liveSessionActive) return;
+      clearTimeout(liveSpeakTimer);
       try { window.speechSynthesis?.cancel(); } catch (_) {}
+      if (liveMediaRecorder && liveMediaRecorder.state === "recording") {
+        stopLiveMediaRecorder(false);
+        return;
+      }
       startLiveListening();
     };
     overlayEl.querySelector("#wai-live-mic-toggle").onclick = () => {
@@ -1706,7 +1732,28 @@ Rules:
     if (cap && captionText !== null) cap.textContent = captionText;
   }
 
+  let liveMediaRecorder = null;
+  let liveMediaStream = null;
+  let liveAudioChunks = [];
+  let liveUsingRecorder = false;
+  let liveSpeakTimer = null;
+
+  function stopLiveMediaRecorder(discard = false) {
+    try {
+      if (liveMediaRecorder && liveMediaRecorder.state !== "inactive") {
+        if (discard) liveMediaRecorder.onstop = null;
+        liveMediaRecorder.stop();
+      }
+    } catch (_) {}
+    liveMediaRecorder = null;
+    if (discard && liveMediaStream) {
+      try { liveMediaStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+      liveMediaStream = null;
+    }
+  }
+
   function speakLiveText(text, onDone) {
+    clearTimeout(liveSpeakTimer);
     if (!("speechSynthesis" in window)) {
       onDone?.();
       return;
@@ -1714,34 +1761,121 @@ Rules:
     try { window.speechSynthesis.cancel(); } catch (_) {}
     const clean = String(text || "").replace(/[*_`#>\[\]()]/g, "").replace(/https?:\/\/\S+/g, "").trim();
     if (!clean) { onDone?.(); return; }
-    const utt = new SpeechSynthesisUtterance(clean);
+    let finished = false;
+    const finishOnce = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(liveSpeakTimer);
+      onDone?.();
+    };
+    const utt = new SpeechSynthesisUtterance(clean.slice(0, 600));
     const hasSinhala = /[඀-෿]/.test(clean);
     utt.lang = hasSinhala ? "si-LK" : liveLang;
     utt.rate = 1.02;
     const voices = window.speechSynthesis.getVoices?.() || [];
-    const match = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(hasSinhala ? "si" : "en"));
+    const match = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(hasSinhala ? "si" : "en"))
+      || voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("en"));
     if (match) utt.voice = match;
-    utt.onend = () => onDone?.();
-    utt.onerror = () => onDone?.();
-    setLiveUI("speaking", hasSinhala ? "Wavely AI කතා කරනවා..." : "Wavely AI is speaking...");
-    window.speechSynthesis.speak(utt);
+    utt.onend = finishOnce;
+    utt.onerror = finishOnce;
+    setLiveUI("speaking", hasSinhala ? "Wavely AI කතා කරනවා... (නවත්වන්න Orb එක ඔබන්න)" : "Wavely AI is speaking... (Tap orb to interrupt)");
+    liveSpeakTimer = setTimeout(finishOnce, Math.min(24000, Math.max(4500, clean.length * 85)));
+    try { window.speechSynthesis.speak(utt); } catch (_) { finishOnce(); }
   }
 
-  function startLiveListening() {
+  async function processLiveSpokenText(spoken) {
+    if (!liveSessionActive || !spoken) {
+      if (liveSessionActive) startLiveListening();
+      return;
+    }
+    setLiveUI("thinking", liveLang === "si-LK" ? "Wavely AI හිතනවා..." : "Wavely AI is thinking...", `You: "${spoken}"`);
+    try {
+      const sess = getActiveSession("fast");
+      const hist = sess.messages.slice(-8).map((m) => ({ role: m.role, content: m.content || "" }));
+      const res = await callAiChat(spoken, "fast", hist);
+      if (!liveSessionActive) return;
+      const reply = res?.reply || "සමාවෙන්න, ආයෙත් කියන්නකෝ!";
+      sess.messages.push({ role: "user", content: spoken, ts: Date.now() });
+      sess.messages.push({ role: "assistant", content: reply, ts: Date.now() });
+      saveSessions();
+      renderMessages();
+      setLiveUI("speaking", liveLang === "si-LK" ? "Wavely AI කතා කරනවා..." : "Speaking...", reply);
+      speakLiveText(reply, () => {
+        if (liveSessionActive) startLiveListening();
+      });
+    } catch (_) {
+      if (!liveSessionActive) return;
+      setLiveUI("", "Connection busy — tap orb to speak again");
+    }
+  }
+
+  async function startWhisperLiveTurn() {
+    if (!liveSessionActive) return;
+    liveUsingRecorder = true;
+    try {
+      if (!liveMediaStream || !liveMediaStream.active) {
+        liveMediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+      liveAudioChunks = [];
+      const mimeType = MediaRecorder.isTypeSupported?.("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : (MediaRecorder.isTypeSupported?.("audio/mp4") ? "audio/mp4" : "");
+      const rec = mimeType ? new MediaRecorder(liveMediaStream, { mimeType }) : new MediaRecorder(liveMediaStream);
+      liveMediaRecorder = rec;
+      rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) liveAudioChunks.push(ev.data); };
+      rec.onstop = async () => {
+        if (!liveSessionActive) return;
+        const blob = new Blob(liveAudioChunks, { type: rec.mimeType || "audio/webm" });
+        liveAudioChunks = [];
+        if (blob.size < 1200) {
+          setLiveUI("", liveLang === "si-LK" ? "කතා කරන්න Orb එක ඔබන්න 🎙️" : "Tap the orb to speak 🎙️");
+          return;
+        }
+        setLiveUI("thinking", liveLang === "si-LK" ? "ඔයාගේ කටහඬ අඳුනගන්නවා..." : "Understanding your voice...");
+        try {
+          const b64 = await new Promise((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => resolve(String(r.result || ""));
+            r.onerror = reject;
+            r.readAsDataURL(blob);
+          });
+          const resp = await fetchWithTimeout(`${API_BASE}/api/ai/transcribe`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ audioBase64: b64, mimeType: blob.type || "audio/webm", language: liveLang.startsWith("si") ? "si" : "en" }),
+          }, 18000);
+          if (!resp.ok) throw new Error("transcribe error");
+          const data = await resp.json();
+          const txt = String(data?.text || "").trim();
+          if (txt) await processLiveSpokenText(txt);
+          else setLiveUI("", liveLang === "si-LK" ? "පැහැදිලි නෑ — ආයෙත් Orb එක ඔබලා කතා කරන්න 🎙️" : "Didn't catch that — tap orb to speak 🎙️");
+        } catch (_) {
+          setLiveUI("", liveLang === "si-LK" ? "ආයෙත් Orb එක ඔබලා කතා කරන්න 🎙️" : "Tap orb to speak again 🎙️");
+        }
+      };
+      rec.start();
+      setLiveUI("listening", liveLang === "si-LK" ? "අහගෙන ඉන්නවා... ඉවර උනාම Orb එක ඔබන්න 🎙️" : "Listening... Tap orb when done 🎙️");
+    } catch (_) {
+      setLiveUI("", "Mic permission needed", "කරුණාකර Browser / Phone Settings වලින් Microphone permission allow කරන්න.");
+    }
+  }
+
+  function startLiveListening(forceLang = null) {
     if (!liveSessionActive) return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      setLiveUI("", "Browser Voice Not Supported", "මේ browser එකේ Live Voice support නැහැ. Chrome හෝ Safari භාවිතා කරන්න.");
+    if (!SR || liveUsingRecorder) {
+      startWhisperLiveTurn();
       return;
     }
     try { liveRecognition?.stop(); } catch (_) {}
     const rec = new SR();
     liveRecognition = rec;
-    rec.lang = liveLang;
+    rec.lang = forceLang || liveLang;
     rec.interimResults = true;
     rec.continuous = false;
 
     let finalTranscript = "";
+    let fellBack = false;
     setLiveUI("listening", liveLang === "si-LK" ? "අහගෙන ඉන්නවා... කතා කරන්න 🎙️" : "Listening... Speak now 🎙️");
 
     rec.onresult = (e) => {
@@ -1755,45 +1889,50 @@ Rules:
     };
 
     rec.onend = async () => {
-      if (!liveSessionActive) return;
+      if (!liveSessionActive || fellBack) return;
       const spoken = finalTranscript.trim();
       if (!spoken) {
-        setTimeout(() => { if (liveSessionActive) startLiveListening(); }, 350);
+        setLiveUI("", liveLang === "si-LK" ? "කතා කරන්න Orb එක ඔබන්න 🎙️" : "Tap orb to speak 🎙️");
         return;
       }
-      setLiveUI("thinking", liveLang === "si-LK" ? "Wavely AI හිතනවා..." : "Wavely AI is thinking...", `You: "${spoken}"`);
-      try {
-        const sess = getActiveSession("fast");
-        const hist = sess.messages.slice(-8).map((m) => ({ role: m.role, content: m.content || "" }));
-        const res = await callAiChat(spoken, "fast", hist);
-        if (!liveSessionActive) return;
-        const reply = res?.reply || "සමාවෙන්න, ආයෙත් කියන්නකෝ!";
-        sess.messages.push({ role: "user", content: spoken, ts: Date.now() });
-        sess.messages.push({ role: "assistant", content: reply, ts: Date.now() });
-        saveSessions();
-        setLiveUI("speaking", liveLang === "si-LK" ? "Wavely AI කතා කරනවා..." : "Speaking...", reply);
-        speakLiveText(reply, () => {
-          if (liveSessionActive) startLiveListening();
-        });
-      } catch (_) {
-        if (!liveSessionActive) return;
-        setLiveUI("", "Connection busy — retrying...");
-        setTimeout(() => { if (liveSessionActive) startLiveListening(); }, 900);
-      }
+      await processLiveSpokenText(spoken);
     };
 
-    rec.onerror = () => {
-      if (liveSessionActive) {
-        setTimeout(() => { if (liveSessionActive) startLiveListening(); }, 700);
+    rec.onerror = (ev) => {
+      if (!liveSessionActive) return;
+      const err = ev?.error || "";
+      if (err === "language-not-supported" || err === "service-not-allowed" || err === "network") {
+        fellBack = true;
+        startWhisperLiveTurn();
+        return;
       }
+      if (err === "not-allowed") {
+        fellBack = true;
+        setLiveUI("", "Mic permission blocked", "කරුණාකර Microphone permission allow කරන්න.");
+        return;
+      }
+      setLiveUI("", liveLang === "si-LK" ? "කතා කරන්න Orb එක ඔබන්න 🎙️" : "Tap orb to speak 🎙️");
     };
 
-    try { rec.start(); } catch (_) {}
+    try {
+      rec.start();
+    } catch (_) {
+      startWhisperLiveTurn();
+    }
   }
 
   function openLiveVoiceMode() {
     liveSessionActive = true;
+    liveUsingRecorder = false;
     liveLang = voiceLang || "si-LK";
+    try {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const prime = new SpeechSynthesisUtterance(" ");
+        prime.volume = 0;
+        window.speechSynthesis.speak(prime);
+      }
+    } catch (_) {}
     const langBtn = overlayEl?.querySelector("#wai-live-lang-btn");
     if (langBtn) langBtn.textContent = liveLang === "si-LK" ? "සිංහල" : "English";
     overlayEl?.querySelector("#wai-live-overlay")?.classList.add("open");
@@ -1802,7 +1941,9 @@ Rules:
 
   function closeLiveVoiceMode() {
     liveSessionActive = false;
+    clearTimeout(liveSpeakTimer);
     try { liveRecognition?.stop(); } catch (_) {}
+    stopLiveMediaRecorder(true);
     try { window.speechSynthesis?.cancel(); } catch (_) {}
     overlayEl?.querySelector("#wai-live-overlay")?.classList.remove("open");
     renderMessages();
