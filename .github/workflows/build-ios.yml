@@ -1,0 +1,100 @@
+name: Build Wavely v5.9 iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Prepare web assets
+        run: |
+          rm -rf www
+          mkdir -p www
+          cp index.html manifest.json firebase-messaging-sw.js www/
+          cp -r css js assets www/
+
+      - name: Initialize Capacitor iOS project
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6
+          cat > capacitor.config.json << 'EOF'
+          {
+            "appId": "com.wavely.chat",
+            "appName": "Wavely",
+            "webDir": "www",
+            "bundledWebRuntime": false,
+            "ios": {
+              "contentInset": "never",
+              "backgroundColor": "#070b14",
+              "allowsLinkPreview": false
+            }
+          }
+          EOF
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Configure Info.plist permissions & full-screen
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :NSCameraUsageDescription" "$PLIST" 2>/dev/null  true
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Wavely needs camera access for video calls and media." "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSMicrophoneUsageDescription" "$PLIST" 2>/dev/null  true
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string Wavely needs microphone access for voice calls, voice messages, and Wavely AI Live Talk." "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSPhotoLibraryUsageDescription" "$PLIST" 2>/dev/null  true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string Wavely needs photo library access to share photos and videos." "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :NSPhotoLibraryAddUsageDescription" "$PLIST" 2>/dev/null  true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryAddUsageDescription string Wavely needs permission to save photos and videos." "$PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :UIViewControllerBasedStatusBarAppearance" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool false" "$PLIST"
+
+      - name: Set Wavely iOS app icon
+        run: |
+          ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          mkdir -p "$ICON_DIR"
+          cp assets/icon-512.png "$ICON_DIR/AppIcon-512@2x.png"
+          cat > "$ICON_DIR/Contents.json" << 'EOF'
+          {
+            "images": [
+              {
+                "filename": "AppIcon-512@2x.png",
+                "idiom": "universal",
+                "platform": "ios",
+                "size": "1024x1024"
+              }
+            ],
+            "info": {
+              "author": "xcode",
+              "version": 1
+            }
+          }
+          EOF
+
+      - name: Build unsigned iOS app
+        working-directory: ios/App
+        run: |
+          if [ -d "App.xcworkspace" ]; then
+            xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
+          else
+            xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
+          fi
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -r ios/App/build/Build/Products/Release-iphoneos/App.app Payload/App.app
+          zip -qr Wavely-v5.9-unsigned.ipa Payload
+
+      - name: Upload Wavely IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wavely-v5.9-IPA
+          path: Wavely-v5.9-unsigned.ipa
