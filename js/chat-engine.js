@@ -1981,6 +1981,9 @@ window.LuminaChat = (() => {
     });
     document.querySelectorAll("[data-chat-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        document.getElementById("chat-archived-glass-btn")?.classList.remove("active");
+        const archLbl = document.getElementById("chat-archived-btn-label");
+        if (archLbl) archLbl.textContent = "Archived";
         document.querySelectorAll("[data-chat-filter]").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         currentFilter = (btn.dataset.chatFilter || "all").trim().toLowerCase();
@@ -2180,9 +2183,58 @@ window.LuminaChat = (() => {
       window.LuminaBindPullDownSearch(
         document.getElementById("chat-list-container"),
         document.getElementById("chat-pulldown-search"),
-        document.getElementById("chat-search-input")
+        document.getElementById("chat-search-input"),
+        document.getElementById("chat-pulldown-archived")
       );
     }
+    document.getElementById("chat-archived-glass-btn")?.addEventListener("click", () => {
+      const btn = document.getElementById("chat-archived-glass-btn");
+      const label = document.getElementById("chat-archived-btn-label");
+      if (currentFilter === "archived") {
+        currentFilter = "all";
+        btn?.classList.remove("active");
+        if (label) label.textContent = "Archived";
+        document.querySelectorAll("[data-chat-filter]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.chatFilter === "all");
+        });
+      } else {
+        currentFilter = "archived";
+        btn?.classList.add("active");
+        if (label) label.textContent = "Back to Messages";
+        document.querySelectorAll("[data-chat-filter]").forEach((b) => b.classList.remove("active"));
+      }
+      renderChatList();
+    });
+    document.getElementById("ri-remove-dp-btn")?.addEventListener("click", async () => {
+      if (!editingRoomId || !rooms[editingRoomId]) return;
+      if (!isRoomAdmin(rooms[editingRoomId], window.LuminaFirebase.profile)) {
+        window.LuminaToast?.("Only Admins can remove the profile photo.");
+        return;
+      }
+      const defaultDp = "./assets/wavely-logo.png";
+      rooms[editingRoomId].dp = defaultDp;
+      if (document.getElementById("ri-dp")) document.getElementById("ri-dp").src = defaultDp;
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`rooms/${editingRoomId}`).update({ dp: defaultDp }).catch(() => {});
+      }
+      refreshActiveRoomHeader();
+      renderChatList();
+      window.LuminaToast?.("Profile photo reset to default!");
+    });
+    document.getElementById("ri-remove-cover-btn")?.addEventListener("click", async () => {
+      if (!editingRoomId || !rooms[editingRoomId]) return;
+      if (!isRoomAdmin(rooms[editingRoomId], window.LuminaFirebase.profile)) {
+        window.LuminaToast?.("Only Admins can remove the cover photo.");
+        return;
+      }
+      rooms[editingRoomId].cover = "";
+      if (document.getElementById("ri-cover")) document.getElementById("ri-cover").src = "";
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`rooms/${editingRoomId}`).update({ cover: "" }).catch(() => {});
+      }
+      refreshActiveRoomHeader();
+      window.LuminaToast?.("Cover photo removed!");
+    });
     document.getElementById("nc-new-group-btn")?.addEventListener("click", () => {
       document.getElementById("new-chat-modal").classList.add("hidden");
       window.WavelyOpenCreateRoom?.("group");
@@ -2469,9 +2521,12 @@ window.LuminaChat = (() => {
 
   function saveFavoriteSticker(url, type = "image") {
     if (!url) return;
+    const isSnd = String(type || "").toLowerCase() === "video" || String(type || "").toLowerCase() === "audio";
+    window.__wavelyStickerSubTab = isSnd ? "sound" : "normal";
+    window.__wavelyRecordRecentSticker?.(url, type);
     if (!favoriteStickers.some((s) => s.url === url)) {
       favoriteStickers.unshift({ id: "stk_" + Date.now(), url, type });
-      favoriteStickers = favoriteStickers.slice(0, 40);
+      favoriteStickers = favoriteStickers.slice(0, 80);
       persistFavoriteStickers();
       window.LuminaToast?.("Added to Favorite Stickers!");
     } else {
@@ -2677,6 +2732,44 @@ window.LuminaChat = (() => {
     if (activeStickerTab === "favorites") {
       grid.classList.remove("tg-emoji-mode");
       grid.classList.add("fav-mode");
+
+      if (!window.__wavelyStickerSubTab) window.__wavelyStickerSubTab = "sound";
+      const subTab = window.__wavelyStickerSubTab; // "sound" | "normal"
+
+      const isSoundSticker = (st) => {
+        const t = String(st?.type || "").toLowerCase();
+        const u = String(st?.url || "").toLowerCase();
+        return t === "video" || t === "audio" || u.endsWith(".mp4") || u.endsWith(".webm") || u.endsWith(".mov") || u.startsWith("data:video/");
+      };
+
+      const readRecentStickers = () => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(lsKey("wavely_recent_stickers_v54")) || "{}");
+          return {
+            sound: Array.isArray(parsed.sound) ? parsed.sound : [],
+            normal: Array.isArray(parsed.normal) ? parsed.normal : [],
+          };
+        } catch (_) {
+          return { sound: [], normal: [] };
+        }
+      };
+      const recordRecentSticker = (url, type, packId = "", packName = "") => {
+        if (!url) return;
+        const bucket = isSoundSticker({ url, type }) ? "sound" : "normal";
+        const store = readRecentStickers();
+        store[bucket] = [{ url, type: type || (bucket === "sound" ? "video" : "image"), packId, packName }, ...store[bucket].filter((x) => x && x.url !== url)].slice(0, 15);
+        try { localStorage.setItem(lsKey("wavely_recent_stickers_v54"), JSON.stringify(store)); } catch (_) {}
+      };
+      window.__wavelyRecordRecentSticker = recordRecentSticker;
+
+      const allIndexed = (favoriteStickers || []).map((s, idx) => ({ ...s, idx })).filter((s) => s && s.url);
+      const soundStickers = allIndexed.filter(isSoundSticker);
+      const normalStickers = allIndexed.filter((s) => !isSoundSticker(s));
+
+      const recentStore = readRecentStickers();
+      const recentList = (subTab === "sound" ? recentStore.sound : recentStore.normal).slice(0, 15);
+      const recentUrls = new Set(recentList.map((x) => x.url));
+
       const savedPackIds = (() => {
         try { return JSON.parse(localStorage.getItem("wavely_saved_packs_v1") || '["duck","buddy_bear"]'); }
         catch { return ["duck", "buddy_bear"]; }
@@ -2690,65 +2783,106 @@ window.LuminaChat = (() => {
         }
         return uniq;
       };
-
       const WAVELY_CHAR_PACKS = window.WavelyGetCharacterStickerPacks ? window.WavelyGetCharacterStickerPacks() : [];
       const savedPacks = WAVELY_CHAR_PACKS.filter((p) => savedPackIds.includes(p.id));
       const storePacks = WAVELY_CHAR_PACKS.filter((p) => !savedPackIds.includes(p.id));
 
-      if (soundStickers.length) {
-        sectionsHtml.push(`
-          <div class="sticker-fav-section">
-            <div class="sticker-section-label"><i class="fa-solid fa-volume-high" style="color:var(--accent);"></i> Sound Stickers (${soundStickers.length})</div>
-            <div class="sticker-section-grid">
-              ${soundStickers.map((s) => `
-                <button type="button" class="sticker-fav-item" data-fav-idx="${s.idx}" title="Tap to send • Hold to remove">
-                  <video data-blob-video="${s.url}" muted loop autoplay playsinline webkit-playsinline preload="auto"></video>
-                </button>
-              `).join("")}
-            </div>
-          </div>
-        `);
-      }
-      if (photoStickers.length) {
-        sectionsHtml.push(`
-          <div class="sticker-fav-section">
-            <div class="sticker-section-label"><i class="fa-regular fa-star" style="color:#fbbf24;"></i> Favorite Stickers (${photoStickers.length})</div>
-            <div class="sticker-section-grid">
-              ${photoStickers.map((s) => `
-                <button type="button" class="sticker-fav-item" data-fav-idx="${s.idx}" title="Tap to send • Hold to remove">
-                  <img src="${s.url}" alt="Sticker" />
-                </button>
-              `).join("")}
-            </div>
-          </div>
-        `);
-      }
-
-      const renderPackCard = (pack, isAdded) => `
-        <div class="tg-stk-pack-card" data-pack-card="${pack.id}">
-          <div class="tg-stk-pack-head">
-            <div>
-              <div class="tg-stk-pack-title">${escapeHtml(pack.title)}</div>
-              <div class="tg-stk-pack-sub">${pack.items.length} stickers</div>
-            </div>
-            <button type="button" class="tg-stk-add-btn ${isAdded ? "added" : ""}" data-toggle-pack="${pack.id}">
-              ${isAdded ? '<i class="fa-solid fa-check"></i> ADDED' : 'ADD'}
-            </button>
-          </div>
-          <div class="tg-stk-char-grid">
-            ${pack.items.map((url, sIdx) => `
-              <button type="button" class="tg-stk-char-btn" data-char-pack="${pack.id}" data-char-idx="${sIdx}" title="Tap to send">
-                <img src="${url}" alt="${escapeHtml(pack.title)}" />
-              </button>
-            `).join("")}
-          </div>
+      const sectionsHtml = [];
+      sectionsHtml.push(`
+        <div class="wavely-stk-subtabs">
+          <button type="button" class="wavely-stk-subtab ${subTab === "sound" ? "active" : ""}" data-stk-subtab="sound">
+            <i class="fa-solid fa-volume-high"></i> Sound Stickers (${soundStickers.length})
+          </button>
+          <button type="button" class="wavely-stk-subtab ${subTab === "normal" ? "active" : ""}" data-stk-subtab="normal">
+            <i class="fa-regular fa-note-sticky"></i> Normal Stickers (${normalStickers.length})
+          </button>
         </div>
+      `);
+
+      const renderStickerBtn = (st, isSound, favIdx = -1) => `
+        <button type="button" class="sticker-fav-item" data-stk-send-url="${escapeHtml(st.url)}" data-stk-send-type="${isSound ? "video" : "image"}" ${favIdx >= 0 ? `data-fav-idx="${favIdx}"` : ""} title="Tap to send • Hold to remove">
+          ${isSound
+            ? `<video data-blob-video="${st.url}" muted loop autoplay playsinline webkit-playsinline preload="auto"></video>`
+            : `<img src="${st.url}" alt="Sticker" loading="lazy" />`}
+        </button>
       `;
 
-      savedPacks.forEach((p) => sectionsHtml.push(renderPackCard(p, true)));
-      storePacks.forEach((p) => sectionsHtml.push(renderPackCard(p, false)));
+      if (recentList.length) {
+        sectionsHtml.push(`
+          <div class="sticker-fav-section">
+            <div class="sticker-section-label"><i class="fa-regular fa-clock" style="color:var(--accent);"></i> Recently Used (${recentList.length}/15)</div>
+            <div class="sticker-section-grid">
+              ${recentList.map((r) => {
+                const matchIdx = favoriteStickers.findIndex((f) => f && f.url === r.url);
+                return renderStickerBtn(r, subTab === "sound", matchIdx);
+              }).join("")}
+            </div>
+          </div>
+        `);
+      }
+
+      if (subTab === "sound") {
+        const restSound = soundStickers.filter((s) => !recentUrls.has(s.url));
+        const listToShow = recentList.length ? restSound : soundStickers;
+        if (listToShow.length) {
+          sectionsHtml.push(`
+            <div class="sticker-fav-section">
+              <div class="sticker-section-label"><i class="fa-solid fa-volume-high" style="color:var(--accent);"></i> All Sound Stickers (${soundStickers.length})</div>
+              <div class="sticker-section-grid">
+                ${listToShow.map((s) => renderStickerBtn(s, true, s.idx)).join("")}
+              </div>
+            </div>
+          `);
+        } else if (!recentList.length) {
+          sectionsHtml.push(`<div class="wavely-stk-empty"><i class="fa-solid fa-volume-high" style="font-size:1.6rem;opacity:0.5;margin-bottom:8px;display:block;"></i>No Sound Stickers yet.<br/>Tap <strong>+ Photo / Video</strong> above and pick a short video to create one!</div>`);
+        }
+      } else {
+        const restNormal = normalStickers.filter((s) => !recentUrls.has(s.url));
+        const listToShow = recentList.length ? restNormal : normalStickers;
+        if (listToShow.length) {
+          sectionsHtml.push(`
+            <div class="sticker-fav-section">
+              <div class="sticker-section-label"><i class="fa-regular fa-star" style="color:#fbbf24;"></i> Saved Normal Stickers (${normalStickers.length})</div>
+              <div class="sticker-section-grid">
+                ${listToShow.map((s) => renderStickerBtn(s, false, s.idx)).join("")}
+              </div>
+            </div>
+          `);
+        }
+        const renderPackCard = (pack, isAdded) => `
+          <div class="tg-stk-pack-card" data-pack-card="${pack.id}">
+            <div class="tg-stk-pack-head">
+              <div>
+                <div class="tg-stk-pack-title">${escapeHtml(pack.title)}</div>
+                <div class="tg-stk-pack-sub">${pack.items.length} stickers</div>
+              </div>
+              <button type="button" class="tg-stk-add-btn ${isAdded ? "added" : ""}" data-toggle-pack="${pack.id}">
+                ${isAdded ? '<i class="fa-solid fa-check"></i> ADDED' : 'ADD'}
+              </button>
+            </div>
+            <div class="tg-stk-char-grid">
+              ${pack.items.map((url, sIdx) => `
+                <button type="button" class="tg-stk-char-btn" data-char-pack="${pack.id}" data-char-idx="${sIdx}" title="Tap to send">
+                  <img src="${url}" alt="${escapeHtml(pack.title)}" loading="lazy" />
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        `;
+        savedPacks.forEach((p) => sectionsHtml.push(renderPackCard(p, true)));
+        storePacks.forEach((p) => sectionsHtml.push(renderPackCard(p, false)));
+      }
 
       grid.innerHTML = sectionsHtml.join("");
+
+      grid.querySelectorAll("[data-stk-subtab]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          window.__wavelyStickerSubTab = btn.dataset.stkSubtab;
+          renderStickerGrid();
+          grid.scrollTop = 0;
+        });
+      });
 
       grid.querySelectorAll("[data-toggle-pack]").forEach((btn) => {
         btn.addEventListener("click", (e) => {
@@ -2772,6 +2906,7 @@ window.LuminaChat = (() => {
           const pack = WAVELY_CHAR_PACKS.find((x) => x.id === btn.dataset.charPack);
           const url = pack?.items?.[Number(btn.dataset.charIdx)];
           if (!url) return;
+          recordRecentSticker(url, "image", pack.id, pack.title);
           document.getElementById("sticker-popover")?.classList.add("hidden");
           clearMyChatActivity("choosing_sticker");
           sendMessage({
@@ -2785,24 +2920,25 @@ window.LuminaChat = (() => {
         });
       });
 
-      grid.querySelectorAll("[data-fav-idx]").forEach((btn) => {
+      grid.querySelectorAll("[data-stk-send-url]").forEach((btn) => {
         let holdTimer = null;
         let longPressed = false;
-        const st = favoriteStickers[Number(btn.dataset.favIdx)];
-        if (!st) return;
+        const url = btn.dataset.stkSendUrl;
+        const stType = btn.dataset.stkSendType || "image";
+        if (!url) return;
 
         btn.addEventListener("touchstart", () => {
           longPressed = false;
           holdTimer = setTimeout(() => {
             longPressed = true;
-            openFavStickerRemoveMenu(st.url);
+            openFavStickerRemoveMenu(url);
           }, 420);
         }, { passive: true });
         btn.addEventListener("touchmove", () => { clearTimeout(holdTimer); }, { passive: true });
         btn.addEventListener("touchend", () => { clearTimeout(holdTimer); });
         btn.addEventListener("contextmenu", (e) => {
           e.preventDefault();
-          openFavStickerRemoveMenu(st.url);
+          openFavStickerRemoveMenu(url);
         });
         btn.addEventListener("click", (e) => {
           if (longPressed) {
@@ -2810,9 +2946,10 @@ window.LuminaChat = (() => {
             longPressed = false;
             return;
           }
+          recordRecentSticker(url, stType);
           document.getElementById("sticker-popover")?.classList.add("hidden");
           clearMyChatActivity("choosing_sticker");
-          sendMessage({ text: "", isSticker: true, stickerUrl: st.url, stickerType: st.type || "image" });
+          sendMessage({ text: "", isSticker: true, stickerUrl: url, stickerType: stType });
         });
       });
       hydrateBlobVideos(grid);
@@ -3682,6 +3819,14 @@ window.LuminaChat = (() => {
     const q = qRaw.toLowerCase();
     const clearBtnEl = document.getElementById("chat-search-clear-btn");
     if (clearBtnEl) clearBtnEl.classList.toggle("hidden", !qRaw);
+    const unreadArchivedChatCount = Object.values(rooms || {}).filter((r) =>
+      r && r.id && !deletedRooms[r.id] && !!archivedRooms[r.id] && getUnreadCount(r.id) > 0
+    ).length;
+    const archBadgeEl = document.getElementById("chat-archived-unread-badge");
+    if (archBadgeEl) {
+      archBadgeEl.textContent = String(unreadArchivedChatCount);
+      archBadgeEl.classList.toggle("hidden", unreadArchivedChatCount <= 0);
+    }
 
     const items = Object.values(rooms || {}).filter((r) => {
       try {

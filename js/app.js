@@ -3032,7 +3032,7 @@ window.LuminaApp = (() => {
 })();
 
   // --- Pull-down-to-reveal Liquid Glass Search Bar ---
-  window.LuminaBindPullDownSearch = function bindPullDownSearch(scrollEl, wrapEl, inputEl) {
+  window.LuminaBindPullDownSearch = function bindPullDownSearch(scrollEl, wrapEl, inputEl, secondWrapEl = null) {
     if (!scrollEl || !wrapEl || wrapEl.dataset.pdBound) return;
     wrapEl.dataset.pdBound = "1";
     let startY = 0;
@@ -3040,13 +3040,19 @@ window.LuminaApp = (() => {
     let wheelAccum = 0;
     let wheelResetTimer = null;
 
-    const show = (focus = false) => {
-      wrapEl.classList.add("revealed");
-      if (focus && inputEl) setTimeout(() => inputEl.focus(), 140);
+    const triggerPullStage = () => {
+      if (!wrapEl.classList.contains("revealed")) {
+        wrapEl.classList.add("revealed");
+      } else if (secondWrapEl && !secondWrapEl.classList.contains("revealed")) {
+        secondWrapEl.classList.add("revealed");
+      }
     };
     const hideIfEmpty = () => {
       if (!inputEl || !inputEl.value.trim()) {
         wrapEl.classList.remove("revealed");
+      }
+      if (secondWrapEl && !secondWrapEl.querySelector(".active")) {
+        secondWrapEl.classList.remove("revealed");
       }
     };
 
@@ -3063,7 +3069,7 @@ window.LuminaApp = (() => {
       if (!tracking || !e.touches?.length) return;
       const dy = e.touches[0].clientY - startY;
       if (dy > 42 && scrollEl.scrollTop <= 2) {
-        show(false);
+        triggerPullStage();
         tracking = false;
       }
     }, { passive: true });
@@ -3074,7 +3080,7 @@ window.LuminaApp = (() => {
       if (scrollEl.scrollTop <= 2 && e.deltaY < -8) {
         wheelAccum += Math.abs(e.deltaY);
         if (wheelAccum >= 32) {
-          show(false);
+          triggerPullStage();
           wheelAccum = 0;
         }
         clearTimeout(wheelResetTimer);
@@ -3085,13 +3091,15 @@ window.LuminaApp = (() => {
     }, { passive: true });
 
     scrollEl.addEventListener("scroll", () => {
-      if (scrollEl.scrollTop > 90 && (!inputEl || !inputEl.value.trim())) {
-        wrapEl.classList.remove("revealed");
+      if (scrollEl.scrollTop > 90) {
+        hideIfEmpty();
       }
     }, { passive: true });
 
     inputEl?.addEventListener("blur", () => {
-      setTimeout(hideIfEmpty, 180);
+      setTimeout(() => {
+        if (!inputEl.value.trim()) wrapEl.classList.remove("revealed");
+      }, 180);
     });
   };
 
@@ -4120,6 +4128,7 @@ document.addEventListener("click", (e) => {
   }
   window.WavelyOpenColorPicker = openWavelyColorPicker;
   window.WavelyApplyUiColor = applyWavelyUiColor;
+  window.WAVELY_UI_COLORS_LIST = WAVELY_UI_COLORS;
 
   function applyReduceAnimations(enabled) {
     document.body.classList.toggle("wavely-reduce-animations", !!enabled);
@@ -4213,4 +4222,47 @@ document.addEventListener("click", (e) => {
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initV53Enhancements);
   else initV53Enhancements();
+})();
+
+// ============================================================
+// WAVELY v5.4 — REMOVE PROFILE PHOTO / COVER RESET HANDLERS
+// ============================================================
+(function () {
+  function bindProfilePhotoResets() {
+    document.getElementById("settings-remove-dp-btn")?.addEventListener("click", async () => {
+      const uid = window.LuminaFirebase?.profile?.uid;
+      const defaultDp = "./assets/wavely-logo.png";
+      const dpPrev = document.getElementById("settings-dp-preview");
+      if (dpPrev) dpPrev.src = defaultDp;
+      const topDp = document.getElementById("top-user-dp");
+      if (topDp) topDp.src = defaultDp;
+      const setDp = document.getElementById("settings-profile-dp");
+      if (setDp) setDp.src = defaultDp;
+      if (window.LuminaFirebase?.profile) window.LuminaFirebase.profile.dp = defaultDp;
+      if (uid && window.LuminaFirebase?.db) {
+        try {
+          await window.LuminaFirebase.db.ref(`users/${uid}`).update({ dp: defaultDp });
+        } catch (_) {}
+      }
+      window.LuminaToast?.("Profile picture reset to default!");
+    });
+
+    document.getElementById("settings-remove-cover-btn")?.addEventListener("click", async () => {
+      const uid = window.LuminaFirebase?.profile?.uid;
+      const covPrev = document.getElementById("settings-cover-preview");
+      if (covPrev) covPrev.src = "";
+      if (window.LuminaFirebase?.profile) window.LuminaFirebase.profile.cover = "";
+      if (uid && window.LuminaFirebase?.db) {
+        try {
+          await window.LuminaFirebase.db.ref(`users/${uid}`).update({ cover: "" });
+        } catch (_) {}
+      }
+      window.LuminaToast?.("Cover photo removed!");
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindProfilePhotoResets);
+  } else {
+    bindProfilePhotoResets();
+  }
 })();

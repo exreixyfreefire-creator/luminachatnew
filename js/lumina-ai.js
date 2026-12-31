@@ -1375,6 +1375,161 @@ Rules:
       padding: calc(env(safe-area-inset-top, 16px) + 18px) 22px calc(env(safe-area-inset-bottom, 20px) + 24px);
     }
     .wai-live-overlay.open { display: flex; }
+    .wai-quick-grid { gap: 8px !important; margin-top: 10px !important; }
+    .wai-quick-card { padding: 10px 10px !important; border-radius: 14px !important; }
+    .wai-quick-card i { font-size: 1.05rem !important; margin-bottom: 4px !important; }
+    .wai-quick-card strong { font-size: 0.8rem !important; }
+    .wai-quick-card span { font-size: 0.68rem !important; }
+    .wai-quick-suggestions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 2px 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .wai-quick-suggestions::-webkit-scrollbar { display: none; }
+    .wai-suggest-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid color-mix(in srgb, var(--accent, #00e5a8) 55%, rgba(255,255,255,0.16));
+      background: linear-gradient(135deg, rgba(255,255,255,0.1), rgba(255,255,255,0.03));
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      color: #f8fafc;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.22);
+      transition: transform 0.15s ease, border-color 0.2s ease;
+    }
+    .wai-suggest-pill:active { transform: scale(0.96); }
+    .wai-suggest-pill i { color: var(--accent, #00e5a8); }
+    .wai-chat-color-card {
+      margin-top: 8px;
+      padding: 12px;
+      border-radius: 16px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .wai-chat-color-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 7px;
+      margin-top: 10px;
+    }
+    .wai-chat-color-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 8px;
+      border-radius: 11px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05);
+      color: #f1f5f9;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: left;
+      transition: transform 0.14s ease, border-color 0.18s ease, background 0.18s ease;
+    }
+    .wai-chat-color-btn.active {
+      border-color: var(--accent, #00e5a8);
+      background: color-mix(in srgb, var(--accent, #00e5a8) 24%, rgba(15,23,42,0.85));
+    }
+    .wai-chat-color-btn:active { transform: scale(0.96); }
+    .wai-chat-color-swatch {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      box-shadow: 0 0 8px rgba(0,0,0,0.35);
+    }
+    .wai-view-app-btn {
+      margin-top: 12px;
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: none;
+      background: var(--accent-grad, linear-gradient(135deg, var(--accent, #00e5a8), var(--accent-2, #0ea5e9)));
+      color: #ffffff;
+      font-size: 0.84rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 6px 18px color-mix(in srgb, var(--accent, #00e5a8) 42%, transparent);
+    }
+    .wai-live-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .wai-live-voice-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.08);
+      color: #f8fafc;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .wai-live-voice-sheet {
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      background: rgba(6, 11, 24, 0.92);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      display: none;
+      flex-direction: column;
+      padding: max(20px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom));
+      overflow-y: auto;
+    }
+    .wai-live-voice-sheet.open { display: flex; }
+    .wai-voice-group-title {
+      font-size: 0.76rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: rgba(203, 213, 225, 0.72);
+      margin: 14px 0 8px;
+    }
+    .wai-voice-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .wai-voice-card {
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05);
+      color: #f8fafc;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      transition: border-color 0.18s ease, background 0.18s ease;
+    }
+    .wai-voice-card.active {
+      border-color: var(--accent, #00e5a8);
+      background: color-mix(in srgb, var(--accent, #00e5a8) 22%, rgba(15,23,42,0.85));
+    }
+    .wai-voice-card strong { font-size: 0.86rem; }
+    .wai-voice-card span { font-size: 0.72rem; color: rgba(203,213,225,0.72); }
     .wai-live-head {
       width: 100%;
       display: flex;
@@ -1521,13 +1676,17 @@ Rules:
         <button type="button" class="wai-mode-pill" data-wai-mode="photo" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-image"></i> Photo</button>
         <button type="button" class="wai-mode-pill" data-wai-mode="video" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-film"></i> Video</button>
         <button type="button" class="wai-mode-pill" data-wai-mode="code" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-file-zipper"></i> ZIP</button>
-        <button type="button" class="wai-mode-pill" id="wai-ui-colors-btn" title="Change Wavely UI Colors" style="padding:5px 10px;font-size:0.74rem;border-color:var(--accent);color:var(--accent);"><i class="fa-solid fa-palette"></i> Colors</button>
         <span class="wai-quota-chip" id="wai-quota-badge" style="font-size:0.7rem;padding:3px 7px;">∞</span>
       </div>
 
       <div class="wai-messages" id="wai-messages"></div>
 
       <div class="wai-composer-wrap">
+        <div class="wai-quick-suggestions" id="wai-quick-suggestions">
+          <button type="button" class="wai-suggest-pill" id="wai-suggest-ui-colors">
+            <i class="fa-solid fa-palette"></i> Change Wavely UI Colors
+          </button>
+        </div>
         <div class="wai-attach-preview" id="wai-attach-preview">
           <img id="wai-attach-thumb" src="" alt="Attached" />
           <span class="wai-attach-preview-txt" id="wai-attach-label">Photo attached</span>
@@ -1552,21 +1711,32 @@ Rules:
       </div>
 
       <div class="wai-live-overlay" id="wai-live-overlay">
+        <audio id="wai-live-audio" playsinline style="display:none;"></audio>
         <div class="wai-live-head">
           <div class="wai-live-badge"><span class="wai-live-dot"></span> Wavely Live</div>
-          <button type="button" class="wai-lang-btn" id="wai-live-lang-btn" style="padding:0 14px;height:36px;">සිංහල</button>
+          <div class="wai-live-head-actions">
+            <button type="button" class="wai-live-voice-pill" id="wai-live-voice-btn"><i class="fa-solid fa-waveform-lines"></i> <span id="wai-live-voice-label">Aria</span> <i class="fa-solid fa-chevron-down" style="font-size:0.65rem;"></i></button>
+            <button type="button" class="wai-lang-btn" id="wai-live-lang-btn" style="padding:0 12px;height:36px;">EN</button>
+          </div>
         </div>
         <div class="wai-live-center">
-          <div class="wai-live-orb" id="wai-live-orb" title="Tap to speak or interrupt">
+          <div class="wai-live-orb" id="wai-live-orb">
             <div class="wai-gen-ring"></div>
             <img src="./assets/wavely-logo.png" alt="Wavely Live" />
           </div>
-          <div class="wai-live-status" id="wai-live-status">කතා කරන්න...</div>
-          <div class="wai-live-captions" id="wai-live-captions">ඔයාට ඕන දෙයක් කතා කරලා අහන්න — මම Live උත්තර දෙනවා ✨</div>
+          <div class="wai-live-status" id="wai-live-status">Listening...</div>
+          <div class="wai-live-captions" id="wai-live-captions"></div>
         </div>
         <div class="wai-live-controls">
-          <button type="button" class="wai-live-ctrl-btn" id="wai-live-mic-toggle" title="Listen / Interrupt"><i class="fa-solid fa-microphone"></i></button>
+          <button type="button" class="wai-live-ctrl-btn" id="wai-live-mic-toggle" title="Mute / Unmute"><i class="fa-solid fa-microphone"></i></button>
           <button type="button" class="wai-live-ctrl-btn end" id="wai-live-end-btn" title="End Live"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="wai-live-voice-sheet" id="wai-live-voice-sheet">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <h3 style="margin:0;font-size:1.05rem;">Choose Live Voice</h3>
+            <button type="button" class="wai-top-btn" id="wai-close-voice-sheet"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div id="wai-live-voice-list"></div>
         </div>
       </div>
     `;
@@ -1576,7 +1746,9 @@ Rules:
     inputEl = overlayEl.querySelector("#wai-input");
 
     overlayEl.querySelector("#lai-back-lumina").onclick = close;
-    overlayEl.querySelector("#wai-ui-colors-btn").onclick = () => window.WavelyOpenColorPicker?.();
+    overlayEl.querySelector("#wai-suggest-ui-colors").onclick = () => {
+      openInChatUiColorPicker();
+    };
     overlayEl.querySelector("#wai-new-chat-btn").onclick = () => {
       const modeNames = { fast: "New Chat", pro: "New Pro Chat", photo: "New Photo Session", video: "New Video Session", code: "New Code ZIP" };
       const s = { id: `wai_${activeMode}_${Date.now()}`, mode: activeMode, title: modeNames[activeMode] || "New Chat", messages: [], ts: Date.now() };
@@ -1632,30 +1804,41 @@ Rules:
       }
     });
 
-    // v4.7 Wavely Live Voice Mode Handlers
+    // v5.4 Wavely Live Voice Mode Handlers (Hands-Free Auto-VAD + 10 Neural Voices)
     overlayEl.querySelector("#wai-live-btn").onclick = openLiveVoiceMode;
     overlayEl.querySelector("#wai-live-end-btn").onclick = closeLiveVoiceMode;
+    overlayEl.querySelector("#wai-live-voice-btn").onclick = () => {
+      renderLiveVoicePicker();
+      overlayEl.querySelector("#wai-live-voice-sheet")?.classList.add("open");
+    };
+    overlayEl.querySelector("#wai-close-voice-sheet").onclick = () => {
+      overlayEl.querySelector("#wai-live-voice-sheet")?.classList.remove("open");
+    };
     overlayEl.querySelector("#wai-live-orb").onclick = () => {
       if (!liveSessionActive) return;
-      clearTimeout(liveSpeakTimer);
-      try { window.speechSynthesis?.cancel(); } catch (_) {}
-      if (liveMediaRecorder && liveMediaRecorder.state === "recording") {
-        stopLiveMediaRecorder(false);
-        return;
-      }
-      startLiveListening();
+      interruptLivePlaybackAndListen();
     };
     overlayEl.querySelector("#wai-live-mic-toggle").onclick = () => {
       if (!liveSessionActive) return;
-      try { window.speechSynthesis?.cancel(); } catch (_) {}
-      startLiveListening();
+      liveMuted = !liveMuted;
+      const micBtn = overlayEl.querySelector("#wai-live-mic-toggle");
+      if (micBtn) {
+        micBtn.innerHTML = liveMuted ? '<i class="fa-solid fa-microphone-slash"></i>' : '<i class="fa-solid fa-microphone"></i>';
+        micBtn.style.background = liveMuted ? "rgba(239,68,68,0.28)" : "";
+      }
+      if (liveMuted) {
+        stopLiveMediaRecorder(true);
+        setLiveUI("", "Muted");
+      } else {
+        startLiveListening();
+      }
     };
     overlayEl.querySelector("#wai-live-lang-btn").onclick = () => {
       liveLang = liveLang === "si-LK" ? "en-US" : "si-LK";
-      overlayEl.querySelector("#wai-live-lang-btn").textContent = liveLang === "si-LK" ? "සිංහල" : "English";
-      if (liveSessionActive) {
-        try { liveRecognition?.stop(); } catch (_) {}
-        setTimeout(() => { if (liveSessionActive) startLiveListening(); }, 250);
+      overlayEl.querySelector("#wai-live-lang-btn").textContent = liveLang === "si-LK" ? "SI" : "EN";
+      if (liveSessionActive && !liveMuted) {
+        stopLiveMediaRecorder(true);
+        setTimeout(() => { if (liveSessionActive && !liveMuted) startLiveListening(); }, 180);
       }
     };
   }
@@ -1732,13 +1915,148 @@ Rules:
     if (cap && captionText !== null) cap.textContent = captionText;
   }
 
+  const WAVELY_LIVE_VOICE_PRESETS = [
+    // 5 Girl Voices
+    { id: "aria", name: "Aria", desc: "Warm Velvet (Girl)", gender: "girl" },
+    { id: "jenny", name: "Jenny", desc: "Sweet & Soft (Girl)", gender: "girl" },
+    { id: "sonia", name: "Sonia", desc: "Silky British (Girl)", gender: "girl" },
+    { id: "natasha", name: "Natasha", desc: "Honey Smooth (Girl)", gender: "girl" },
+    { id: "thilini", name: "Thilini", desc: "Sinhala Sweet (Girl)", gender: "girl" },
+    // 5 Boy Voices
+    { id: "guy", name: "Guy", desc: "Smooth Warm (Boy)", gender: "boy" },
+    { id: "christopher", name: "Christopher", desc: "Deep Velvet (Boy)", gender: "boy" },
+    { id: "ryan", name: "Ryan", desc: "Calm British (Boy)", gender: "boy" },
+    { id: "william", name: "William", desc: "Warm Natural (Boy)", gender: "boy" },
+    { id: "sameera", name: "Sameera", desc: "Sinhala Warm (Boy)", gender: "boy" },
+  ];
+  let selectedLiveVoice = (() => {
+    try { return localStorage.getItem("wavely_live_voice_v54") || "aria"; } catch (_) { return "aria"; }
+  })();
   let liveMediaRecorder = null;
   let liveMediaStream = null;
   let liveAudioChunks = [];
-  let liveUsingRecorder = false;
   let liveSpeakTimer = null;
+  let liveVadRaf = null;
+  let liveAudioCtx = null;
+  let liveMuted = false;
+
+  function openInChatUiColorPicker() {
+    if (!messagesEl) return;
+    const colors = window.WAVELY_UI_COLORS_LIST || [];
+    if (!colors.length) {
+      window.WavelyOpenColorPicker?.();
+      return;
+    }
+    let currentId = "emerald";
+    try { currentId = localStorage.getItem("wavely_ui_accent_color_v53") || "emerald"; } catch (_) {}
+
+    // Clear welcome screen if present
+    const welcome = messagesEl.querySelector(".wai-welcome");
+    if (welcome) welcome.remove();
+
+    const userRow = document.createElement("div");
+    userRow.className = "wai-msg-row user";
+    userRow.innerHTML = `<div class="wai-bubble user">Change Wavely UI Colors</div>`;
+    messagesEl.appendChild(userRow);
+
+    const botRow = document.createElement("div");
+    botRow.className = "wai-msg-row assistant";
+    botRow.innerHTML = `
+      <div class="wai-avatar"><img src="./assets/wavely-logo.png" alt="Wavely AI" /></div>
+      <div class="wai-bubble assistant" style="max-width:100%;">
+        <div style="font-weight:700;margin-bottom:4px;">Pick a color theme for Wavely ✨</div>
+        <div style="font-size:0.8rem;opacity:0.8;">Tap any color below to apply it across the entire app and bottom navigation bar instantly.</div>
+        <div class="wai-chat-color-card">
+          <div class="wai-chat-color-grid">
+            ${colors.map((c) => `
+              <button type="button" class="wai-chat-color-btn ${c.id === currentId ? "active" : ""}" data-chat-color-id="${c.id}">
+                <span class="wai-chat-color-swatch" style="background:linear-gradient(135deg,${c.c1},${c.c2});"></span>
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.name}</span>
+              </button>
+            `).join("")}
+          </div>
+          <button type="button" class="wai-view-app-btn" style="display:none;"><i class="fa-solid fa-arrow-up-right-from-square"></i> View Wavely App</button>
+        </div>
+      </div>
+    `;
+    messagesEl.appendChild(botRow);
+
+    const viewBtn = botRow.querySelector(".wai-view-app-btn");
+    botRow.querySelectorAll("[data-chat-color-id]").forEach((btn) => {
+      btn.onclick = () => {
+        const cid = btn.dataset.chatColorId;
+        window.WavelyApplyUiColor?.(cid, true);
+        botRow.querySelectorAll("[data-chat-color-id]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (viewBtn) viewBtn.style.display = "inline-flex";
+        window.LuminaToast?.(`Applied ${btn.textContent.trim()} theme!`);
+      };
+    });
+    if (viewBtn) {
+      viewBtn.onclick = () => {
+        close();
+        window.LuminaApp?.switchView?.("messages");
+      };
+    }
+    scrollChatToBottom();
+  }
+
+  function renderLiveVoicePicker() {
+    const listEl = overlayEl?.querySelector("#wai-live-voice-list");
+    if (!listEl) return;
+    const girls = WAVELY_LIVE_VOICE_PRESETS.filter((v) => v.gender === "girl");
+    const boys = WAVELY_LIVE_VOICE_PRESETS.filter((v) => v.gender === "boy");
+    const renderCards = (arr) => arr.map((v) => `
+      <button type="button" class="wai-voice-card ${v.id === selectedLiveVoice ? "active" : ""}" data-live-voice="${v.id}">
+        <strong>${v.name}</strong>
+        <span>${v.desc}</span>
+      </button>
+    `).join("");
+    listEl.innerHTML = `
+      <div class="wai-voice-group-title"><i class="fa-solid fa-venus" style="color:#f472b6;"></i> Girl Voices (5)</div>
+      <div class="wai-voice-grid">${renderCards(girls)}</div>
+      <div class="wai-voice-group-title"><i class="fa-solid fa-mars" style="color:#38bdf8;"></i> Boy Voices (5)</div>
+      <div class="wai-voice-grid">${renderCards(boys)}</div>
+    `;
+    listEl.querySelectorAll("[data-live-voice]").forEach((btn) => {
+      btn.onclick = () => {
+        selectedLiveVoice = btn.dataset.liveVoice;
+        try { localStorage.setItem("wavely_live_voice_v54", selectedLiveVoice); } catch (_) {}
+        const chosen = WAVELY_LIVE_VOICE_PRESETS.find((x) => x.id === selectedLiveVoice);
+        const lbl = overlayEl?.querySelector("#wai-live-voice-label");
+        if (lbl && chosen) lbl.textContent = chosen.name;
+        overlayEl?.querySelector("#wai-live-voice-sheet")?.classList.remove("open");
+        window.LuminaToast?.(`Live Voice: ${chosen?.name || selectedLiveVoice}`);
+      };
+    });
+  }
+
+  function stopLiveVad() {
+    if (liveVadRaf) {
+      cancelAnimationFrame(liveVadRaf);
+      liveVadRaf = null;
+    }
+    if (liveAudioCtx) {
+      try { liveAudioCtx.close(); } catch (_) {}
+      liveAudioCtx = null;
+    }
+  }
+
+  function stopLiveAudioPlayback() {
+    clearTimeout(liveSpeakTimer);
+    try { window.speechSynthesis?.cancel(); } catch (_) {}
+    const audioEl = overlayEl?.querySelector("#wai-live-audio");
+    if (audioEl) {
+      try {
+        audioEl.onended = null;
+        audioEl.onerror = null;
+        audioEl.pause();
+        audioEl.currentTime = 0;
+      } catch (_) {}
+    }
+  }
 
   function stopLiveMediaRecorder(discard = false) {
+    stopLiveVad();
     try {
       if (liveMediaRecorder && liveMediaRecorder.state !== "inactive") {
         if (discard) liveMediaRecorder.onstop = null;
@@ -1752,15 +2070,17 @@ Rules:
     }
   }
 
-  function speakLiveText(text, onDone) {
-    clearTimeout(liveSpeakTimer);
-    if (!("speechSynthesis" in window)) {
-      onDone?.();
+  function interruptLivePlaybackAndListen() {
+    stopLiveAudioPlayback();
+    if (liveMediaRecorder && liveMediaRecorder.state === "recording") {
+      stopLiveMediaRecorder(false);
       return;
     }
-    try { window.speechSynthesis.cancel(); } catch (_) {}
-    const clean = String(text || "").replace(/[*_`#>\[\]()]/g, "").replace(/https?:\/\/\S+/g, "").trim();
-    if (!clean) { onDone?.(); return; }
+    if (!liveMuted) startLiveListening();
+  }
+
+  function speakLiveFallbackBrowser(clean, onDone) {
+    if (!("speechSynthesis" in window)) { onDone?.(); return; }
     let finished = false;
     const finishOnce = () => {
       if (finished) return;
@@ -1769,69 +2089,116 @@ Rules:
       onDone?.();
     };
     const utt = new SpeechSynthesisUtterance(clean.slice(0, 600));
-    const hasSinhala = /[඀-෿]/.test(clean);
+    const hasSinhala = /[\u0d80-\u0dff]/.test(clean);
     utt.lang = hasSinhala ? "si-LK" : liveLang;
-    utt.rate = 1.02;
+    utt.rate = 1.0;
     const voices = window.speechSynthesis.getVoices?.() || [];
     const match = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(hasSinhala ? "si" : "en"))
       || voices.find((v) => v.lang && v.lang.toLowerCase().startsWith("en"));
     if (match) utt.voice = match;
     utt.onend = finishOnce;
     utt.onerror = finishOnce;
-    setLiveUI("speaking", hasSinhala ? "Wavely AI කතා කරනවා... (නවත්වන්න Orb එක ඔබන්න)" : "Wavely AI is speaking... (Tap orb to interrupt)");
     liveSpeakTimer = setTimeout(finishOnce, Math.min(24000, Math.max(4500, clean.length * 85)));
     try { window.speechSynthesis.speak(utt); } catch (_) { finishOnce(); }
   }
 
+  async function speakLiveText(text, onDone) {
+    stopLiveAudioPlayback();
+    const clean = String(text || "").replace(/[*_`#>\[\]()]/g, "").replace(/https?:\/\/\S+/g, "").trim();
+    if (!clean) { onDone?.(); return; }
+
+    setLiveUI("speaking", "Speaking...", text);
+    try {
+      const resp = await fetchWithTimeout(`${API_BASE}/api/ai/tts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: clean.slice(0, 650), voice: selectedLiveVoice }),
+      }, 15000);
+      if (!liveSessionActive) return;
+      if (!resp.ok) throw new Error("tts unavailable");
+      const data = await resp.json();
+      if (!liveSessionActive) return;
+      const audioSrc = data?.audioBase64;
+      const audioEl = overlayEl?.querySelector("#wai-live-audio");
+      if (audioSrc && audioEl) {
+        let doneCalled = false;
+        const finish = () => {
+          if (doneCalled) return;
+          doneCalled = true;
+          clearTimeout(liveSpeakTimer);
+          onDone?.();
+        };
+        audioEl.onended = finish;
+        audioEl.onerror = () => speakLiveFallbackBrowser(clean, finish);
+        audioEl.src = audioSrc;
+        liveSpeakTimer = setTimeout(finish, 30000);
+        await audioEl.play();
+        return;
+      }
+      throw new Error("no audio element");
+    } catch (_) {
+      if (!liveSessionActive) return;
+      speakLiveFallbackBrowser(clean, onDone);
+    }
+  }
+
   async function processLiveSpokenText(spoken) {
     if (!liveSessionActive || !spoken) {
-      if (liveSessionActive) startLiveListening();
+      if (liveSessionActive && !liveMuted) startLiveListening();
       return;
     }
-    setLiveUI("thinking", liveLang === "si-LK" ? "Wavely AI හිතනවා..." : "Wavely AI is thinking...", `You: "${spoken}"`);
+    setLiveUI("thinking", "Thinking...", spoken);
     try {
       const sess = getActiveSession("fast");
       const hist = sess.messages.slice(-8).map((m) => ({ role: m.role, content: m.content || "" }));
       const res = await callAiChat(spoken, "fast", hist);
       if (!liveSessionActive) return;
-      const reply = res?.reply || "සමාවෙන්න, ආයෙත් කියන්නකෝ!";
+      const reply = res?.reply || "Sorry, could you say that again?";
       sess.messages.push({ role: "user", content: spoken, ts: Date.now() });
       sess.messages.push({ role: "assistant", content: reply, ts: Date.now() });
       saveSessions();
       renderMessages();
-      setLiveUI("speaking", liveLang === "si-LK" ? "Wavely AI කතා කරනවා..." : "Speaking...", reply);
       speakLiveText(reply, () => {
-        if (liveSessionActive) startLiveListening();
+        if (liveSessionActive && !liveMuted) startLiveListening();
       });
     } catch (_) {
       if (!liveSessionActive) return;
-      setLiveUI("", "Connection busy — tap orb to speak again");
+      setLiveUI("listening", "Listening...", "");
+      setTimeout(() => { if (liveSessionActive && !liveMuted) startLiveListening(); }, 900);
     }
   }
 
-  async function startWhisperLiveTurn() {
-    if (!liveSessionActive) return;
-    liveUsingRecorder = true;
+  async function startLiveListening() {
+    if (!liveSessionActive || liveMuted) return;
+    stopLiveVad();
     try {
       if (!liveMediaStream || !liveMediaStream.active) {
-        liveMediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        liveMediaStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       }
+      if (!liveSessionActive) return;
       liveAudioChunks = [];
       const mimeType = MediaRecorder.isTypeSupported?.("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus"
         : (MediaRecorder.isTypeSupported?.("audio/mp4") ? "audio/mp4" : "");
       const rec = mimeType ? new MediaRecorder(liveMediaStream, { mimeType }) : new MediaRecorder(liveMediaStream);
       liveMediaRecorder = rec;
-      rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) liveAudioChunks.push(ev.data); };
+      let speechDetected = false;
+      let lastSpeechTs = Date.now();
+      const startTs = Date.now();
+
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) liveAudioChunks.push(ev.data);
+      };
       rec.onstop = async () => {
-        if (!liveSessionActive) return;
+        stopLiveVad();
+        if (!liveSessionActive || liveMuted) return;
         const blob = new Blob(liveAudioChunks, { type: rec.mimeType || "audio/webm" });
         liveAudioChunks = [];
-        if (blob.size < 1200) {
-          setLiveUI("", liveLang === "si-LK" ? "කතා කරන්න Orb එක ඔබන්න 🎙️" : "Tap the orb to speak 🎙️");
+        if (!speechDetected || blob.size < 1400) {
+          if (liveSessionActive && !liveMuted) setTimeout(startLiveListening, 220);
           return;
         }
-        setLiveUI("thinking", liveLang === "si-LK" ? "ඔයාගේ කටහඬ අඳුනගන්නවා..." : "Understanding your voice...");
+        setLiveUI("thinking", "Thinking...", "");
         try {
           const b64 = await new Promise((resolve, reject) => {
             const r = new FileReader();
@@ -1842,90 +2209,87 @@ Rules:
           const resp = await fetchWithTimeout(`${API_BASE}/api/ai/transcribe`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ audioBase64: b64, mimeType: blob.type || "audio/webm", language: liveLang.startsWith("si") ? "si" : "en" }),
+            body: JSON.stringify({
+              audioBase64: b64,
+              mimeType: blob.type || "audio/webm",
+              language: liveLang.startsWith("si") ? "si" : "en",
+            }),
           }, 18000);
-          if (!resp.ok) throw new Error("transcribe error");
+          if (!liveSessionActive) return;
+          if (!resp.ok) throw new Error("transcribe failed");
           const data = await resp.json();
           const txt = String(data?.text || "").trim();
-          if (txt) await processLiveSpokenText(txt);
-          else setLiveUI("", liveLang === "si-LK" ? "පැහැදිලි නෑ — ආයෙත් Orb එක ඔබලා කතා කරන්න 🎙️" : "Didn't catch that — tap orb to speak 🎙️");
+          if (txt && txt.length >= 2) {
+            await processLiveSpokenText(txt);
+          } else {
+            if (liveSessionActive && !liveMuted) startLiveListening();
+          }
         } catch (_) {
-          setLiveUI("", liveLang === "si-LK" ? "ආයෙත් Orb එක ඔබලා කතා කරන්න 🎙️" : "Tap orb to speak again 🎙️");
+          if (liveSessionActive && !liveMuted) setTimeout(startLiveListening, 600);
         }
       };
-      rec.start();
-      setLiveUI("listening", liveLang === "si-LK" ? "අහගෙන ඉන්නවා... ඉවර උනාම Orb එක ඔබන්න 🎙️" : "Listening... Tap orb when done 🎙️");
+
+      rec.start(250);
+      setLiveUI("listening", "Listening...", "");
+
+      // Automatic Hands-Free Voice Activity Detection (VAD)
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          liveAudioCtx = new AudioCtx();
+          const src = liveAudioCtx.createMediaStreamSource(liveMediaStream);
+          const analyser = liveAudioCtx.createAnalyser();
+          analyser.fftSize = 1024;
+          src.connect(analyser);
+          const buf = new Uint8Array(analyser.fftSize);
+
+          const checkVad = () => {
+            if (!liveSessionActive || liveMuted || !liveMediaRecorder || liveMediaRecorder.state !== "recording") return;
+            analyser.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i++) {
+              const v = (buf[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / buf.length);
+            const now = Date.now();
+            if (rms > 0.028) {
+              speechDetected = true;
+              lastSpeechTs = now;
+            }
+            const silenceMs = now - lastSpeechTs;
+            const totalMs = now - startTs;
+            if ((speechDetected && silenceMs > 1250) || (speechDetected && totalMs > 12000)) {
+              stopLiveMediaRecorder(false);
+              return;
+            }
+            if (!speechDetected && totalMs > 15000) {
+              // Refresh rolling buffer silently so chunks never grow stale
+              stopLiveMediaRecorder(true);
+              setTimeout(() => { if (liveSessionActive && !liveMuted) startLiveListening(); }, 150);
+              return;
+            }
+            liveVadRaf = requestAnimationFrame(checkVad);
+          };
+          liveVadRaf = requestAnimationFrame(checkVad);
+        }
+      } catch (_) {}
     } catch (_) {
-      setLiveUI("", "Mic permission needed", "කරුණාකර Browser / Phone Settings වලින් Microphone permission allow කරන්න.");
-    }
-  }
-
-  function startLiveListening(forceLang = null) {
-    if (!liveSessionActive) return;
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR || liveUsingRecorder) {
-      startWhisperLiveTurn();
-      return;
-    }
-    try { liveRecognition?.stop(); } catch (_) {}
-    const rec = new SR();
-    liveRecognition = rec;
-    rec.lang = forceLang || liveLang;
-    rec.interimResults = true;
-    rec.continuous = false;
-
-    let finalTranscript = "";
-    let fellBack = false;
-    setLiveUI("listening", liveLang === "si-LK" ? "අහගෙන ඉන්නවා... කතා කරන්න 🎙️" : "Listening... Speak now 🎙️");
-
-    rec.onresult = (e) => {
-      let interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) finalTranscript += e.results[i][0].transcript;
-        else interim += e.results[i][0].transcript;
-      }
-      const preview = (finalTranscript || interim).trim();
-      if (preview) setLiveUI("listening", liveLang === "si-LK" ? "අහගෙන ඉන්නවා..." : "Listening...", `You: "${preview}"`);
-    };
-
-    rec.onend = async () => {
-      if (!liveSessionActive || fellBack) return;
-      const spoken = finalTranscript.trim();
-      if (!spoken) {
-        setLiveUI("", liveLang === "si-LK" ? "කතා කරන්න Orb එක ඔබන්න 🎙️" : "Tap orb to speak 🎙️");
-        return;
-      }
-      await processLiveSpokenText(spoken);
-    };
-
-    rec.onerror = (ev) => {
-      if (!liveSessionActive) return;
-      const err = ev?.error || "";
-      if (err === "language-not-supported" || err === "service-not-allowed" || err === "network") {
-        fellBack = true;
-        startWhisperLiveTurn();
-        return;
-      }
-      if (err === "not-allowed") {
-        fellBack = true;
-        setLiveUI("", "Mic permission blocked", "කරුණාකර Microphone permission allow කරන්න.");
-        return;
-      }
-      setLiveUI("", liveLang === "si-LK" ? "කතා කරන්න Orb එක ඔබන්න 🎙️" : "Tap orb to speak 🎙️");
-    };
-
-    try {
-      rec.start();
-    } catch (_) {
-      startWhisperLiveTurn();
+      setLiveUI("", "Microphone access needed", "Please allow microphone permission in your browser settings.");
     }
   }
 
   function openLiveVoiceMode() {
     liveSessionActive = true;
-    liveUsingRecorder = false;
-    liveLang = voiceLang || "si-LK";
+    liveMuted = false;
+    liveLang = voiceLang || "en-US";
+    // Unlock HTMLAudioElement & SpeechSynthesis on user gesture (critical for iOS Safari/PWA)
     try {
+      const audioEl = overlayEl?.querySelector("#wai-live-audio");
+      if (audioEl) {
+        audioEl.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+        audioEl.play().catch(() => {});
+      }
       if ("speechSynthesis" in window) {
         window.speechSynthesis.cancel();
         const prime = new SpeechSynthesisUtterance(" ");
@@ -1933,18 +2297,27 @@ Rules:
         window.speechSynthesis.speak(prime);
       }
     } catch (_) {}
+
+    const chosen = WAVELY_LIVE_VOICE_PRESETS.find((v) => v.id === selectedLiveVoice) || WAVELY_LIVE_VOICE_PRESETS[0];
+    const lbl = overlayEl?.querySelector("#wai-live-voice-label");
+    if (lbl) lbl.textContent = chosen.name;
     const langBtn = overlayEl?.querySelector("#wai-live-lang-btn");
-    if (langBtn) langBtn.textContent = liveLang === "si-LK" ? "සිංහල" : "English";
+    if (langBtn) langBtn.textContent = liveLang === "si-LK" ? "SI" : "EN";
+    const micBtn = overlayEl?.querySelector("#wai-live-mic-toggle");
+    if (micBtn) {
+      micBtn.innerHTML = '<i class="fa-solid fa-microphone"></i>';
+      micBtn.style.background = "";
+    }
     overlayEl?.querySelector("#wai-live-overlay")?.classList.add("open");
     startLiveListening();
   }
 
   function closeLiveVoiceMode() {
     liveSessionActive = false;
-    clearTimeout(liveSpeakTimer);
-    try { liveRecognition?.stop(); } catch (_) {}
+    liveMuted = false;
+    stopLiveAudioPlayback();
     stopLiveMediaRecorder(true);
-    try { window.speechSynthesis?.cancel(); } catch (_) {}
+    overlayEl?.querySelector("#wai-live-voice-sheet")?.classList.remove("open");
     overlayEl?.querySelector("#wai-live-overlay")?.classList.remove("open");
     renderMessages();
   }

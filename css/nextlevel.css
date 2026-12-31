@@ -2822,3 +2822,196 @@ body.wavely-reduce-animations .modal-backdrop {
 body.wavely-reduce-animations #cursor-glow {
   display: none !important;
 }
+
+/* ============================================================
+   WAVELY v5.4 — IPHONE FULLSCREEN NAV, TOP HEADER, ARCHIVED PULL-DOWN,
+   STICKERS SUB-TABS & PHOTO RESET CONTROLS
+   ============================================================ */
+html, body {
+  min-height: 100dvh;
+  background-color: #081020 !important;
+}
+#app-shell {
+  min-height: 100dvh;
+  background: transparent;
+}
+
+/* Generous top safe-area for Wavely logo header above Messages */
+.top-bar {
+  padding-top: max(12px, env(safe-area-inset-top, 12px)) !important;
+  min-height: calc(54px + env(safe-area-inset-top, 0px)) !important;
+  height: auto !important;
+  padding-bottom: 8px !important;
+  z-index: 40;
+}
+body.in-messages-view .main-stage,
+body.in-messages-view #main-content {
+  padding-top: 0 !important;
+}
+body.in-messages-view #view-messages.active {
+  padding-top: 0 !important;
+  height: calc(100dvh - 54px - env(safe-area-inset-top, 0px)) !important;
+}
+body.in-chat-room .top-bar {
+  display: none !important;
+}
+
+/* Eliminate iPhone fullscreen black strip under Bottom Navigation Bar */
+.liquid-glass-nav {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  margin: 0 auto !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: 560px !important;
+  min-height: 78px !important;
+  padding: 10px 10px max(22px, env(safe-area-inset-bottom, 22px)) !important;
+  border-radius: 26px 26px 0 0 !important;
+  border-bottom: none !important;
+  background: rgba(12, 20, 38, 0.88) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+.liquid-glass-nav .nav-glass-slider {
+  top: 8px !important;
+  bottom: max(20px, env(safe-area-inset-bottom, 20px)) !important;
+}
+
+/* Double Pull-Down Liquid Glass Archived Button */
+.pulldown-archived-wrap {
+  max-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  margin: 0 12px;
+  transition: max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, margin 0.24s ease;
+}
+.pulldown-archived-wrap.revealed {
+  max-height: 58px;
+  opacity: 1;
+  margin: 4px 12px 8px;
+}
+.wavely-archived-glass-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.04));
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: #f8fafc;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: transform 0.16s ease, border-color 0.2s ease, background 0.2s ease;
+}
+.wavely-archived-glass-btn.active {
+  border-color: var(--accent, #00e5a8);
+  background: color-mix(in srgb, var(--accent, #00e5a8) 22%, rgba(15, 23, 42, 0.72));
+}
+.wavely-archived-glass-btn:active { transform: scale(0.98); }
+.wavely-arch-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wavely-arch-left i {
+  color: var(--accent, #00e5a8);
+  font-size: 1rem;
+}
+.wavely-arch-badge {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #ffffff;
+  background: var(--accent-grad, linear-gradient(135deg, var(--accent, #00e5a8), var(--accent-2, #0ea5e9)));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+
+/* Stickers Panel Sub-Tabs (Sound Stickers / Normal Stickers) */
+.wavely-stk-subtabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.wavely-stk-subtab {
+  flex: 1;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: rgba(226, 232, 240, 0.76);
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.18s ease;
+}
+.wavely-stk-subtab.active {
+  color: #ffffff;
+  background: var(--accent-grad, linear-gradient(135deg, var(--accent, #00e5a8), var(--accent-2, #0ea5e9)));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent, #00e5a8) 38%, transparent);
+}
+.wavely-stk-empty {
+  text-align: center;
+  padding: 26px 14px;
+  color: rgba(203, 213, 225, 0.7);
+  font-size: 0.84rem;
+}
+
+/* Reset / Remove Photo Buttons */
+.wavely-reset-photo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.14s ease;
+}
+.wavely-reset-photo-btn:hover { background: rgba(239, 68, 68, 0.24); }
+.wavely-reset-photo-btn:active { transform: scale(0.96); }
+.cover-remove-btn {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(12px);
+  color: #fca5a5;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  z-index: 3;
+}

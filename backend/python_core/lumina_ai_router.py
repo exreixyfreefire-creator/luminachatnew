@@ -1525,3 +1525,68 @@ async def ai_transcribe(req: TranscribeRequest):
         return {"text": text}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Transcription failed: {exc}")
+
+
+class TtsRequest(BaseModel):
+    text: str
+    voice: Optional[str] = "aria"
+    rate: Optional[str] = "+0%"
+
+
+WAVELY_LIVE_VOICES = {
+    # 5 Girl Voices (honey-smooth Neural voices)
+    "aria": ("en-US-AriaNeural", "female"),
+    "jenny": ("en-US-JennyNeural", "female"),
+    "sonia": ("en-GB-SoniaNeural", "female"),
+    "natasha": ("en-AU-NatashaNeural", "female"),
+    "thilini": ("si-LK-ThiliniNeural", "female"),
+    # 5 Boy Voices (warm smooth Neural voices)
+    "guy": ("en-US-GuyNeural", "male"),
+    "christopher": ("en-US-ChristopherNeural", "male"),
+    "ryan": ("en-GB-RyanNeural", "male"),
+    "william": ("en-AU-WilliamNeural", "male"),
+    "sameera": ("si-LK-SameeraNeural", "male"),
+}
+
+
+@router.post("/tts")
+async def ai_tts(req: TtsRequest):
+    """Synthesizes honey-smooth Neural voice MP3 via edge-tts for Wavely Live Talk (10 curated voices)."""
+    raw_text = re.sub(r"```[\s\S]*?```", " ", str(req.text or ""))
+    raw_text = re.sub(r"[#*_`~>|\[\]()]", " ", raw_text)
+    raw_text = re.sub(r"https?://\S+", "", raw_text)
+    raw_text = re.sub(r"\s+", " ", raw_text).strip()[:700]
+    if not raw_text:
+        raise HTTPException(status_code=400, detail="text is required")
+
+    voice_key = str(req.voice or "aria").strip().lower()
+    neural_voice, gender = WAVELY_LIVE_VOICES.get(voice_key, ("en-US-AriaNeural", "female"))
+
+    # If the reply contains Sinhala Unicode script, automatically use the matching gender Sinhala Neural voice
+    if SINHALA_UNICODE_RX.search(raw_text) and not neural_voice.startswith("si-LK"):
+        neural_voice = "si-LK-ThiliniNeural" if gender == "female" else "si-LK-SameeraNeural"
+
+    try:
+        import edge_tts
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"edge-tts unavailable: {exc}")
+
+    try:
+        rate = str(req.rate or "+0%").strip()
+        if not re.match(r"^[+-]\d{1,2}%$", rate):
+            rate = "+0%"
+        communicate = edge_tts.Communicate(raw_text, neural_voice, rate=rate)
+        audio_chunks = bytearray()
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                audio_chunks.extend(chunk["data"])
+        if not audio_chunks:
+            raise RuntimeError("Empty TTS stream")
+        b64 = base64.b64encode(bytes(audio_chunks)).decode("ascii")
+        return {
+            "audioBase64": f"data:audio/mpeg;base64,{b64}",
+            "voice": voice_key,
+            "neuralVoice": neural_voice,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"TTS failed: {exc}")

@@ -20,8 +20,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=5.3" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=5.3" />
+  <link rel="stylesheet" href="./css/style.css?v=5.4" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=5.4" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -535,13 +535,18 @@
                 <button type="button" id="chat-search-clear-btn" class="chat-search-clear-btn hidden" title="Clear search" aria-label="Clear search"><i class="fa-solid fa-xmark"></i></button>
               </div>
             </div>
+            <div id="chat-pulldown-archived" class="pulldown-archived-wrap">
+              <button type="button" id="chat-archived-glass-btn" class="wavely-archived-glass-btn">
+                <span class="wavely-arch-left"><i class="fa-solid fa-box-archive"></i> <span id="chat-archived-btn-label">Archived</span></span>
+                <span id="chat-archived-unread-badge" class="wavely-arch-badge hidden">0</span>
+              </button>
+            </div>
             <div class="chat-filter-pills">
               <button class="pill active" data-chat-filter="all">All</button>
               <button class="pill" data-chat-filter="chats">Chats</button>
               <button class="pill" data-chat-filter="channels">Wavely Pages</button>
               <button class="pill" data-chat-filter="groups">Groups</button>
               <button class="pill" data-chat-filter="unread">Unread</button>
-              <button class="pill" data-chat-filter="archived">Archived</button>
             </div>
             <div class="chat-list" id="chat-list-container"></div>
           </aside>
@@ -1204,10 +1209,12 @@
           <div class="input-group" style="margin-bottom:0;">
             <label>Profile Picture</label>
             <input type="file" id="ri-edit-dp-file" accept="image/*" />
+            <button type="button" class="wavely-reset-photo-btn" id="ri-remove-dp-btn"><i class="fa-solid fa-trash-can"></i> Remove Photo</button>
           </div>
           <div class="input-group" style="margin-bottom:0;">
             <label>Cover Photo</label>
             <input type="file" id="ri-edit-cover-file" accept="image/*" />
+            <button type="button" class="wavely-reset-photo-btn" id="ri-remove-cover-btn"><i class="fa-solid fa-trash-can"></i> Remove Cover</button>
           </div>
         </div>
         <button class="btn-primary full-width" id="ri-save-btn"><i class="fa-solid fa-floppy-disk"></i> Save Changes</button>
@@ -1357,14 +1364,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=5.3"></script>
-  <script src="./js/theme-config.js?v=5.3"></script>
-  <script src="./js/image-cropper.js?v=5.3"></script>
-  <script src="./js/fx-engine.js?v=5.3"></script>
-  <script src="./js/chat-engine.js?v=5.3"></script>
+  <script src="./js/firebase-config.js?v=5.4"></script>
+  <script src="./js/theme-config.js?v=5.4"></script>
+  <script src="./js/image-cropper.js?v=5.4"></script>
+  <script src="./js/fx-engine.js?v=5.4"></script>
+  <script src="./js/chat-engine.js?v=5.4"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-  <script src="./js/app.js?v=5.3"></script>
-  <script src="./js/lumina-ai.js?v=5.3"></script>
+  <script src="./js/app.js?v=5.4"></script>
+  <script src="./js/lumina-ai.js?v=5.4"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1470,12 +1477,14 @@
       <div class="input-group">
         <label>Current Chat Wallpaper</label>
         <button type="button" class="btn-glass full-width" id="nl-wp-pick-chat-btn"><i class="fa-solid fa-photo-film"></i> Choose This Chat's Wallpaper</button>
+        <button type="button" class="wavely-reset-photo-btn full-width" id="nl-wp-reset-chat-btn" style="margin-top:6px;"><i class="fa-solid fa-rotate-left"></i> Reset Chat Wallpaper to Default</button>
         <label style="margin-top:8px;font-size:0.78rem;">Chat Wallpaper Opacity</label>
         <input type="range" id="nl-wp-chat-opacity" min="10" max="100" value="35" style="width:100%;" />
       </div>
       <div class="input-group" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.1);">
         <label>Chat List Wallpaper</label>
         <button type="button" class="btn-glass full-width" id="nl-wp-pick-list-btn"><i class="fa-solid fa-layer-group"></i> Choose Chat List Wallpaper</button>
+        <button type="button" class="wavely-reset-photo-btn full-width" id="nl-wp-reset-list-btn" style="margin-top:6px;"><i class="fa-solid fa-rotate-left"></i> Reset Chat List Wallpaper to Default</button>
         <label style="margin-top:8px;font-size:0.78rem;">Chat List Wallpaper Opacity</label>
         <input type="range" id="nl-wp-list-opacity" min="10" max="100" value="30" style="width:100%;" />
       </div>
@@ -1735,9 +1744,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=5.3"></script>
-  <script src="./js/media-cache-idb.js?v=5.3"></script>
-  <script src="./js/chat-nextlevel.js?v=5.3"></script>
+  <script src="./js/webrtc-calls.js?v=5.4"></script>
+  <script src="./js/media-cache-idb.js?v=5.4"></script>
+  <script src="./js/chat-nextlevel.js?v=5.4"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
@@ -1964,12 +1973,16 @@
         <div class="cover-photo-wrap">
           <img id="settings-cover-preview" src="" alt="Cover" />
           <label for="settings-cover-file" class="cover-edit-btn"><i class="fa-solid fa-image"></i> Change Cover</label>
+          <button type="button" id="settings-remove-cover-btn" class="cover-remove-btn" title="Remove Cover Photo"><i class="fa-solid fa-trash-can"></i> Remove</button>
           <input type="file" id="settings-cover-file" class="hidden" accept="image/*" />
         </div>
         <div class="profile-edit-row" style="margin-top:14px;">
-          <div class="dp-upload-wrap">
-            <img id="settings-dp-preview" src="./assets/wavely-logo.png" alt="DP" />
-            <label for="settings-dp-file" class="dp-edit-badge"><i class="fa-solid fa-camera"></i></label>
+          <div class="dp-upload-wrap" style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+            <div style="position:relative;">
+              <img id="settings-dp-preview" src="./assets/wavely-logo.png" alt="DP" />
+              <label for="settings-dp-file" class="dp-edit-badge"><i class="fa-solid fa-camera"></i></label>
+            </div>
+            <button type="button" id="settings-remove-dp-btn" class="wavely-reset-photo-btn" style="font-size:0.7rem;padding:4px 8px;"><i class="fa-solid fa-rotate-left"></i> Default</button>
             <input type="file" id="settings-dp-file" class="hidden" accept="image/*" />
           </div>
           <div class="profile-fields">

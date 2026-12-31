@@ -1067,6 +1067,17 @@
       $("nl-wallpaper-modal")?.classList.add("hidden");
       openTelegramMediaPicker("list-wallpaper");
     });
+    $("nl-wp-reset-chat-btn")?.addEventListener("click", () => {
+      const roomId = window.LuminaChat?.getActiveRoomId?.() || "global";
+      setChatWallpaper(roomId, "", 0.35);
+      $("nl-wallpaper-modal")?.classList.add("hidden");
+      window.LuminaToast?.("Chat wallpaper reset to default!");
+    });
+    $("nl-wp-reset-list-btn")?.addEventListener("click", () => {
+      setChatListWallpaper("", 0.3);
+      $("nl-wallpaper-modal")?.classList.add("hidden");
+      window.LuminaToast?.("Chat list wallpaper reset to default!");
+    });
     $("nl-wp-chat-opacity")?.addEventListener("input", (e) => {
       const v = Number(e.target.value) / 100;
       const roomId = window.LuminaChat?.getActiveRoomId?.() || "global";
