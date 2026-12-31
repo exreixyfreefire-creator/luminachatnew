@@ -644,7 +644,8 @@ async def api_auth_verify_otp(req: VerifyOtpRequest):
     _delete_otp_record(email)
 
     target_uid = (req.uid or rec.get("uid") or "").strip()
-    if init_firebase_admin():
+    otp_purpose = (rec.get("purpose") or "").strip().lower()
+    if otp_purpose not in ("secret_setup", "secret_recovery") and init_firebase_admin():
         from firebase_admin import auth as fb_auth
         try:
             if not target_uid:
@@ -655,7 +656,7 @@ async def api_auth_verify_otp(req: VerifyOtpRequest):
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Could not mark email verified: {exc}")
 
-    return {"ok": True, "uid": target_uid, "email": email}
+    return {"ok": True, "uid": target_uid, "email": email, "purpose": otp_purpose}
 
 
 @app.post("/api/auth/reset-password")

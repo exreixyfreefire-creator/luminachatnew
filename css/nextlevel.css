@@ -3247,3 +3247,90 @@ html.ios-standalone .wavely-secret-header {
   cursor: pointer;
   margin-top: 4px;
 }
+
+/* v5.8 Chat Hiding Spinner Popup & Secret Back Button */
+#wavely-secret-exit-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f8fafc;
+  font-size: 1.05rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+#wavely-secret-exit-btn:active {
+  transform: scale(0.92);
+  background: rgba(255, 255, 255, 0.18);
+}
+.wavely-hiding-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99990;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: wavelyFadeIn 0.18s ease-out;
+}
+.wavely-hiding-overlay.hidden { display: none !important; }
+.wavely-hiding-card {
+  min-width: 220px;
+  max-width: 82vw;
+  padding: 24px 28px;
+  border-radius: 24px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+.wavely-hiding-spinner {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 3.5px solid rgba(255, 255, 255, 0.16);
+  border-top-color: var(--accent, #00e5a8);
+  animation: wavelyHidingSpin 0.72s linear infinite;
+}
+.wavely-hiding-spinner.hidden { display: none !important; }
+@keyframes wavelyHidingSpin {
+  to { transform: rotate(360deg); }
+}
+.wavely-hiding-check {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #22c55e, #00e5a8);
+  color: #04131c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  box-shadow: 0 0 24px rgba(34, 197, 94, 0.45);
+  animation: wavelyCheckPop 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.wavely-hiding-check.hidden { display: none !important; }
+@keyframes wavelyCheckPop {
+  from { transform: scale(0.5); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.wavely-hiding-text {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #f8fafc;
+  letter-spacing: -0.01em;
+}
+@keyframes wavelyFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

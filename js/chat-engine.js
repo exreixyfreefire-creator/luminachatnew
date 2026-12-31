@@ -254,13 +254,64 @@ window.LuminaChat = (() => {
     });
   }
 
+  function isSavedMessagesRoom(roomId, roomObj) {
+    const r = roomObj || rooms[roomId];
+    const rid = String(roomId || "").toLowerCase();
+    const nm = String(r?.name || "").trim().toLowerCase();
+    if (r?.type === "self") return true;
+    if (rid.endsWith("_self") || rid.startsWith("self_")) return true;
+    if (nm === "saved messages" || nm === "my notes" || nm === "my notes (you)") return true;
+    if (r && r.members && currentUserId) {
+      const activeMembers = Object.keys(r.members).filter((k) => r.members[k]);
+      if (activeMembers.length === 1 && activeMembers[0] === currentUserId) return true;
+    }
+    return false;
+  }
+
+  function showWavelyHidingPopup(onDone) {
+    const ov = document.getElementById("wavely-hiding-popup");
+    const sp = document.getElementById("wavely-hiding-spinner");
+    const chk = document.getElementById("wavely-hiding-check");
+    const txt = document.getElementById("wavely-hiding-text");
+    if (!ov || !sp || !chk || !txt) {
+      if (typeof onDone === "function") onDone();
+      return;
+    }
+    sp.classList.remove("hidden");
+    chk.classList.add("hidden");
+    txt.textContent = "Hiding chat...";
+    ov.classList.remove("hidden");
+    setTimeout(() => {
+      sp.classList.add("hidden");
+      chk.classList.remove("hidden");
+      txt.textContent = "Chat Hidden Successfully";
+      setTimeout(() => {
+        ov.classList.add("hidden");
+        if (typeof onDone === "function") onDone();
+      }, 1050);
+    }, 1000);
+  }
+
   function saveHiddenRoomsState() {
+    // Safety net: Saved Messages / My Notes can NEVER be hidden
+    Object.keys(hiddenRooms || {}).forEach((rid) => {
+      if (isSavedMessagesRoom(rid)) delete hiddenRooms[rid];
+    });
     try { localStorage.setItem(lsKey("wavely_hidden_rooms_v56"), JSON.stringify(hiddenRooms)); } catch (_) {}
     const uid = window.LuminaFirebase?.profile?.uid;
     if (uid && window.LuminaFirebase?.db) {
       window.LuminaFirebase.db.ref(`users/${uid}/hiddenRooms`).set(hiddenRooms).catch(() => {});
     }
   }
+
+  window.WavelyHideRoomWithAnimation = function (rId) {
+    if (!rId || isSavedMessagesRoom(rId)) return;
+    hiddenRooms[rId] = true;
+    saveHiddenRoomsState();
+    renderChatList();
+    renderStatusFeed();
+    showWavelyHidingPopup();
+  };
 
   function renderSecretChatsList() {
     const listEl = document.getElementById("wavely-secret-list");
@@ -317,6 +368,7 @@ window.LuminaChat = (() => {
     const splash = document.getElementById("wavely-secret-splash");
     const main = document.getElementById("wavely-secret-main");
     if (!scr || !splash || !main) return;
+    window.WavelyPushBackLayer?.("secret-chats");
     scr.classList.remove("hidden");
     splash.classList.remove("hidden");
     main.classList.add("hidden");
@@ -2513,25 +2565,25 @@ window.LuminaChat = (() => {
     document.getElementById("cp-hide-secret")?.addEventListener("click", async () => {
       const rId = contextRoomId;
       closeChatPreviewMenu();
-      if (!rId) return;
+      if (!rId || isSavedMessagesRoom(rId)) return;
       if (!window.WavelyHasSecretPin?.()) {
         await window.WavelySyncSecretVault?.();
       }
       if (!window.WavelyHasSecretPin?.()) {
-        window.LuminaToast?.("Set your Secret PIN & Recovery Email first to hide chats!");
+        window._wavelyPendingSecretRoomId = rId;
+        window.LuminaToast?.("Set your Secret PIN & Recovery Email once to move chats to Secrets.");
         window.WavelyOpenSecretSetupModal?.();
         return;
       }
       if (hiddenRooms[rId]) {
         delete hiddenRooms[rId];
-        window.LuminaToast?.("Chat unhidden.");
+        saveHiddenRoomsState();
+        renderChatList();
+        renderStatusFeed();
+        window.LuminaToast?.("Chat moved back to main list.");
       } else {
-        hiddenRooms[rId] = true;
-        window.LuminaToast?.("Chat hidden to Secret Chats! Type your PIN in Saved Messages to view.");
+        window.WavelyHideRoomWithAnimation(rId);
       }
-      saveHiddenRoomsState();
-      renderChatList();
-      renderStatusFeed();
     });
     document.getElementById("cp-archive")?.addEventListener("click", () => {
       const rId = contextRoomId;
@@ -3604,12 +3656,12 @@ window.LuminaChat = (() => {
     document.querySelector("#cp-archive span").textContent = archivedRooms[roomId] ? "Unarchive" : "Archive";
     const hideSecBtn = document.getElementById("cp-hide-secret");
     if (hideSecBtn) {
-      const isSelfRoom = rooms[roomId]?.type === "self" || String(roomId).endsWith("_self") || String(roomId).startsWith("self_");
+      const isSelfRoom = isSavedMessagesRoom(roomId, room);
       const stealthHidden = !!(window.WavelyIsStealthMenuHidden && window.WavelyIsStealthMenuHidden());
       const showSecOpt = !isSelfRoom && !stealthHidden;
       hideSecBtn.classList.toggle("hidden", !showSecOpt);
       const sp = hideSecBtn.querySelector("span");
-      if (sp) sp.textContent = hiddenRooms[roomId] ? "Unhide from Secret Chats" : "Hide to Secret Chats";
+      if (sp) sp.textContent = hiddenRooms[roomId] ? "Remove from Secrets" : "Move to Secrets";
     }
     document.querySelector("#cp-mute span").textContent = mutedRooms[roomId] ? "Unmute" : "Mute";
     const dMs = room.disappearMs || 0;

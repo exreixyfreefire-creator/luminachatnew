@@ -535,7 +535,7 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
 .status-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
 .status-card { background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 14px; display: flex; flex-direction: column; gap: 8px; cursor: pointer; }
 
-.toast-container { position: fixed; top: 68px; right: 14px; z-index: 100; display: flex; flex-direction: column; gap: 8px; }
+.toast-container { position: fixed; top: 68px; right: 14px; z-index: 99999; display: flex; flex-direction: column; gap: 8px; }
 .toast { padding: 10px 14px; border-radius: 12px; background: var(--glass-bg-strong); border: 1px solid var(--accent); color: var(--text-primary); font-size: 0.84rem; font-weight: 600; }
 
 .mobile-only { display: none; }

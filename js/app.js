@@ -1087,7 +1087,7 @@ window.LuminaApp = (() => {
 
     // Unified smooth swipe & back navigation handled by Wavely v3.2 Gesture Controller below.
 
-    window.addEventListener("popstate", () => handleAppleBack());
+    // Unified crash-free popstate handler registered in v5.8 Universal Back Controller below.
   }
 
   function bindGlobalUI() {
@@ -4159,33 +4159,70 @@ document.addEventListener("click", (e) => {
       window.LuminaToast?.(e.target.checked ? "Reduce Animations ON — smoother performance!" : "Full animations restored.");
     });
 
-    // 3. Smooth Lag-Free Universal Back Navigation (Hardware Back / Swipe Back / In-App Back)
+    // 3. Smooth Crash-Free & Lag-Free Universal Back Navigation (v5.8)
     const viewHistory = ["messages"];
+    let _handlingPopState = false;
+    let _lastPushAt = 0;
+
+    window.WavelyPushBackLayer = function (tag) {
+      if (_handlingPopState) return;
+      const now = Date.now();
+      if (now - _lastPushAt < 120) return;
+      _lastPushAt = now;
+      try { history.pushState({ wavelyLayer: tag || "layer", ts: now }, ""); } catch (_) {}
+    };
+
     document.querySelectorAll(".nav-item[data-nav]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (_handlingPopState) return;
         const target = btn.dataset.nav;
         if (target && viewHistory[viewHistory.length - 1] !== target) {
           viewHistory.push(target);
           if (viewHistory.length > 20) viewHistory.shift();
-          try { history.pushState({ wavelyView: target }, ""); } catch (_) {}
+          window.WavelyPushBackLayer(`tab:${target}`);
         }
       });
     });
 
     const closeTopmostLayer = () => {
-      // 1. Wavely AI Live Voice overlay
+      // 0. Ignore while hiding spinner popup is active
+      const hidingPop = document.getElementById("wavely-hiding-popup");
+      if (hidingPop && !hidingPop.classList.contains("hidden")) {
+        return true;
+      }
+      // 1. Chat long-press preview menu
+      const previewOv = document.getElementById("chat-preview-overlay");
+      if (previewOv && !previewOv.classList.contains("hidden")) {
+        previewOv.classList.add("hidden");
+        return true;
+      }
+      // 2. Status viewer overlay
+      const statusModal = document.getElementById("status-viewer-modal");
+      if (statusModal && !statusModal.classList.contains("hidden")) {
+        const closeSt = document.getElementById("close-status-viewer");
+        if (closeSt) closeSt.click();
+        else statusModal.classList.add("hidden");
+        return true;
+      }
+      // 3. Wavely AI Live Voice overlay
       const liveOv = document.querySelector("#wai-live-overlay.open");
       if (liveOv) {
         document.querySelector("#wai-live-end-btn")?.click();
         return true;
       }
-      // 2. Wavely AI full overlay
+      // 4. Wavely AI full overlay
       const aiOv = document.getElementById("lai-overlay");
       if (aiOv && aiOv.classList.contains("open")) {
         window.LuminaAI?.close?.();
         return true;
       }
-      // 3. Any open modal backdrop (highest z-index first)
+      // 5. Fullscreen Secret Chats screen
+      const secScr = document.getElementById("wavely-secret-chats-screen");
+      if (secScr && !secScr.classList.contains("hidden")) {
+        secScr.classList.add("hidden");
+        return true;
+      }
+      // 6. Any open modal backdrop (highest z-index first)
       const openModals = Array.from(document.querySelectorAll(".modal-backdrop:not(.hidden)"))
         .filter((m) => m.id !== "auth-modal" && m.id !== "onboarding-modal")
         .sort((a, b) => (parseInt(getComputedStyle(b).zIndex, 10) || 0) - (parseInt(getComputedStyle(a).zIndex, 10) || 0));
@@ -4193,12 +4230,12 @@ document.addEventListener("click", (e) => {
         openModals[0].classList.add("hidden");
         return true;
       }
-      // 4. Open chat room on mobile
+      // 7. Open chat room on mobile
       if (document.body.classList.contains("in-chat-room")) {
         document.getElementById("chat-back-btn")?.click();
         return true;
       }
-      // 5. Previous main tab
+      // 8. Previous main tab
       if (viewHistory.length > 1) {
         viewHistory.pop();
         const prev = viewHistory[viewHistory.length - 1];
@@ -4209,13 +4246,29 @@ document.addEventListener("click", (e) => {
     };
 
     window.addEventListener("popstate", () => {
-      closeTopmostLayer();
+      if (_handlingPopState) return;
+      _handlingPopState = true;
+      try {
+        closeTopmostLayer();
+      } catch (err) {
+        console.warn("Back navigation recovered:", err);
+      } finally {
+        setTimeout(() => { _handlingPopState = false; }, 60);
+      }
     });
 
-    // Push a history entry whenever a chat room or modal opens so hardware Back never closes the PWA!
+    // Push a history entry whenever a chat room or modal opens so hardware/swipe Back never crashes or exits the app
     document.addEventListener("click", (e) => {
-      if (e.target.closest(".chat-item[data-room-id]") || e.target.closest("#wset-row-ui-colors") || e.target.closest("#settings-profile-card") || e.target.closest("#tg-set-privacy")) {
-        try { history.pushState({ wavelyLayer: Date.now() }, ""); } catch (_) {}
+      if (_handlingPopState) return;
+      if (
+        e.target.closest(".chat-item[data-room-id]") ||
+        e.target.closest("#wset-row-ui-colors") ||
+        e.target.closest("#settings-profile-card") ||
+        e.target.closest("#tg-set-privacy") ||
+        e.target.closest("#wset-storage-row") ||
+        e.target.closest("#nl-open-secret-setup-btn")
+      ) {
+        window.WavelyPushBackLayer("ui");
       }
     }, true);
   }
@@ -4388,40 +4441,64 @@ document.addEventListener("click", (e) => {
       window.LuminaToast?.(on ? "Low Data Mode enabled! Auto-download paused & call data optimized." : "Low Data Mode turned off.");
     });
 
-    // 2. Secret Chats PIN Setup & Recovery Modal (ONLY inside Privacy & Security!)
+    // 2. Secret Chats PIN Setup & Recovery Modal (v5.8 Zero-Trace Stealth & Bulletproof Save)
     let setupEmailVerified = false;
     let verifiedRecoveryEmail = "";
     let recCodeVerified = false;
     let recEmailConfirmed = "";
 
-    const refreshSavePinState = () => {
-      const btn = document.getElementById("secret-save-pin-btn");
-      if (btn) btn.disabled = !setupEmailVerified;
+    const setSecretInlineStatus = (msg, kind = "info") => {
+      const box = document.getElementById("secret-inline-status");
+      if (!box) return;
+      if (!msg) {
+        box.classList.add("hidden");
+        box.textContent = "";
+        return;
+      }
+      box.textContent = msg;
+      box.style.color = kind === "err" ? "#fda4af" : kind === "ok" ? "#4ade80" : "#e2e8f0";
+      box.style.borderColor = kind === "err" ? "rgba(251,113,133,0.45)" : kind === "ok" ? "rgba(74,222,128,0.45)" : "rgba(255,255,255,0.16)";
+      box.classList.remove("hidden");
+    };
+
+    const wipeSecretSetupInputs = () => {
+      ["secret-pin-1", "secret-pin-2", "secret-recovery-email", "secret-verify-code"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+      });
+      document.getElementById("secret-status-banner")?.classList.add("hidden");
+      document.getElementById("secret-email-verified-badge")?.classList.add("hidden");
+      document.getElementById("secret-verify-code-wrap")?.classList.add("hidden");
+      setSecretInlineStatus("");
+      setupEmailVerified = false;
+      verifiedRecoveryEmail = "";
+    };
+
+    const verifySecretCodeNow = async (email, code) => {
+      const resp = await fetch(`${getApiBase()}/api/auth/verify-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, code, uid: window.LuminaFirebase?.profile?.uid || "" }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.detail || "Invalid or expired verification code.");
+      setupEmailVerified = true;
+      verifiedRecoveryEmail = email;
+      document.getElementById("secret-verify-code-wrap")?.classList.add("hidden");
+      document.getElementById("secret-email-verified-badge")?.classList.remove("hidden");
+      return true;
     };
 
     const openSecretSetupModal = async () => {
       document.getElementById("nl-privacy-modal")?.classList.add("hidden");
-      const v = await syncVaultFromFirebase();
-      const banner = document.getElementById("secret-status-banner");
-      if (banner) {
-        if (v && v.pinHash) {
-          banner.innerHTML = `<i class="fa-solid fa-shield-halved" style="color:var(--accent);"></i> Secret Chats PIN is active &bull; Recovery: <strong>${v.recoveryEmail || "Verified"}</strong>`;
-          banner.classList.remove("hidden");
-        } else {
-          banner.classList.add("hidden");
-        }
-      }
-      setupEmailVerified = !!(v && v.recoveryEmailVerified && v.recoveryEmail);
-      verifiedRecoveryEmail = v?.recoveryEmail || "";
-      const emailIn = document.getElementById("secret-recovery-email");
-      if (emailIn && verifiedRecoveryEmail) emailIn.value = verifiedRecoveryEmail;
-      document.getElementById("secret-email-verified-badge")?.classList.toggle("hidden", !setupEmailVerified);
-      document.getElementById("secret-verify-code-wrap")?.classList.add("hidden");
-      if (document.getElementById("secret-pin-1")) document.getElementById("secret-pin-1").value = "";
-      if (document.getElementById("secret-pin-2")) document.getElementById("secret-pin-2").value = "";
+      await syncVaultFromFirebase();
+      // ZERO-TRACE STEALTH: Always show blank inputs & NEVER reveal PIN dots or recovery email!
+      wipeSecretSetupInputs();
       const stealthTg = document.getElementById("toggle-stealth-hide-menu");
       if (stealthTg) stealthTg.checked = window.WavelyIsStealthMenuHidden();
-      refreshSavePinState();
+      const saveBtn = document.getElementById("secret-save-pin-btn");
+      if (saveBtn) saveBtn.disabled = false;
+      window.WavelyPushBackLayer?.("secret-setup");
       document.getElementById("wavely-secret-setup-modal")?.classList.remove("hidden");
     };
     window.WavelyOpenSecretSetupModal = openSecretSetupModal;
@@ -4430,11 +4507,13 @@ document.addEventListener("click", (e) => {
       const on = !!e.target.checked;
       setStealthMenuHidden(on, true);
       window.LuminaToast?.(on
-        ? '"Hide to Secret Chats" is now hidden from all chat menus.'
-        : '"Hide to Secret Chats" is now visible in chat long-press menus.');
+        ? '"Move to Secrets" is now hidden from all chat menus.'
+        : '"Move to Secrets" is now visible in chat long-press menus.');
     });
 
     document.getElementById("close-secret-setup-modal")?.addEventListener("click", () => {
+      wipeSecretSetupInputs();
+      window._wavelyPendingSecretRoomId = null;
       document.getElementById("wavely-secret-setup-modal")?.classList.add("hidden");
     });
 
@@ -4457,7 +4536,6 @@ document.addEventListener("click", (e) => {
       if (val !== verifiedRecoveryEmail) {
         setupEmailVerified = false;
         document.getElementById("secret-email-verified-badge")?.classList.add("hidden");
-        refreshSavePinState();
       }
     });
 
@@ -4465,11 +4543,13 @@ document.addEventListener("click", (e) => {
     document.getElementById("secret-send-verify-btn")?.addEventListener("click", async () => {
       const email = String(document.getElementById("secret-recovery-email")?.value || "").trim().toLowerCase();
       if (!email || !email.includes("@")) {
+        setSecretInlineStatus("Please enter a valid recovery email address.", "err");
         window.LuminaToast?.("Please enter a valid recovery email address.");
         return;
       }
       const btn = document.getElementById("secret-send-verify-btn");
       if (btn) { btn.disabled = true; btn.textContent = "Sending..."; }
+      setSecretInlineStatus("Sending 6-digit verification code...", "info");
       try {
         const resp = await fetch(`${getApiBase()}/api/auth/send-otp`, {
           method: "POST",
@@ -4484,9 +4564,12 @@ document.addEventListener("click", (e) => {
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.detail || "Could not send code");
         document.getElementById("secret-verify-code-wrap")?.classList.remove("hidden");
+        setSecretInlineStatus("Code sent! Enter the 6-digit code from your email.", "ok");
         window.LuminaToast?.("Verification code sent to your recovery email!");
       } catch (err) {
-        window.LuminaToast?.(`Failed to send code: ${err?.message || "Please retry"}`);
+        const msg = err?.message || "Please retry";
+        setSecretInlineStatus(`Failed to send code: ${msg}`, "err");
+        window.LuminaToast?.(`Failed to send code: ${msg}`);
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = "Send Code"; }
       }
@@ -4495,65 +4578,99 @@ document.addEventListener("click", (e) => {
     // Confirm 6-digit verification code (Setup)
     document.getElementById("secret-confirm-verify-btn")?.addEventListener("click", async () => {
       const email = String(document.getElementById("secret-recovery-email")?.value || "").trim().toLowerCase();
-      const code = String(document.getElementById("secret-verify-code")?.value || "").trim();
-      if (!code || code.length < 6) {
+      const code = String(document.getElementById("secret-verify-code")?.value || "").replace(/\D/g, "").trim();
+      if (!email || !email.includes("@")) {
+        setSecretInlineStatus("Enter your recovery email first.", "err");
+        return;
+      }
+      if (code.length !== 6) {
+        setSecretInlineStatus("Enter the 6-digit code sent to your email.", "err");
         window.LuminaToast?.("Enter the 6-digit code sent to your email.");
         return;
       }
       const btn = document.getElementById("secret-confirm-verify-btn");
       if (btn) { btn.disabled = true; btn.textContent = "Checking..."; }
+      setSecretInlineStatus("Verifying code...", "info");
       try {
-        const resp = await fetch(`${getApiBase()}/api/auth/verify-otp`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, code, uid: window.LuminaFirebase?.profile?.uid || "" }),
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok) throw new Error(data.detail || "Invalid verification code");
-        setupEmailVerified = true;
-        verifiedRecoveryEmail = email;
-        document.getElementById("secret-verify-code-wrap")?.classList.add("hidden");
-        document.getElementById("secret-email-verified-badge")?.classList.remove("hidden");
-        refreshSavePinState();
-        window.LuminaToast?.("Recovery email verified! Now save your Secret PIN.");
+        await verifySecretCodeNow(email, code);
+        setSecretInlineStatus("Recovery email verified! Now tap Save Secret PIN.", "ok");
+        window.LuminaToast?.("Recovery email verified! Now tap Save Secret PIN.");
       } catch (err) {
-        window.LuminaToast?.(err?.message || "Invalid or expired code.");
+        const msg = err?.message || "Invalid or expired code.";
+        setSecretInlineStatus(msg, "err");
+        window.LuminaToast?.(msg);
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = "Verify"; }
       }
     });
 
-    // Save Secret PIN (4 to 7 digits, confirmed twice, ONLY after recovery email verified!)
+    // Save Secret PIN (4 to 7 digits, confirmed twice; auto-verifies entered 6-digit code if not yet clicked!)
     document.getElementById("secret-save-pin-btn")?.addEventListener("click", async () => {
-      if (!setupEmailVerified || !verifiedRecoveryEmail) {
-        window.LuminaToast?.("Please verify your recovery email first.");
-        return;
-      }
       const p1 = String(document.getElementById("secret-pin-1")?.value || "").trim();
       const p2 = String(document.getElementById("secret-pin-2")?.value || "").trim();
+      const email = String(document.getElementById("secret-recovery-email")?.value || "").trim().toLowerCase();
+      const code = String(document.getElementById("secret-verify-code")?.value || "").replace(/\D/g, "").trim();
+
       if (!/^\d{4,7}$/.test(p1)) {
-        window.LuminaToast?.("PIN must be between 4 and 7 digits (numbers only).");
+        setSecretInlineStatus("PIN must be 4 to 7 digits (numbers only).", "err");
+        window.LuminaToast?.("PIN must be 4 to 7 digits (numbers only).");
         return;
       }
       if (p1 !== p2) {
-        window.LuminaToast?.("PINs do not match. Please enter the same PIN twice.");
+        setSecretInlineStatus("PINs do not match. Enter the same PIN twice.", "err");
+        window.LuminaToast?.("PINs do not match. Enter the same PIN twice.");
         return;
       }
-      const pinHash = await sha256Hex(`wavely_secret_v56:${p1}`);
-      const vaultObj = {
-        pinHash,
-        recoveryEmail: verifiedRecoveryEmail,
-        recoveryEmailVerified: true,
-        hideMenuOption: window.WavelyIsStealthMenuHidden(),
-        updatedAt: Date.now(),
-      };
-      writeLocalVault(vaultObj);
-      const uid = window.LuminaFirebase?.profile?.uid;
-      if (uid && window.LuminaFirebase?.db) {
-        await window.LuminaFirebase.db.ref(`users/${uid}/secretVault`).set(vaultObj).catch(() => {});
+      if (!email || !email.includes("@")) {
+        setSecretInlineStatus("Please enter your recovery email and tap Send Code.", "err");
+        window.LuminaToast?.("Please enter your recovery email first.");
+        return;
       }
-      document.getElementById("wavely-secret-setup-modal")?.classList.add("hidden");
-      window.LuminaToast?.("Secret Chats PIN saved! Type your PIN in Saved Messages anytime to open Secret Chats.");
+
+      const saveBtn = document.getElementById("secret-save-pin-btn");
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...'; }
+      try {
+        if (!setupEmailVerified || verifiedRecoveryEmail !== email) {
+          if (code.length === 6) {
+            setSecretInlineStatus("Verifying code & saving PIN...", "info");
+            await verifySecretCodeNow(email, code);
+          } else {
+            setSecretInlineStatus("Tap Send Code and enter the 6-digit code from your email first.", "err");
+            window.LuminaToast?.("Please verify your recovery email first.");
+            return;
+          }
+        }
+        const pinHash = await sha256Hex(`wavely_secret_v56:${p1}`);
+        const vaultObj = {
+          pinHash,
+          recoveryEmail: verifiedRecoveryEmail,
+          recoveryEmailVerified: true,
+          hideMenuOption: window.WavelyIsStealthMenuHidden(),
+          updatedAt: Date.now(),
+        };
+        writeLocalVault(vaultObj);
+        const uid = window.LuminaFirebase?.profile?.uid;
+        if (uid && window.LuminaFirebase?.db) {
+          await window.LuminaFirebase.db.ref(`users/${uid}/secretVault`).set(vaultObj).catch(() => {});
+        }
+        // Wipe all fields immediately so zero trace remains!
+        wipeSecretSetupInputs();
+        document.getElementById("wavely-secret-setup-modal")?.classList.add("hidden");
+
+        const pendingRid = window._wavelyPendingSecretRoomId;
+        window._wavelyPendingSecretRoomId = null;
+        if (pendingRid && typeof window.WavelyHideRoomWithAnimation === "function") {
+          window.WavelyHideRoomWithAnimation(pendingRid);
+        } else {
+          window.LuminaToast?.("Secret PIN saved! Type your PIN in Saved Messages anytime.");
+        }
+      } catch (err) {
+        const msg = err?.message || "Could not save Secret PIN. Please try again.";
+        setSecretInlineStatus(msg, "err");
+        window.LuminaToast?.(msg);
+      } finally {
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.innerHTML = '<i class="fa-solid fa-lock"></i> Save Secret PIN'; }
+      }
     });
 
     // Recovery Flow: Send Recovery Code
