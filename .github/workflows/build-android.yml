@@ -21,20 +21,30 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Prepare web assets & inject Native Push Bridge
+      - name: Check google-services.json & prepare web assets
         run: |
           rm -rf www
           mkdir -p www
           cp index.html manifest.json firebase-messaging-sw.js www/
           cp -r css js assets www/
 
-          cat > www/js/native-push-bridge.js << 'EOF'
+          HAS_FCM="false"
+          if [ -f "google-services.json" ]; then
+            HAS_FCM="true"
+            echo "HAS_FCM=true" >> $GITHUB_ENV
+            echo "google-services.json found — enabling full native FCM Push!"
+          else
+            echo "HAS_FCM=false" >> $GITHUB_ENV
+            echo "google-services.json not found — using safe LocalNotifications mode (no crash)."
+          fi
+
+          cat > www/js/native-push-bridge.js << EOF
           (() => {
             const Cap = window.Capacitor;
+            const HAS_NATIVE_FCM = ${HAS_FCM};
             if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) return;
-            const Push = Cap.Plugins?.PushNotifications;
+            const Push = HAS_NATIVE_FCM ? Cap.Plugins?.PushNotifications : null;
             const Local = Cap.Plugins?.LocalNotifications;
-            if (!Push) return;
 
             let savedToken = "";
             const syncTokenToFirebase = (token) => {
@@ -44,10 +54,9 @@ jobs:
                 const uid = window.LuminaFirebase?.profile?.uid || window.LuminaFirebase?.auth?.currentUser?.uid;
                 const db = window.LuminaFirebase?.db;
                 if (uid && db) {
-                  const plat = (Cap.getPlatform?.() || "android").toLowerCase();
-                  db.ref(`users/${uid}/fcmTokens/native_${plat}`).set({
+                  db.ref("users/" + uid + "/fcmTokens/native_android").set({
                     token,
-                    platform: plat,
+                    platform: "android",
                     updatedAt: Date.now()
                   }).catch(() => {});
                   return true;
@@ -63,10 +72,10 @@ jobs:
               }
             };
 
-            async function initNativePush() {
+            async function initNativeNotifs() {
               try {
-                if (Push.createChannel) {
-                  await Push.createChannel({
+                if (Local && Local.createChannel) {
+                  await Local.createChannel({
                     id: "wavely_high_priority",
                     name: "Wavely Messages & Calls",
                     description: "Instant messages, mentions, and incoming calls",
@@ -77,41 +86,30 @@ jobs:
                     lights: true
                   }).catch(() => {});
                 }
-                let perm = await Push.checkPermissions();
-                if (perm.receive !== "granted") {
-                  perm = await Push.requestPermissions();
-                }
-                if (perm.receive === "granted") {
-                  await Push.register();
-                }
                 if (Local && Local.requestPermissions) {
                   await Local.requestPermissions().catch(() => {});
                 }
-                Push.addListener("registration", (t) => {
-                  if (t?.value) syncTokenToFirebase(t.value);
-                });
-                Push.addListener("pushNotificationReceived", (notif) => {
-                  if (Local && notif?.title) {
-                    Local.schedule({
-                      notifications: [{
-                        id: Math.floor(Date.now() % 2147483000),
-                        title: notif.title,
-                        body: notif.body || "New message",
-                        channelId: "wavely_high_priority",
-                        sound: "default"
-                      }]
-                    }).catch(() => {});
+                if (Push) {
+                  let perm = await Push.checkPermissions();
+                  if (perm.receive !== "granted") {
+                    perm = await Push.requestPermissions();
                   }
-                });
+                  if (perm.receive === "granted") {
+                    await Push.register();
+                  }
+                  Push.addListener("registration", (t) => {
+                    if (t?.value) syncTokenToFirebase(t.value);
+                  });
+                }
               } catch (e) {
-                console.warn("[Wavely Native Push]", e);
+                console.warn("[Wavely Native Notif]", e);
               }
             }
 
             if (document.readyState === "loading") {
-              document.addEventListener("DOMContentLoaded", initNativePush);
+              document.addEventListener("DOMContentLoaded", initNativeNotifs);
             } else {
-              initNativePush();
+              initNativeNotifs();
             }
             window.addEventListener("online", () => { if (savedToken) syncTokenToFirebase(savedToken); });
           })();
@@ -127,10 +125,14 @@ jobs:
               p.write_text(html, encoding="utf-8")
           EOF
 
-      - name: Initialize Capacitor Android project with Push & Local Notifications
+      - name: Initialize Capacitor Android project
         run: |
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/push-notifications@6 @capacitor/local-notifications@6
+          if [ "$HAS_FCM" = "true" ]; then
+            npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/push-notifications@6 @capacitor/local-notifications@6
+          else
+            npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6
+          fi
           cat > capacitor.config.json << 'EOF'
           {
             "appId": "com.wavely.chat",
@@ -159,14 +161,9 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Copy google-services.json if present in repo
-        run: |
-          if [ -f "google-services.json" ]; then
-            cp google-services.json android/app/google-services.json
-            echo "google-services.json copied for full background FCM push!"
-          else
-            echo "WARNING: google-services.json not found in repo root. Add it from Firebase Console for app-closed FCM notifications."
-          fi
+      - name: Copy google-services.json if present
+        if: env.HAS_FCM == 'true'
+        run: cp google-services.json android/app/google-services.json
 
       - name: Add Notifications, Background, WakeLock, Camera & Mic permissions
         run: |
@@ -186,7 +183,6 @@ jobs:
               '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
               '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
               '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
-              '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
               '<uses-permission android:name="android.permission.CAMERA" />',
               '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
               '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
@@ -194,15 +190,6 @@ jobs:
           missing = [p for p in perms if p not in txt]
           if missing:
               txt = txt.replace("<application", "\n    ".join(missing) + "\n\n    <application", 1)
-
-          meta_tags = [
-              '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="wavely_high_priority" />',
-              '<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@mipmap/ic_launcher" />',
-              '<meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/colorAccent" />',
-          ]
-          missing_meta = [m for m in meta_tags if m not in txt]
-          if missing_meta:
-              txt = txt.replace("</application>", "\n        ".join(missing_meta) + "\n    </application>", 1)
 
           manifest.write_text(txt, encoding="utf-8")
           EOF
