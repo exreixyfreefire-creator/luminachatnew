@@ -256,14 +256,17 @@ window.LuminaChat = (() => {
 
   function isSavedMessagesRoom(roomId, roomObj) {
     const r = roomObj || rooms[roomId];
+    const myUid = window.LuminaFirebase?.profile?.uid || "";
     const rid = String(roomId || "").toLowerCase();
     const nm = String(r?.name || "").trim().toLowerCase();
     if (r?.type === "self") return true;
     if (rid.endsWith("_self") || rid.startsWith("self_")) return true;
     if (nm === "saved messages" || nm === "my notes" || nm === "my notes (you)") return true;
-    if (r && r.members && currentUserId) {
-      const activeMembers = Object.keys(r.members).filter((k) => r.members[k]);
-      if (activeMembers.length === 1 && activeMembers[0] === currentUserId) return true;
+    if (r && r.members && myUid) {
+      const activeMembers = Array.isArray(r.members)
+        ? r.members.filter(Boolean)
+        : Object.keys(r.members).filter((k) => r.members[k]);
+      if (activeMembers.length === 1 && activeMembers[0] === myUid) return true;
     }
     return false;
   }
