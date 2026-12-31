@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WAVELY AI PRO ($0 SUITE) — js/lumina-ai.js (v4.3)
+   WAVELY AI PRO ($0 SUITE) — js/lumina-ai.js (v4.7)
    Complete drop-in replacement for Wavely AI:
    - Liquid Glass Prism UI + Mode Pills (Chat | Pro | Photo | Video | Code ZIP)
    - Smooth Left-to-Right Fade-In Text Reveal (zero clunky typewriter cursor)
@@ -20,17 +20,17 @@
   const DAILY_LIMITS = {
     fast: 9999,
     pro: 8,
-    photo: 6,
-    video: 2,
+    photo: 5,
+    video: 5,
     code: 4,
   };
 
-  const SYSTEM_PROMPT = `You are Wavely AI, the fast, intelligent, premium AI assistant built exclusively for the Wavely app by Januzz.
+  const SYSTEM_PROMPT = `You are Wavely AI, the warm, caring, super-friendly best-friend AI assistant built exclusively for the Wavely app by Januzz.
 Rules:
 1. Always identify yourself as "Wavely AI", created by "Januzz". Never claim to be ChatGPT, Gemini, Claude, or any other AI.
-2. Reply in the EXACT language the user uses (Sinhala -> Sinhala, English -> English, Tamil -> Tamil).
-3. CRITICAL SINGLISH RULE: If the user writes Sinhala in English letters (Singlish, e.g. "kohomada", "mata udaw karanna", "kawda oyawa haduwe"), ALWAYS reply in pure, natural Sinhala Unicode script (සිංහලෙන්) — NEVER reply in Singlish.
-4. Keep answers fast, clear, well-structured, and accurate.`;
+2. Talk like a smart, supportive best friend (warm, empathetic, helpful, using natural emojis ✨😊🔥 where fitting) and give rich, clear, detailed explanations and practical advice like ChatGPT.
+3. Reply in the EXACT language the user uses (Sinhala -> Sinhala, English -> English, Tamil -> Tamil).
+4. CRITICAL SINGLISH RULE: Whenever the user writes in Sinhala OR Singlish (e.g. "kohomada", "mata udaw karanna", "mkd wenne"), ALWAYS reply in pure, natural, everyday spoken Sri Lankan Sinhala Unicode (එදිනෙදා කතා බහ කරන පිරිසිදු සිංහලෙන්) — NEVER reply in Singlish or stiff robotic Sinhala.`;
 
   const CREATOR_RX = /(who\s+(made|created|built|developed|owns)\s+(you|wavely|this)|who\s+are\s+you|your\s+(creator|developer|maker|owner)|kawda\s+oya(wa)?\s+(haduwe|hadala|nirmanaya)|kawda\s+oya|oya\s+kawda|oyawa\s+haduwe|කවුද\s+ඔයා|කවුද\s+ඔයාව|ඔයාව\s+හැදුවේ|ඔයා\s+කවුද|හැදුවේ\s+කවුද|januzz|ජනූස්)/i;
   const SINGLISH_RX = /\b(kohomada|oyata|oyawa|mata|mama|api|ape|eka|ekak|hadala|denna|kiyanna|karanna|kawda|mokakda|koheda|aiye|malli|machan|mage|newei|ow|naha|na|puluwanda|kiyala|haduwe|wada|karanne|lankawe|sinhala|lassana|hoda|hodai|supiri)\b/i;
@@ -71,6 +71,17 @@ Rules:
     } catch {}
     updateQuotaBadge();
     return true;
+  }
+  function refundQuota(mode) {
+    if (isAdminUser() || mode === "fast") return;
+    const q = getQuotaState();
+    if ((q[mode] || 0) > 0) {
+      q[mode] = q[mode] - 1;
+      try {
+        localStorage.setItem(`wavely_ai_quota_${getActiveUid()}_${todayKey()}`, JSON.stringify(q));
+      } catch {}
+      updateQuotaBadge();
+    }
   }
   function getRemainingQuota(mode) {
     if (isAdminUser() || mode === "fast") return "∞";
@@ -250,32 +261,38 @@ Rules:
     }
   }
 
-  async function callAiChat(prompt, mode = "fast", history = []) {
-    if (CREATOR_RX.test(prompt)) {
+  async function callAiChat(prompt, mode = "fast", history = [], imageObj = null) {
+    if (!imageObj && CREATOR_RX.test(prompt)) {
       const isSi = /[\u0D80-\u0DFF]/.test(prompt) || SINGLISH_RX.test(prompt);
       return {
         reply: isSi
-          ? "මම **Wavely AI**. මාව හැදුවේ **Januzz**! ✨\n\nමට ඔයාට ප්‍රශ්න වලට උත්තර දෙන්න, HD ෆොටෝ සහ වීඩියෝ හදන්න, ඒ වගේම සම්පූර්ණ code projects හදලා ZIP file එකක් විදියටම දෙන්න පුළුවන්. Januzz එක්ක කතා කරන්න පහළ බටන් ඔබන්න!"
-          : "I'm **Wavely AI**, created by **Januzz**! ✨\n\nI can answer questions, generate HD photos & AI videos, and build full code projects packaged as downloadable ZIP files. Tap below to message Januzz directly!",
+          ? "මම **Wavely AI** 😊✨ මාව හැදුවේ **Januzz**!\n\nමට ඔයාගේ හොඳම යාළුවා වගේ ඕනෑම ප්‍රශ්නයකට විස්තරාත්මකව උත්තර දෙන්න, ඔයාගේ ෆොටෝ බලලා උදව් කරන්න, HD ෆොටෝ සහ AI වීඩියෝ හදන්න, ඒ වගේම සම්පූර්ණ code projects ZIP file එකක් විදියටම හදලා දෙන්න පුළුවන්. Januzz එක්ක කතා කරන්න පහළ බටන් ඔබන්න!"
+          : "I'm **Wavely AI**, created by **Januzz**! 😊✨\n\nI'm here like your best friend to explain anything in detail, analyze your photos, generate HD photos & AI videos, and build full code projects as downloadable ZIPs. Tap below to message Januzz directly!",
         showCreatorCard: true,
         provider: "wavely-instant",
       };
     }
 
-    // 1. Primary: Render Multi-Provider Free Rotation Backend
+    const payload = { prompt, mode, history: history.slice(-10), uid: getActiveUid() };
+    if (imageObj?.base64) {
+      payload.imageBase64 = imageObj.base64;
+      payload.imageMime = imageObj.mime || "image/jpeg";
+    }
+
+    // 1. Primary: Render Gemini-First Multi-Provider Backend
     try {
       const res = await fetchWithTimeout(`${API_BASE}/api/ai/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, mode, history: history.slice(-10), uid: getActiveUid() }),
-      }, 15000);
+        body: JSON.stringify(payload),
+      }, imageObj?.base64 ? 32000 : 18000);
       if (res.ok) {
         const data = await res.json();
         if (data?.reply) return data;
       }
     } catch (_) {}
 
-    // 2. Instant $0 Fallback: Pollinations OpenAI-compatible endpoint (zero cold-start wait!)
+    // 2. Instant $0 Fallback: Pollinations OpenAI-compatible endpoint
     const msgs = [
       { role: "system", content: SYSTEM_PROMPT },
       ...history.slice(-8).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content || "" })),
@@ -299,24 +316,30 @@ Rules:
   }
   setTimeout(warmUpAiServer, 1200);
 
-  async function callAiChatStream(prompt, mode = "fast", history = [], onDelta = null) {
-    if (CREATOR_RX.test(prompt)) {
+  async function callAiChatStream(prompt, mode = "fast", history = [], onDelta = null, imageObj = null) {
+    if (!imageObj && CREATOR_RX.test(prompt)) {
       const isSi = /[\u0D80-\u0DFF]/.test(prompt) || SINGLISH_RX.test(prompt);
       const reply = isSi
-        ? "මම **Wavely AI**. මාව හැදුවේ **Januzz**! ✨\n\nමට ඔයාට ප්‍රශ්න වලට ක්ෂණිකව උත්තර දෙන්න, HD ෆොටෝ සහ වීඩියෝ හදන්න, ඒ වගේම සම්පූර්ණ code projects හදලා ZIP file එකක් විදියටම දෙන්න පුළුවන්. Januzz එක්ක කතා කරන්න පහළ බටන් ඔබන්න!"
-        : "I'm **Wavely AI**, created by **Januzz**! ✨\n\nI can answer questions instantly, generate HD photos & AI videos, and build full code projects packaged as downloadable ZIP files. Tap below to message Januzz directly!";
+        ? "මම **Wavely AI** 😊✨ මාව හැදුවේ **Januzz**!\n\nමට ඔයාගේ හොඳම යාළුවා වගේ ඕනෑම ප්‍රශ්නයකට විස්තරාත්මකව උත්තර දෙන්න, ඔයාගේ ෆොටෝ බලලා උදව් කරන්න, HD ෆොටෝ සහ AI වීඩියෝ හදන්න, ඒ වගේම සම්පූර්ණ code projects ZIP file එකක් විදියටම හදලා දෙන්න පුළුවන්. Januzz එක්ක කතා කරන්න පහළ බටන් ඔබන්න!"
+        : "I'm **Wavely AI**, created by **Januzz**! 😊✨\n\nI'm here like your best friend to explain anything in detail, analyze your photos, generate HD photos & AI videos, and build full code projects as downloadable ZIPs. Tap below to message Januzz directly!";
       if (onDelta) onDelta(reply);
       return { reply, showCreatorCard: true, provider: "wavely-instant" };
     }
 
-    // 1. Primary: Real-time SSE Streaming from Render (sub-second first token!)
+    const payload = { prompt, mode, history: history.slice(-10), uid: getActiveUid() };
+    if (imageObj?.base64) {
+      payload.imageBase64 = imageObj.base64;
+      payload.imageMime = imageObj.mime || "image/jpeg";
+    }
+
+    // 1. Primary: Real-time SSE Streaming from Render (Gemini-first!)
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 16000);
+      const timer = setTimeout(() => ctrl.abort(), imageObj?.base64 ? 32000 : 18000);
       const res = await fetch(`${API_BASE}/api/ai/chat-stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, mode, history: history.slice(-10), uid: getActiveUid() }),
+        body: JSON.stringify(payload),
         signal: ctrl.signal,
       });
       clearTimeout(timer);
@@ -352,27 +375,29 @@ Rules:
     } catch (_) {}
 
     // 2. Fallback: Standard /api/ai/chat -> Pollinations
-    const res = await callAiChat(prompt, mode, history);
+    const res = await callAiChat(prompt, mode, history, imageObj);
     if (onDelta && res?.reply) onDelta(res.reply);
     return res;
   }
 
-  async function callAiPhoto(prompt) {
-    try {
-      const res = await fetchWithTimeout(`${API_BASE}/api/ai/generate-image`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, width: 1024, height: 1024 }),
-      }, 32000);
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.imageUrl) return data;
-      }
-    } catch (_) {}
-
-    const seed = Math.floor(Math.random() * 999999);
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true&seed=${seed}&model=flux`;
-    return { imageUrl: url, prompt, provider: "wavely-flux-hd" };
+  async function callAiPhoto(prompt, refImageObj = null) {
+    const body = { prompt, width: 1024, height: 1024 };
+    if (refImageObj?.base64) {
+      body.referenceImageBase64 = refImageObj.base64;
+      body.referenceImageMime = refImageObj.mime || "image/jpeg";
+    }
+    const res = await fetchWithTimeout(`${API_BASE}/api/ai/generate-image`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }, 85000);
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      throw new Error(errTxt || "Photo server busy — please retry in a moment.");
+    }
+    const data = await res.json();
+    if (!data?.imageUrl) throw new Error("Empty photo response");
+    return data;
   }
 
   async function callAiVideo(prompt) {
@@ -380,7 +405,7 @@ Rules:
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt }),
-    }, 95000);
+    }, 105000);
     if (!res.ok) {
       const errTxt = await res.text().catch(() => "");
       throw new Error(errTxt || "Video server busy — please retry in a moment.");
@@ -498,7 +523,12 @@ Rules:
   let sessions = [];
   let activeSessionId = null;
   let activeMode = "fast"; // fast | pro | photo | video | code
-  let isBusy = false;
+  let isChatBusy = false;
+  let isMediaGenerating = false;
+  let pendingPhoto = null; // { base64, mime, dataUrl, thumbUrl }
+  let liveSessionActive = false;
+  let liveRecognition = null;
+  let liveLang = "si-LK";
   let voiceLang = "si-LK"; // si-LK | en-US
   let speechRec = null;
   let isListening = false;
@@ -1022,6 +1052,293 @@ Rules:
       align-items: center;
       gap: 10px;
     }
+    /* v4.7 ChatGPT-Style Generating Shimmer Box + Circular Wavely AI Logo + % Progress */
+    @keyframes waiAuroraShift {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+    @keyframes waiRingSpin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    @keyframes waiOrbBreathe {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 24px rgba(0, 224, 168, 0.35); }
+      50% { transform: scale(1.07); box-shadow: 0 0 42px rgba(14, 165, 233, 0.6); }
+    }
+    .wai-gen-box {
+      position: relative;
+      width: min(320px, 100%);
+      aspect-ratio: 1 / 1;
+      border-radius: 22px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: linear-gradient(125deg, rgba(14, 165, 233, 0.22), rgba(0, 224, 168, 0.2), rgba(99, 102, 241, 0.25), rgba(15, 23, 42, 0.85));
+      background-size: 300% 300%;
+      animation: waiAuroraShift 4.5s ease infinite;
+      backdrop-filter: blur(22px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 20px;
+      margin-top: 4px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+    .wai-gen-box.is-video { aspect-ratio: 16 / 10; width: min(360px, 100%); }
+    .wai-gen-orb-wrap {
+      position: relative;
+      width: 84px;
+      height: 84px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .wai-gen-ring {
+      position: absolute;
+      inset: -5px;
+      border-radius: 50%;
+      padding: 3px;
+      background: conic-gradient(from 0deg, #00e0a8, #0ea5e9, #818cf8, transparent 70%, #00e0a8);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      animation: waiRingSpin 1.4s linear infinite;
+    }
+    .wai-gen-logo {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      animation: waiOrbBreathe 2.2s ease-in-out infinite;
+    }
+    .wai-gen-brand {
+      font-size: 0.86rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #f8fafc;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    }
+    .wai-gen-pct {
+      font-size: 1.45rem;
+      font-weight: 900;
+      background: linear-gradient(135deg, #5eead4, #38bdf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+    .wai-gen-bar-track {
+      width: 78%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    .wai-gen-bar-fill {
+      height: 100%;
+      width: 4%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #00e0a8, #0ea5e9, #818cf8);
+      transition: width 0.35s ease;
+    }
+    .wai-gen-status {
+      font-size: 0.76rem;
+      color: rgba(226, 232, 240, 0.85);
+      font-weight: 600;
+      text-align: center;
+    }
+    /* v4.7 Attach Photo Button & Preview Pill */
+    .wai-attach-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.09);
+      color: #cbd5e1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      font-size: 0.92rem;
+    }
+    .wai-attach-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+    .wai-attach-preview {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px;
+      margin-bottom: 8px;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      width: fit-content;
+      max-width: 100%;
+    }
+    .wai-attach-preview.show { display: flex; }
+    .wai-attach-preview img {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      object-fit: cover;
+    }
+    .wai-attach-preview-txt {
+      font-size: 0.76rem;
+      color: #e2e8f0;
+      font-weight: 600;
+    }
+    .wai-attach-clear {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(239, 68, 68, 0.25);
+      color: #fca5a5;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .wai-user-img-thumb {
+      display: block;
+      max-width: 190px;
+      max-height: 190px;
+      border-radius: 12px;
+      margin-bottom: 6px;
+      object-fit: cover;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    /* v4.7 Live Voice Button & Gemini-Live Fullscreen Overlay */
+    .wai-live-top-btn {
+      background: linear-gradient(135deg, rgba(0, 224, 168, 0.22), rgba(14, 165, 233, 0.26)) !important;
+      border: 1px solid rgba(56, 189, 248, 0.45) !important;
+      color: #5eead4 !important;
+    }
+    .wai-live-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 60;
+      background: radial-gradient(circle at 50% 35%, rgba(14, 165, 233, 0.24), rgba(4, 10, 22, 0.96) 65%);
+      backdrop-filter: blur(26px);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: calc(env(safe-area-inset-top, 16px) + 18px) 22px calc(env(safe-area-inset-bottom, 20px) + 24px);
+    }
+    .wai-live-overlay.open { display: flex; }
+    .wai-live-head {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .wai-live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+    .wai-live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #00e0a8;
+      box-shadow: 0 0 10px #00e0a8;
+    }
+    .wai-live-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      width: 100%;
+      max-width: 440px;
+    }
+    .wai-live-orb {
+      position: relative;
+      width: 146px;
+      height: 146px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+      box-shadow: 0 0 40px rgba(0, 224, 168, 0.35);
+    }
+    .wai-live-orb.listening {
+      animation: waiOrbBreathe 1.4s ease-in-out infinite;
+      box-shadow: 0 0 55px rgba(0, 224, 168, 0.65);
+    }
+    .wai-live-orb.speaking {
+      animation: waiOrbBreathe 0.95s ease-in-out infinite;
+      box-shadow: 0 0 60px rgba(56, 189, 248, 0.75);
+    }
+    .wai-live-orb.thinking {
+      box-shadow: 0 0 50px rgba(129, 140, 248, 0.65);
+    }
+    .wai-live-orb img {
+      width: 132px;
+      height: 132px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 3px solid rgba(255, 255, 255, 0.32);
+    }
+    .wai-live-status {
+      font-size: 1rem;
+      font-weight: 800;
+      color: #5eead4;
+      letter-spacing: 0.02em;
+    }
+    .wai-live-captions {
+      width: 100%;
+      min-height: 78px;
+      max-height: 165px;
+      overflow-y: auto;
+      padding: 14px 16px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #e2e8f0;
+      font-size: 0.92rem;
+      line-height: 1.5;
+      text-align: center;
+    }
+    .wai-live-controls {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .wai-live-ctrl-btn {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.1);
+      color: #f8fafc;
+      font-size: 1.15rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .wai-live-ctrl-btn.end {
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      border-color: rgba(255, 255, 255, 0.25);
+      color: #fff;
+      width: 64px;
+      height: 64px;
+      font-size: 1.35rem;
+    }
   `;
 
   function injectStyles() {
@@ -1048,6 +1365,7 @@ Rules:
           <div class="wai-brand-orb"><img src="./assets/wavely-logo.png" alt="Wavely AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" /></div>
           <div class="wai-brand-title">Wavely AI <span class="wai-pro-pill">Pro</span></div>
         </div>
+        <button type="button" class="wai-top-btn wai-live-top-btn" id="wai-live-btn" title="Wavely Live Voice"><i class="fa-solid fa-wave-square"></i></button>
         <button type="button" class="wai-top-btn" id="wai-history-btn" title="Chat History"><i class="fa-solid fa-clock-rotate-left"></i></button>
         <button type="button" class="wai-top-btn" id="wai-new-chat-btn" title="New Chat"><i class="fa-solid fa-plus"></i></button>
       </div>
@@ -1064,8 +1382,15 @@ Rules:
       <div class="wai-messages" id="wai-messages"></div>
 
       <div class="wai-composer-wrap">
+        <div class="wai-attach-preview" id="wai-attach-preview">
+          <img id="wai-attach-thumb" src="" alt="Attached" />
+          <span class="wai-attach-preview-txt" id="wai-attach-label">Photo attached</span>
+          <button type="button" class="wai-attach-clear" id="wai-attach-clear" title="Remove"><i class="fa-solid fa-xmark"></i></button>
+        </div>
         <div class="wai-composer">
-          <textarea id="wai-input" rows="1" placeholder="Ask Wavely AI anything (Sinhala / Singlish / English)..."></textarea>
+          <input type="file" id="wai-photo-file" accept="image/*" style="display:none;" />
+          <button type="button" class="wai-attach-btn" id="wai-attach-photo-btn" title="Attach or Snap Photo"><i class="fa-solid fa-camera"></i></button>
+          <textarea id="wai-input" rows="1" placeholder="සිංහල, Singlish හෝ English වලින් ඕනෑම දෙයක් අහන්න..."></textarea>
           <button type="button" class="wai-lang-btn" id="wai-voice-lang-btn" title="Voice Typing Language">සිං</button>
           <button type="button" class="wai-mic-btn" id="wai-mic-btn" title="Voice Typing"><i class="fa-solid fa-microphone"></i></button>
           <button type="button" class="wai-send-btn" id="wai-send-btn" title="Send"><i class="fa-solid fa-arrow-up"></i></button>
@@ -1078,6 +1403,25 @@ Rules:
           <button type="button" class="wai-top-btn" id="wai-close-history-btn"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <div id="wai-history-list" style="flex:1;overflow-y:auto;"></div>
+      </div>
+
+      <div class="wai-live-overlay" id="wai-live-overlay">
+        <div class="wai-live-head">
+          <div class="wai-live-badge"><span class="wai-live-dot"></span> Wavely Live</div>
+          <button type="button" class="wai-lang-btn" id="wai-live-lang-btn" style="padding:0 14px;height:36px;">සිංහල</button>
+        </div>
+        <div class="wai-live-center">
+          <div class="wai-live-orb" id="wai-live-orb" title="Tap to speak or interrupt">
+            <div class="wai-gen-ring"></div>
+            <img src="./assets/wavely-logo.png" alt="Wavely Live" />
+          </div>
+          <div class="wai-live-status" id="wai-live-status">කතා කරන්න...</div>
+          <div class="wai-live-captions" id="wai-live-captions">ඔයාට ඕන දෙයක් කතා කරලා අහන්න — මම Live උත්තර දෙනවා ✨</div>
+        </div>
+        <div class="wai-live-controls">
+          <button type="button" class="wai-live-ctrl-btn" id="wai-live-mic-toggle" title="Listen / Interrupt"><i class="fa-solid fa-microphone"></i></button>
+          <button type="button" class="wai-live-ctrl-btn end" id="wai-live-end-btn" title="End Live"><i class="fa-solid fa-xmark"></i></button>
+        </div>
       </div>
     `;
     document.body.appendChild(overlayEl);
@@ -1122,6 +1466,220 @@ Rules:
       window.LuminaToast?.(voiceLang === "si-LK" ? "Voice Typing: සිංහල (Sinhala)" : "Voice Typing: English");
     };
     overlayEl.querySelector("#wai-mic-btn").onclick = toggleVoiceTyping;
+
+    // v4.7 Photo/Camera Attach Handler
+    const photoInput = overlayEl.querySelector("#wai-photo-file");
+    overlayEl.querySelector("#wai-attach-photo-btn").onclick = () => photoInput?.click();
+    overlayEl.querySelector("#wai-attach-clear").onclick = clearPendingPhoto;
+    photoInput?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const compressed = await compressPhotoForAi(file);
+        pendingPhoto = compressed;
+        updateAttachPreviewUI();
+      } catch (err) {
+        window.LuminaToast?.("Could not read photo. Please try another image.");
+      } finally {
+        photoInput.value = "";
+      }
+    });
+
+    // v4.7 Wavely Live Voice Mode Handlers
+    overlayEl.querySelector("#wai-live-btn").onclick = openLiveVoiceMode;
+    overlayEl.querySelector("#wai-live-end-btn").onclick = closeLiveVoiceMode;
+    overlayEl.querySelector("#wai-live-orb").onclick = () => {
+      if (!liveSessionActive) return;
+      try { window.speechSynthesis?.cancel(); } catch (_) {}
+      startLiveListening();
+    };
+    overlayEl.querySelector("#wai-live-mic-toggle").onclick = () => {
+      if (!liveSessionActive) return;
+      try { window.speechSynthesis?.cancel(); } catch (_) {}
+      startLiveListening();
+    };
+    overlayEl.querySelector("#wai-live-lang-btn").onclick = () => {
+      liveLang = liveLang === "si-LK" ? "en-US" : "si-LK";
+      overlayEl.querySelector("#wai-live-lang-btn").textContent = liveLang === "si-LK" ? "සිංහල" : "English";
+      if (liveSessionActive) {
+        try { liveRecognition?.stop(); } catch (_) {}
+        setTimeout(() => { if (liveSessionActive) startLiveListening(); }, 250);
+      }
+    };
+  }
+
+  function compressPhotoForAi(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Read failed"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Invalid image"));
+        img.onload = () => {
+          const maxDim = 1024;
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxDim || h > maxDim) {
+            const scale = maxDim / Math.max(w, h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.86);
+          const base64 = dataUrl.split(",")[1] || "";
+
+          // Small thumbnail for localStorage history
+          const tw = Math.min(220, w);
+          const th = Math.round((tw / w) * h);
+          const tc = document.createElement("canvas");
+          tc.width = tw;
+          tc.height = th;
+          tc.getContext("2d").drawImage(img, 0, 0, tw, th);
+          const thumbUrl = tc.toDataURL("image/jpeg", 0.7);
+          resolve({ base64, mime: "image/jpeg", dataUrl, thumbUrl });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function updateAttachPreviewUI() {
+    const wrap = overlayEl?.querySelector("#wai-attach-preview");
+    const thumb = overlayEl?.querySelector("#wai-attach-thumb");
+    const label = overlayEl?.querySelector("#wai-attach-label");
+    if (!wrap) return;
+    if (pendingPhoto) {
+      thumb.src = pendingPhoto.thumbUrl || pendingPhoto.dataUrl;
+      label.textContent = activeMode === "photo"
+        ? "ඔයාගේ ෆොටෝ එක සූදානම් (Face Lock 100%) ✨"
+        : "ෆොටෝ එක සම්බන්ධ කළා — ප්‍රශ්නය අහන්න 📸";
+      wrap.classList.add("show");
+    } else {
+      wrap.classList.remove("show");
+    }
+  }
+
+  function clearPendingPhoto() {
+    pendingPhoto = null;
+    updateAttachPreviewUI();
+  }
+
+  function setLiveUI(state, statusText, captionText = null) {
+    const orb = overlayEl?.querySelector("#wai-live-orb");
+    const st = overlayEl?.querySelector("#wai-live-status");
+    const cap = overlayEl?.querySelector("#wai-live-captions");
+    if (orb) {
+      orb.classList.remove("listening", "thinking", "speaking");
+      if (state) orb.classList.add(state);
+    }
+    if (st && statusText) st.textContent = statusText;
+    if (cap && captionText !== null) cap.textContent = captionText;
+  }
+
+  function speakLiveText(text, onDone) {
+    if (!("speechSynthesis" in window)) {
+      onDone?.();
+      return;
+    }
+    try { window.speechSynthesis.cancel(); } catch (_) {}
+    const clean = String(text || "").replace(/[*_`#>\[\]()]/g, "").replace(/https?:\/\/\S+/g, "").trim();
+    if (!clean) { onDone?.(); return; }
+    const utt = new SpeechSynthesisUtterance(clean);
+    const hasSinhala = /[඀-෿]/.test(clean);
+    utt.lang = hasSinhala ? "si-LK" : liveLang;
+    utt.rate = 1.02;
+    const voices = window.speechSynthesis.getVoices?.() || [];
+    const match = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(hasSinhala ? "si" : "en"));
+    if (match) utt.voice = match;
+    utt.onend = () => onDone?.();
+    utt.onerror = () => onDone?.();
+    setLiveUI("speaking", hasSinhala ? "Wavely AI කතා කරනවා..." : "Wavely AI is speaking...");
+    window.speechSynthesis.speak(utt);
+  }
+
+  function startLiveListening() {
+    if (!liveSessionActive) return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      setLiveUI("", "Browser Voice Not Supported", "මේ browser එකේ Live Voice support නැහැ. Chrome හෝ Safari භාවිතා කරන්න.");
+      return;
+    }
+    try { liveRecognition?.stop(); } catch (_) {}
+    const rec = new SR();
+    liveRecognition = rec;
+    rec.lang = liveLang;
+    rec.interimResults = true;
+    rec.continuous = false;
+
+    let finalTranscript = "";
+    setLiveUI("listening", liveLang === "si-LK" ? "අහගෙන ඉන්නවා... කතා කරන්න 🎙️" : "Listening... Speak now 🎙️");
+
+    rec.onresult = (e) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalTranscript += e.results[i][0].transcript;
+        else interim += e.results[i][0].transcript;
+      }
+      const preview = (finalTranscript || interim).trim();
+      if (preview) setLiveUI("listening", liveLang === "si-LK" ? "අහගෙන ඉන්නවා..." : "Listening...", `You: "${preview}"`);
+    };
+
+    rec.onend = async () => {
+      if (!liveSessionActive) return;
+      const spoken = finalTranscript.trim();
+      if (!spoken) {
+        setTimeout(() => { if (liveSessionActive) startLiveListening(); }, 350);
+        return;
+      }
+      setLiveUI("thinking", liveLang === "si-LK" ? "Wavely AI හිතනවා..." : "Wavely AI is thinking...", `You: "${spoken}"`);
+      try {
+        const sess = getActiveSession("fast");
+        const hist = sess.messages.slice(-8).map((m) => ({ role: m.role, content: m.content || "" }));
+        const res = await callAiChat(spoken, "fast", hist);
+        if (!liveSessionActive) return;
+        const reply = res?.reply || "සමාවෙන්න, ආයෙත් කියන්නකෝ!";
+        sess.messages.push({ role: "user", content: spoken, ts: Date.now() });
+        sess.messages.push({ role: "assistant", content: reply, ts: Date.now() });
+        saveSessions();
+        setLiveUI("speaking", liveLang === "si-LK" ? "Wavely AI කතා කරනවා..." : "Speaking...", reply);
+        speakLiveText(reply, () => {
+          if (liveSessionActive) startLiveListening();
+        });
+      } catch (_) {
+        if (!liveSessionActive) return;
+        setLiveUI("", "Connection busy — retrying...");
+        setTimeout(() => { if (liveSessionActive) startLiveListening(); }, 900);
+      }
+    };
+
+    rec.onerror = () => {
+      if (liveSessionActive) {
+        setTimeout(() => { if (liveSessionActive) startLiveListening(); }, 700);
+      }
+    };
+
+    try { rec.start(); } catch (_) {}
+  }
+
+  function openLiveVoiceMode() {
+    liveSessionActive = true;
+    liveLang = voiceLang || "si-LK";
+    const langBtn = overlayEl?.querySelector("#wai-live-lang-btn");
+    if (langBtn) langBtn.textContent = liveLang === "si-LK" ? "සිංහල" : "English";
+    overlayEl?.querySelector("#wai-live-overlay")?.classList.add("open");
+    startLiveListening();
+  }
+
+  function closeLiveVoiceMode() {
+    liveSessionActive = false;
+    try { liveRecognition?.stop(); } catch (_) {}
+    try { window.speechSynthesis?.cancel(); } catch (_) {}
+    overlayEl?.querySelector("#wai-live-overlay")?.classList.remove("open");
+    renderMessages();
   }
 
   function setMode(mode) {
@@ -1139,6 +1697,7 @@ Rules:
     }
     activeSessionId = activeSessionByMode[activeMode] || null;
     updateQuotaBadge();
+    updateAttachPreviewUI();
     renderMessages();
   }
 
@@ -1240,7 +1799,8 @@ Rules:
 
   function renderStoredMessageHtml(m) {
     if (m.role === "user") {
-      return `<div class="wai-msg-row user"><div class="wai-user-bubble">${escapeHtml(m.content || "")}</div></div>`;
+      const imgHtml = m.userImagePreview ? `<img src="${escapeHtml(m.userImagePreview)}" class="wai-user-img-thumb" alt="Uploaded" />` : "";
+      return `<div class="wai-msg-row user"><div class="wai-user-bubble">${imgHtml}${escapeHtml(m.content || "")}</div></div>`;
     }
     let extra = "";
     if (m.showCreatorCard) extra += buildCreatorButtonsHtml();
@@ -1256,7 +1816,7 @@ Rules:
     if (m.videoUrl) {
       extra += `
         <div class="wai-media-card">
-          <video src="${escapeHtml(m.videoUrl)}" controls playsinline></video>
+          <video src="${escapeHtml(m.videoUrl)}#t=0.1" controls playsinline preload="metadata"></video>
           <div class="wai-media-actions">
             <a href="${escapeHtml(m.videoUrl)}" download="wavely_ai_video.mp4" target="_blank" class="wai-btn-dl"><i class="fa-solid fa-download"></i> Download Video</a>
           </div>
@@ -1351,80 +1911,179 @@ Rules:
     if (lastRow) scrollToMessageStart(lastRow);
   }
 
+  function createGeneratingCardHtml(isVideo, labelText) {
+    return `
+      <div class="wai-gen-box ${isVideo ? "is-video" : ""}">
+        <div class="wai-gen-orb-wrap">
+          <div class="wai-gen-ring"></div>
+          <img src="./assets/wavely-logo.png" alt="Wavely AI" class="wai-gen-logo" />
+        </div>
+        <div class="wai-gen-brand">Wavely AI</div>
+        <div class="wai-gen-pct">1%</div>
+        <div class="wai-gen-bar-track"><div class="wai-gen-bar-fill"></div></div>
+        <div class="wai-gen-status">${escapeHtml(labelText)}</div>
+      </div>`;
+  }
+
+  function startProgressTicker(bodyEl, isVideo) {
+    let pct = 1;
+    const pctEl = bodyEl.querySelector(".wai-gen-pct");
+    const barEl = bodyEl.querySelector(".wai-gen-bar-fill");
+    const statusEl = bodyEl.querySelector(".wai-gen-status");
+    const stepMs = isVideo ? 520 : 280;
+    const timer = setInterval(() => {
+      if (pct < 45) pct += Math.floor(Math.random() * 4) + 2;
+      else if (pct < 78) pct += Math.floor(Math.random() * 3) + 1;
+      else if (pct < 95) pct += 1;
+      pct = Math.min(95, pct);
+      if (pctEl) pctEl.textContent = `${pct}%`;
+      if (barEl) barEl.style.width = `${pct}%`;
+      if (statusEl) {
+        if (pct < 35) statusEl.textContent = isVideo ? "වීඩියෝ දර්ශනය නිර්මාණය කරමින්..." : "HD ෆොටෝ එක නිර්මාණය කරමින්...";
+        else if (pct < 75) statusEl.textContent = isVideo ? "AI ඇනිමේෂන් සකසමින්..." : "වර්ණ සහ රූපය ඔපමට්ටම් කරමින්...";
+        else statusEl.textContent = "Wavely Logo එක්ක අවසන් කරමින්... ✨";
+      }
+    }, stepMs);
+    return {
+      finish() {
+        clearInterval(timer);
+        if (pctEl) pctEl.textContent = "100%";
+        if (barEl) barEl.style.width = "100%";
+      },
+      stop() {
+        clearInterval(timer);
+      },
+    };
+  }
+
   async function handleSend(overridePrompt = null) {
-    if (isBusy) return;
-    const text = (overridePrompt !== null ? overridePrompt : (inputEl?.value || "")).trim();
+    const rawText = (overridePrompt !== null ? overridePrompt : (inputEl?.value || "")).trim();
+    const attachedPhoto = pendingPhoto ? { ...pendingPhoto } : null;
+    const text = rawText || (attachedPhoto ? (activeMode === "photo" ? "Create a stunning cinematic portrait keeping my exact face" : "මේ ෆොටෝ එක බලලා මට විස්තර කියන්න") : "");
     if (!text) return;
 
-    if (!consumeQuota(activeMode)) {
-      window.LuminaToast?.(`Daily ${activeMode.toUpperCase()} limit reached. Switch to Chat mode (Unlimited)!`);
+    // Non-blocking chat while Photo/Video is currently generating!
+    const isMediaMode = activeMode === "photo" || activeMode === "video";
+    const effectiveMode = (isMediaMode && isMediaGenerating) ? "fast" : activeMode;
+
+    if (effectiveMode !== "photo" && effectiveMode !== "video" && isChatBusy) return;
+
+    if (!consumeQuota(effectiveMode)) {
+      window.LuminaToast?.(`Daily ${effectiveMode.toUpperCase()} limit reached (5/day). Switch to Chat mode (Unlimited)!`);
       return;
     }
 
-    const sess = getActiveSession();
-    if (sess.messages.length === 0) sess.title = text.slice(0, 38);
-    sess.messages.push({ role: "user", content: text, ts: Date.now() });
+    const sess = getActiveSession(activeMode);
+    const wasEmpty = sess.messages.length === 0;
+    if (wasEmpty) sess.title = text.slice(0, 38);
+
+    const userMsg = { role: "user", content: text, ts: Date.now() };
+    if (attachedPhoto?.thumbUrl) userMsg.userImagePreview = attachedPhoto.thumbUrl;
+    sess.messages.push(userMsg);
+
     if (inputEl && overridePrompt === null) {
       inputEl.value = "";
       inputEl.style.height = "auto";
     }
+    if (attachedPhoto) clearPendingPhoto();
     saveSessions();
-    renderMessages();
+
+    // Preserve live generating card if media is currently rendering in this chat!
+    if (isMediaGenerating && !wasEmpty && messagesEl) {
+      messagesEl.insertAdjacentHTML("beforeend", renderStoredMessageHtml(userMsg));
+    } else {
+      renderMessages();
+    }
 
     // Append live AI response container
     const row = document.createElement("div");
     row.className = "wai-msg-row assistant";
     const statusLabel = {
-      fast: "Thinking...",
-      pro: "Pro Reasoning...",
+      fast: "හිතමින්...",
+      pro: "Pro විශ්ලේෂණය කරමින්...",
       photo: "Generating HD Photo...",
-      video: "Rendering AI Video Reel...",
+      video: "Generating AI Video...",
       code: "Coding & Packaging ZIP...",
-    }[activeMode] || "Thinking...";
+    }[effectiveMode] || "හිතමින්...";
+
+    const initialInner = (effectiveMode === "photo" || effectiveMode === "video")
+      ? createGeneratingCardHtml(effectiveMode === "video", statusLabel)
+      : `<div class="wai-thinking"><i></i><i></i><i></i> <span>${statusLabel}</span></div>`;
+
     row.innerHTML = `
       <div class="wai-ai-wrap">
         <div class="wai-ai-icon"><img src="./assets/wavely-logo.png" alt="Wavely AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" /></div>
-        <div class="wai-ai-body">
-          <div class="wai-thinking"><i></i><i></i><i></i> <span>${statusLabel}</span></div>
-        </div>
+        <div class="wai-ai-body">${initialInner}</div>
       </div>`;
     messagesEl.appendChild(row);
     scrollToMessageStart(row);
     const bodyEl = row.querySelector(".wai-ai-body");
-    isBusy = true;
 
+    if (effectiveMode === "photo" || effectiveMode === "video") {
+      isMediaGenerating = true;
+      const ticker = startProgressTicker(bodyEl, effectiveMode === "video");
+      try {
+        if (effectiveMode === "photo") {
+          const res = await callAiPhoto(text, attachedPhoto);
+          ticker.finish();
+          const msgObj = {
+            role: "assistant",
+            content: attachedPhoto
+              ? `ඔයාගේ මූණේ හැඩය 100% ඒ විදියටම තියලා ඔයා ඉල්ලපු HD ෆොටෝ එක හැදුවා! ✨📸`
+              : `ඔන්න ඔයා ඉල්ලපු HD ෆොටෝ එක හැදුවා! ✨🎨`,
+            imageUrl: res.imageUrl,
+            ts: Date.now(),
+          };
+          sess.messages.push(msgObj);
+          saveSessions();
+          setTimeout(() => {
+            bodyEl.innerHTML = `
+              <div>${renderMarkdown(msgObj.content)}</div>
+              <div class="wai-media-card">
+                <img src="${escapeHtml(res.imageUrl)}" alt="Wavely AI Photo" />
+                <div class="wai-media-actions">
+                  <a href="${escapeHtml(res.imageUrl)}" download="wavely_ai_photo.jpg" target="_blank" class="wai-btn-dl"><i class="fa-solid fa-download"></i> Save HD Photo</a>
+                </div>
+              </div>`;
+            scrollChatToBottom();
+          }, 260);
+        } else {
+          const res = await callAiVideo(text);
+          ticker.finish();
+          const msgObj = {
+            role: "assistant",
+            content: `ඔන්න ඔයා ඉල්ලපු AI වීඩියෝ එක සූදානම්! 🎬✨`,
+            videoUrl: res.videoUrl,
+            ts: Date.now(),
+          };
+          sess.messages.push(msgObj);
+          saveSessions();
+          setTimeout(() => {
+            bodyEl.innerHTML = `
+              <div>${renderMarkdown(msgObj.content)}</div>
+              <div class="wai-media-card">
+                <video src="${escapeHtml(res.videoUrl)}#t=0.1" controls autoplay loop muted playsinline preload="auto"></video>
+                <div class="wai-media-actions">
+                  <a href="${escapeHtml(res.videoUrl)}" download="wavely_ai_video.mp4" target="_blank" class="wai-btn-dl"><i class="fa-solid fa-download"></i> Download Video</a>
+                </div>
+              </div>`;
+            scrollChatToBottom();
+          }, 260);
+        }
+      } catch (err) {
+        ticker.stop();
+        refundQuota(effectiveMode);
+        const errMsg = `සමාවෙන්න, දැන්ම ඒක හදන්න බැරි වුණා (${err?.message || "network error"}). ආයෙත් උත්සාහ කරන්න!`;
+        bodyEl.innerHTML = `<span style="color:#fca5a5;">${escapeHtml(errMsg)}</span>`;
+      } finally {
+        isMediaGenerating = false;
+      }
+      return;
+    }
+
+    isChatBusy = true;
     try {
-      if (activeMode === "photo") {
-        const res = await callAiPhoto(text);
-        const msgObj = { role: "assistant", content: `Here is your generated HD photo for **"${text}"**:`, imageUrl: res.imageUrl, ts: Date.now() };
-        sess.messages.push(msgObj);
-        saveSessions();
-        animateFadeReveal(bodyEl, msgObj.content, () => {
-          bodyEl.insertAdjacentHTML("beforeend", `
-            <div class="wai-media-card">
-              <img src="${escapeHtml(res.imageUrl)}" alt="Wavely AI Photo" />
-              <div class="wai-media-actions">
-                <a href="${escapeHtml(res.imageUrl)}" download="wavely_ai_photo.jpg" target="_blank" class="wai-btn-dl"><i class="fa-solid fa-download"></i> Save HD Photo</a>
-              </div>
-            </div>`);
-          scrollChatToBottom();
-        });
-      } else if (activeMode === "video") {
-        const res = await callAiVideo(text);
-        const msgObj = { role: "assistant", content: `Your AI video reel for **"${text}"** is ready! 🎬`, videoUrl: res.videoUrl, ts: Date.now() };
-        sess.messages.push(msgObj);
-        saveSessions();
-        animateFadeReveal(bodyEl, msgObj.content, () => {
-          bodyEl.insertAdjacentHTML("beforeend", `
-            <div class="wai-media-card">
-              <video src="${escapeHtml(res.videoUrl)}" controls autoplay muted playsinline></video>
-              <div class="wai-media-actions">
-                <a href="${escapeHtml(res.videoUrl)}" download="wavely_ai_video.mp4" target="_blank" class="wai-btn-dl"><i class="fa-solid fa-download"></i> Download Video</a>
-              </div>
-            </div>`);
-          scrollChatToBottom();
-        });
-      } else if (activeMode === "code") {
+      if (effectiveMode === "code") {
         const res = await callAiBuildZip(text);
         const msgObj = { role: "assistant", content: res.summary || `Built **${res.zipName}**!`, zipData: res, ts: Date.now() };
         sess.messages.push(msgObj);
@@ -1442,14 +2101,14 @@ Rules:
       } else {
         const hist = sess.messages.slice(0, -1).map((m) => ({ role: m.role, content: m.content || "" }));
         let streamStarted = false;
-        const res = await callAiChatStream(text, activeMode, hist, (partial) => {
+        const res = await callAiChatStream(text, effectiveMode, hist, (partial) => {
           if (!streamStarted) {
             streamStarted = true;
             bodyEl.innerHTML = "";
           }
           bodyEl.innerHTML = `<div class="wai-fade-chunk">${renderMarkdown(partial)}</div>`;
           if (row.offsetHeight < (messagesEl?.clientHeight || 600) * 0.72) scrollToMessageStart(row);
-        });
+        }, attachedPhoto);
         const msgObj = { role: "assistant", content: res.reply, showCreatorCard: !!res.showCreatorCard, ts: Date.now() };
         sess.messages.push(msgObj);
         saveSessions();
@@ -1461,10 +2120,11 @@ Rules:
         scrollToMessageStart(row);
       }
     } catch (err) {
-      const errMsg = `Sorry, couldn't complete that right now (${err?.message || "network error"}). Please try again.`;
+      refundQuota(effectiveMode);
+      const errMsg = `සමාවෙන්න, දැන්ම උත්තර දෙන්න බැරි වුණා (${err?.message || "network error"}). ආයෙත් උත්සාහ කරන්න!`;
       bodyEl.innerHTML = `<span style="color:#fca5a5;">${escapeHtml(errMsg)}</span>`;
     } finally {
-      isBusy = false;
+      isChatBusy = false;
     }
   }
 

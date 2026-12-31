@@ -108,16 +108,32 @@ def _run_ffmpeg_media(src: Path, out_path: Path, mode: str, start_sec: Optional[
         trim_args += ["-to", f"{end_sec:.3f}"]
 
     if mode == "sticker":
+        ss_args = ["-ss", f"{start_sec:.3f}"] if (start_sec is not None and start_sec > 0) else []
+        dur_sec = 12.0
+        if end_sec is not None and end_sec > (start_sec or 0):
+            dur_sec = max(0.5, min(15.0, float(end_sec) - float(start_sec or 0)))
+        vf_stk = "scale='min(320,iw)':'min(320,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2,fps=18"
         cmd = [
-            "ffmpeg", "-y", "-threads", "1", *trim_args, "-i", str(src),
-            "-t", "60",
-            "-vf", "scale='min(384,iw)':'min(384,ih)':force_original_aspect_ratio=decrease,fps=20,pad=ceil(iw/2)*2:ceil(ih/2)*2",
-            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "28", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "80k", "-ar", "44100", "-ac", "2", "-max_muxing_queue_size", "2048",
+            "ffmpeg", "-y", "-threads", "1", "-filter_threads", "1", *ss_args, "-i", str(src),
+            "-t", f"{dur_sec:.2f}",
+            "-vf", vf_stk,
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "64k", "-ar", "44100", "-ac", "1", "-max_muxing_queue_size", "1024",
             "-movflags", "+faststart", str(out_path)
         ]
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
-        return res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+        if res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0:
+            return True
+        # Fallback for silent / unusual-audio iOS MOV clips: strip audio cleanly
+        cmd_no_audio = [
+            "ffmpeg", "-y", "-threads", "1", "-filter_threads", "1", *ss_args, "-i", str(src),
+            "-t", f"{dur_sec:.2f}",
+            "-vf", vf_stk,
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p",
+            "-an", "-movflags", "+faststart", str(out_path)
+        ]
+        res2 = subprocess.run(cmd_no_audio, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+        return res2.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
 
     if mode == "video_high":
         if trim_args:
