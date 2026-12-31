@@ -4493,6 +4493,10 @@ window.LuminaChat = (() => {
               </div>`;
             })() : (formattedText ? `<div class="msg-text">${formattedText}</div>` : "")}
             ${mediaHtml}
+            ${m.aiCreatorCard ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+              <button type="button" onclick="event.stopPropagation();window.WavelyOpenJanuzzChat?.();" style="border:none;border-radius:999px;padding:7px 12px;background:linear-gradient(135deg,#00e0a8,#0ea5e9);color:#04101f;font-weight:700;font-size:0.78rem;cursor:pointer;display:inline-flex;align-items:center;gap:6px;"><i class="fa-solid fa-comment-dots"></i> Chat Januzz on Wavely</button>
+              <a href="https://wa.me/94762901453" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" style="text-decoration:none;border-radius:999px;padding:7px 12px;background:linear-gradient(135deg,#25d366,#16a34a);color:#fff;font-weight:700;font-size:0.78rem;display:inline-flex;align-items:center;gap:6px;"><i class="fa-brands fa-whatsapp"></i> WhatsApp 0762901453</a>
+            </div>` : ""}
             ${reactionsHtml}
             <div class="msg-meta">
               <span>${timeStr}</span>
@@ -4906,6 +4910,14 @@ window.LuminaChat = (() => {
       .map((uid) => usersDirectory[uid])
       .filter(Boolean)
       .filter((u) => (u.username || "").toLowerCase().includes(query) || (u.name || "").toLowerCase().includes(query));
+    if (!query || "ai".includes(query) || "wavely".includes(query)) {
+      candidates.unshift({
+        uid: "wavely_ai",
+        name: "Wavely AI ✨ (Ask, Photo, Video)",
+        username: "ai",
+        dp: "./assets/wavely-logo.png",
+      });
+    }
 
     if (!candidates.length) {
       popover.classList.add("hidden");
@@ -5076,6 +5088,9 @@ window.LuminaChat = (() => {
             });
           }
           await db.ref(`rooms/${targetRoomId}`).update(roomMetaUpdate).catch(() => {});
+          if (msg.text && /@ai\b/i.test(msg.text) && msg.senderId !== "wavely_ai") {
+            window.LuminaAI?.handleInChatMention?.(targetRoomId, msg.text, me);
+          }
         } catch (err) {
           console.error("[LuminaChat] Send sync failed:", err);
           // Remove failed optimistic bubble so user knows it didn't send
