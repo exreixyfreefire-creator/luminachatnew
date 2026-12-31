@@ -1,4 +1,4 @@
-name: Build Wavely v5.9 iOS IPA
+name: Build Wavely v6.0 iOS IPA
 
 on:
   workflow_dispatch:
@@ -15,12 +15,84 @@ jobs:
         with:
           node-version: 20
 
-      - name: Prepare web assets
+      - name: Prepare web assets & inject Native Push Bridge
         run: |
           rm -rf www
           mkdir -p www
           cp index.html manifest.json firebase-messaging-sw.js www/
           cp -r css js assets www/
+
+          cat > www/js/native-push-bridge.js << 'EOF'
+          (() => {
+            const Cap = window.Capacitor;
+            if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) return;
+            const Push = Cap.Plugins?.PushNotifications;
+            const Local = Cap.Plugins?.LocalNotifications;
+            if (!Push) return;
+
+            let savedToken = "";
+            const syncTokenToFirebase = (token) => {
+              if (!token) return;
+              savedToken = token;
+              const trySave = () => {
+                const uid = window.LuminaFirebase?.profile?.uid || window.LuminaFirebase?.auth?.currentUser?.uid;
+                const db = window.LuminaFirebase?.db;
+                if (uid && db) {
+                  db.ref(`users/${uid}/fcmTokens/native_ios`).set({
+                    token,
+                    platform: "ios",
+                    updatedAt: Date.now()
+                  }).catch(() => {});
+                  return true;
+                }
+                return false;
+              };
+              if (!trySave()) {
+                let n = 0;
+                const t = setInterval(() => {
+                  n++;
+                  if (trySave() || n > 30) clearInterval(t);
+                }, 1500);
+              }
+            };
+
+            async function initNativePush() {
+              try {
+                let perm = await Push.checkPermissions();
+                if (perm.receive !== "granted") {
+                  perm = await Push.requestPermissions();
+                }
+                if (perm.receive === "granted") {
+                  await Push.register();
+                }
+                if (Local && Local.requestPermissions) {
+                  await Local.requestPermissions().catch(() => {});
+                }
+                Push.addListener("registration", (t) => {
+                  if (t?.value) syncTokenToFirebase(t.value);
+                });
+              } catch (e) {
+                console.warn("[Wavely iOS Push]", e);
+              }
+            }
+
+            if (document.readyState === "loading") {
+              document.addEventListener("DOMContentLoaded", initNativePush);
+            } else {
+              initNativePush();
+            }
+          })();
+          EOF
+
+          python3 - << 'EOF'
+          from pathlib import Path
+          p = Path("www/index.html")
+          html = p.read_text(encoding="utf-8")
+          tag = '<script src="./js/native-push-bridge.js?v=6.0"></script>\n</body>'
+          if "native-push-bridge.js" not in html:
+              html = html.replace("</body>", tag, 1)
+              p.write_text(html, encoding="utf-8")
+          EOF
 
       - name: Initialize Capacitor iOS project with Notifications
         run: |
@@ -74,7 +146,7 @@ jobs:
 
           with plist_path.open("wb") as f:
               plistlib.dump(data, f)
-          print("Info.plist updated with UIBackgroundModes & permissions.")
+          print("Info.plist updated successfully.")
           EOF
 
       - name: Set Wavely iOS app icon (1024x1024)
@@ -112,10 +184,10 @@ jobs:
         run: |
           mkdir -p Payload
           cp -r ios/App/build/Build/Products/Release-iphoneos/App.app Payload/App.app
-          zip -qr Wavely-v5.9-unsigned.ipa Payload
+          zip -qr Wavely-v6.0-unsigned.ipa Payload
 
-      - name: Upload Wavely IPA
+      - name: Upload Wavely v6.0 IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Wavely-v5.9-IPA
-          path: Wavely-v5.9-unsigned.ipa
+          name: Wavely-v6.0-IPA
+          path: Wavely-v6.0-unsigned.ipa
