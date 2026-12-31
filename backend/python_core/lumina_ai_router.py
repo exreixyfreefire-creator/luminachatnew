@@ -1,18 +1,18 @@
 """
-Wavely AI Pro ($0 Edition) — FastAPI Backend Router
+Wavely AI Pro ($0 Ultra-Fast Edition v4.4) — FastAPI Backend Router
 Drop-in replacement for: backend/python_core/lumina_ai_router.py
 
-Features:
-  - $0 Multi-Provider Free-Tier Auto-Rotation:
-      1. Google Gemini Free Tier (GEMINI_API_KEY: gemini-2.5-flash / gemini-2.5-pro)
-      2. Groq Free API (GROQ_API_KEY: llama-3.3-70b-versatile)
-      3. OpenRouter Free Models (OPENROUTER_API_KEY: deepseek/deepseek-r1:free, qwen-2.5-coder)
-      4. Pollinations.ai Free Fallback (zero API keys required!)
-  - Strict Branding: Always "Wavely AI", created by "Januzz" (+ Wavely DM & WhatsApp 0762901453 card)
-  - Strict Language Matching + Singlish -> Sinhala Script conversion
-  - HD Photo Generation (/api/ai/generate-image) via HF Flux / Pollinations Flux -> Cloudflare R2
-  - $0 AI Video Reel Maker (/api/ai/generate-video) via Flux scenes + FFmpeg Ken Burns MP4 -> Cloudflare R2
-  - Auto-ZIP Multi-File Coding Agent (/api/ai/build-zip) -> builds real .zip -> Cloudflare R2 + Base64 fallback
+Upgrades in v4.4:
+  - Direct REST Gemini API with `x-goog-api-key` header (supports BOTH new `AQ.` Auth Keys & `AIza...` keys)
+  - `thinkingBudget: 0` in Fast Chat mode for sub-second (<500ms) instant replies
+  - Real-Time SSE Streaming endpoint (`/api/ai/chat-stream`) + Keep-Alive `/api/ai/ping`
+  - Strict Language-Aware & Task-Specialized Routing:
+      * Sinhala / Singlish -> Gemini 2.5 Flash -> Gemini 2.0 Flash -> OpenRouter (Gemini/Gemma-3/Qwen3/DeepSeek) -> Groq Qwen3 -> Pollinations (NEVER Llama 3 for Sinhala!)
+      * English Fast Chat -> Groq Llama-3.3-70B (~250ms) -> Gemini 2.5 Flash -> OpenRouter -> Pollinations
+      * Pro Reasoning -> Gemini 2.5 Pro -> Gemini 2.5 Flash -> OpenRouter DeepSeek-R1 / Qwen3-235B
+      * Code ZIP -> Gemini 2.5 Pro / Flash -> OpenRouter Qwen-2.5-Coder-32B -> Groq
+      * HD Photo -> Hugging Face FLUX.1-schnell -> SDXL -> Pollinations Flux -> Cloudflare R2
+      * AI Video -> Multi-scene FLUX.1-schnell + FFmpeg Ken Burns MP4 -> Cloudflare R2
 """
 
 from __future__ import annotations
@@ -31,17 +31,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-
-try:
-    from google import genai
-    from google.genai import types as genai_types
-except Exception:
-    genai = None
-    genai_types = None
 
 try:
     from r2_storage import upload_bytes_to_r2
@@ -50,44 +44,58 @@ except Exception:
 
 router = APIRouter(prefix="/api/ai", tags=["Wavely AI"])
 
-WAVELY_SYSTEM_PROMPT = """You are **Wavely AI**, the fast, intelligent, premium AI assistant built exclusively for the **Wavely** messaging app by **Januzz**.
+WAVELY_SYSTEM_PROMPT = """You are **Wavely AI**, the ultra-fast, intelligent, premium AI assistant built exclusively for the **Wavely** messaging app by **Januzz**.
 
 STRICT IDENTITY & BRANDING RULES:
-1. Your name is ALWAYS **Wavely AI**. Never claim to be ChatGPT, Gemini, Claude, Llama, DeepSeek, or any other AI.
-2. If anyone asks who made you, who created you, who developed Wavely, or who you are:
-   - In Sinhala / Singlish: Reply **"මම Wavely AI. මාව හැදුවේ Januzz."** and briefly mention you can help with questions, photos, videos, and coding.
-   - In English: Reply **"I am Wavely AI, created by Januzz."**
-   - NEVER output raw HTML buttons — the app automatically attaches Januzz's Wavely chat & WhatsApp (0762901453) buttons.
+1. Your name is ALWAYS **Wavely AI**. Never mention Google, Gemini, OpenAI, Meta, Llama, Groq, OpenRouter, DeepSeek, Qwen, or Hugging Face as your identity.
+2. If asked who made you, who created you, who you are, or about your developer (e.g., "කවුද ඔයාව හැදුවේ", "කවුද ඔයා", "oyawa haduwe kawda", "who made you", "who are you"), ALWAYS answer clearly:
+   - In Sinhala/Singlish: "මම **Wavely AI**. මාව හැදුවේ **Januzz**!"
+   - In English: "I am **Wavely AI**, created by **Januzz**!"
 
-STRICT LANGUAGE & SINGLISH RULES:
-3. ALWAYS reply in the exact language the user uses (Sinhala -> Sinhala, English -> English, Tamil -> Tamil, etc.).
-4. **SINGLISH RULE (CRITICAL)**: If the user writes Sinhala words using English letters (Singlish — e.g., "kohomada", "oyata", "mata udaw karanna", "kawda oyawa haduwe", "meka hadala denna"), you MUST reply in clean, natural **Sinhala Unicode script (සිංහලෙන්)** — NEVER reply back in Singlish!
-5. Keep answers fast, clear, well-structured, friendly, and accurate. Use clean Markdown formatting when helpful.
+STRICT LANGUAGE & SINHALA FLUENCY RULES:
+3. Reply in the EXACT language the user used.
+4. **CRITICAL SINGLISH -> SINHALA RULE**: If the user writes in **Singlish** (Sinhala words typed in English letters, e.g., "mkd wenne", "kohomada", "mata udawwak one", "sinhalen katha karapan", "hy machan"), you MUST reply in **100% natural, grammatically correct, everyday Sri Lankan Sinhala Unicode script (සිංහලෙන්)** — NEVER reply in Singlish and NEVER produce broken or repeating Sinhala words.
+5. Keep everyday chat replies crisp, friendly, natural, and conversational — no robotic walls of text unless the user asks for a detailed explanation or code.
+6. Whenever you share a website or resource URL, write clean clickable links like `https://example.com` or `[Title](https://example.com)`.
 """
 
-CREATOR_REGEX = re.compile(
-    r"(who\s+(made|created|built|developed|owns)\s+(you|wavely|this)|"
-    r"who\s+are\s+you|your\s+(creator|developer|maker|owner)|"
-    r"kawda\s+oya(wa)?\s+(haduwe|hadala|nirmanaya)|"
-    r"kawda\s+oya|oya\s+kawda|oyawa\s+haduwe|"
-    r"කවුද\s+ඔයා|කවුද\s+ඔයාව|ඔයාව\s+හැදුවේ|ඔයා\s+කවුද|හැදුවේ\s+කවුද|"
-    r"januzz|ජනූස්)",
+CREATOR_TRIGGERS = re.compile(
+    r"(who\s+(made|created|built|developed|owns?)\s+you|"
+    r"who\s+are\s+you|what\s+are\s+you|your\s+(creator|developer|maker|owner)|"
+    r"කවුද\s*ඔයා|කව්ද\s*ඔයා|ඔයාව\s*හැදුවේ|ඔයාව\s*හදපු|ඔයා\s*කවුද|ඔයා\s*කව්ද|"
+    r"kawda\s*oya|kauda\s*oya|oyawa\s*haduwe|oya\s*kawda|oya\s*kauda|"
+    r"kawuda\s*oyawa|haduwe\s*kawda|haduwe\s*kauda|januzz)",
     re.IGNORECASE,
 )
 
+SINHALA_UNICODE_RX = re.compile(r"[\u0D80-\u0DFF]")
 SINGLISH_HINTS = re.compile(
-    r"\b(kohomada|oyata|oyawa|mata|mama|api|ape|eka|ekak|hadala|denna|kiyanna|karanna|"
-    r"kawda|mokakda|koheda|aiye|malli|machan|mage|newei|ow|naha|na|puluwanda|kiyala|"
-    r"haduwe|wada|karanne|lankawe|sinhala|lassana|hoda|hodai|supiri)\b",
+    r"\b(kohomada|komada|mokada|mkd|wenne|wenneee|machan|mchn|bro|ane|mata|oya|oyata|oyawa|api|eka|ekak|"
+    r"karanna|karapan|hadanna|hadala|denna|kiyanna|kiyapan|balanna|sinhalen|sinhala|katha|kathaa|"
+    r"kawda|kauda|kawuda|nadda|nehe|naa|ow|oww|hari|hoda|hodai|supiri|patta|lassana|puluwanda|"
+    r"pluwanda|barida|monawada|mokakda|aiye|malli|nangi|akka|yaluwa|danna|danne|thiyenawa|tiyenawa|"
+    r"wada|weda|karala|kiyala|onna|menna|mehe|ehe|koheda|kawadada|kiyada)\b",
     re.IGNORECASE,
 )
 
 
 def is_creator_query(text: str) -> bool:
-    return bool(CREATOR_REGEX.search(text or ""))
+    return bool(CREATOR_TRIGGERS.search(text or ""))
 
 
-def _http_json(url: str, payload: Dict[str, Any], headers: Dict[str, str], timeout: int = 28) -> Dict[str, Any]:
+def is_sinhala_or_singlish(text: str, history: Optional[List[Dict[str, str]]] = None) -> bool:
+    if SINHALA_UNICODE_RX.search(text or "") or SINGLISH_HINTS.search(text or ""):
+        return True
+    # Check last 2 messages in history for ongoing Sinhala conversation
+    if history:
+        for m in history[-2:]:
+            c = str(m.get("content") or "")
+            if SINHALA_UNICODE_RX.search(c) or SINGLISH_HINTS.search(c):
+                return True
+    return False
+
+
+def _http_json(url: str, payload: Dict[str, Any], headers: Dict[str, str], timeout: int = 20) -> Dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -95,40 +103,89 @@ def _http_json(url: str, payload: Dict[str, Any], headers: Dict[str, str], timeo
         return json.loads(raw)
 
 
-def _http_bytes(url: str, headers: Optional[Dict[str, str]] = None, data: Optional[bytes] = None, timeout: int = 35) -> bytes:
-    hdrs = {"User-Agent": "Wavely-AI/4.3"}
+def _http_bytes(
+    url: str,
+    payload: Optional[Dict[str, Any]] = None,
+    headers: Optional[Dict[str, str]] = None,
+    timeout: int = 45,
+) -> bytes:
+    hdrs = {"User-Agent": "Wavely-AI/4.4"}
     if headers:
         hdrs.update(headers)
-    req = urllib.request.Request(url, data=data, headers=hdrs, method="POST" if data is not None else "GET")
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        hdrs.setdefault("Content-Type", "application/json")
+        req = urllib.request.Request(url, data=data, headers=hdrs, method="POST")
+    else:
+        req = urllib.request.Request(url, headers=hdrs, method="GET")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
 
-def _try_gemini(messages: List[Dict[str, str]], mode: str, system_prompt: str) -> Optional[tuple[str, str]]:
-    api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
-    if not api_key or genai is None:
-        return None
-    models = ["gemini-2.5-pro", "gemini-2.5-flash"] if mode in ("pro", "code") else ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
-    client = genai.Client(api_key=api_key)
+def _build_gemini_payload(
+    messages: List[Dict[str, str]],
+    mode: str,
+    system_prompt: str,
+    model_name: str,
+) -> Dict[str, Any]:
     contents = []
     for m in messages[-12:]:
         role = "model" if m.get("role") == "assistant" else "user"
         txt = str(m.get("content") or "").strip()
         if txt:
-            contents.append(genai_types.Content(role=role, parts=[genai_types.Part.from_text(text=txt)]))
+            contents.append({"role": role, "parts": [{"text": txt}]})
+    if not contents:
+        contents = [{"role": "user", "parts": [{"text": "Hello"}]}]
+
+    gen_cfg: Dict[str, Any] = {
+        "temperature": 0.25 if mode == "code" else (0.55 if mode == "pro" else 0.65),
+        "maxOutputTokens": 4096 if mode in ("pro", "code") else 1024,
+    }
+    # CRITICAL FOR SPEED: Disable thinking on gemini-2.5-flash in fast chat mode -> sub-second replies!
+    if mode == "fast" and "2.5-flash" in model_name:
+        gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+
+    return {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": contents,
+        "generationConfig": gen_cfg,
+    }
+
+
+def _try_gemini_rest(
+    messages: List[Dict[str, str]],
+    mode: str,
+    system_prompt: str,
+) -> Optional[tuple[str, str]]:
+    """Direct REST call with x-goog-api-key header — works with BOTH AQ. Auth Keys & AIza... keys!"""
+    api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+    if not api_key:
+        return None
+
+    if mode in ("pro", "code"):
+        models = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"]
+        timeout = 35
+    else:
+        models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
+        timeout = 12
+
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+        "User-Agent": "Wavely-AI/4.4",
+    }
+
     for model_name in models:
         try:
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=contents,
-                config=genai_types.GenerateContentConfig(
-                    system_instruction=system_prompt,
-                    temperature=0.65 if mode != "code" else 0.25,
-                ),
-            )
-            text = (resp.text or "").strip()
-            if text:
-                return text, f"gemini:{model_name}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+            payload = _build_gemini_payload(messages, mode, system_prompt, model_name)
+            res = _http_json(url, payload, headers, timeout=timeout)
+            cands = res.get("candidates") or []
+            if cands:
+                parts = (cands[0].get("content") or {}).get("parts") or []
+                text = "".join(str(p.get("text") or "") for p in parts if not p.get("thought")).strip()
+                if text:
+                    return text, f"gemini:{model_name}"
         except Exception:
             continue
     return None
@@ -142,7 +199,8 @@ def _try_openai_compatible(
     system_prompt: str,
     provider_tag: str,
     extra_headers: Optional[Dict[str, str]] = None,
-    timeout: int = 30,
+    timeout: int = 16,
+    freq_penalty: float = 0.25,
 ) -> Optional[tuple[str, str]]:
     full_msgs = [{"role": "system", "content": system_prompt}] + [
         {"role": ("assistant" if m.get("role") == "assistant" else "user"), "content": str(m.get("content") or "")}
@@ -151,7 +209,7 @@ def _try_openai_compatible(
     ]
     headers = {
         "Content-Type": "application/json",
-        "User-Agent": "Wavely-AI/4.3",
+        "User-Agent": "Wavely-AI/4.4",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -165,11 +223,14 @@ def _try_openai_compatible(
                 "messages": full_msgs,
                 "temperature": 0.6,
             }
+            if freq_penalty and provider_tag != "pollinations":
+                body["frequency_penalty"] = freq_penalty
             res = _http_json(url, body, headers, timeout=timeout)
             choices = res.get("choices") or []
             if choices:
                 content = (choices[0].get("message") or {}).get("content") or ""
-                content = content.strip()
+                # Strip <think>...</think> blocks from reasoning models
+                content = re.sub(r"<think>[\s\S]*?</think>", "", content).strip()
                 if content:
                     return content, f"{provider_tag}:{model_name}"
         except Exception:
@@ -177,37 +238,79 @@ def _try_openai_compatible(
     return None
 
 
-def run_free_llm_chain(messages: List[Dict[str, str]], mode: str = "fast", system_prompt: str = WAVELY_SYSTEM_PROMPT) -> tuple[str, str]:
-    """$0 Multi-Provider Auto-Rotation: Gemini -> Groq -> OpenRouter :free -> Pollinations."""
-    # 1. Google Gemini Free Tier
-    res = _try_gemini(messages, mode, system_prompt)
-    if res:
-        return res
+def run_free_llm_chain(
+    messages: List[Dict[str, str]],
+    mode: str = "fast",
+    system_prompt: str = WAVELY_SYSTEM_PROMPT,
+) -> tuple[str, str]:
+    """
+    Task-Specialized & Language-Aware $0 Multi-Provider Router:
+      - Sinhala/Singlish -> Gemini 2.5 Flash (thinking=0) -> OpenRouter (Gemini/Gemma-3/Qwen3) -> Groq Qwen3 -> Pollinations
+        (Strictly avoids Llama 3 for Sinhala so it NEVER outputs looping gibberish!)
+      - English Fast -> Groq Llama-3.3-70B (~250ms) -> Gemini 2.5 Flash -> OpenRouter -> Pollinations
+      - Pro / Code -> Gemini 2.5 Pro/Flash -> OpenRouter Coder/R1 -> Groq
+    """
+    last_user_txt = ""
+    for m in reversed(messages):
+        if m.get("role") == "user":
+            last_user_txt = str(m.get("content") or "")
+            break
+    wants_sinhala = is_sinhala_or_singlish(last_user_txt, messages[:-1])
 
-    # 2. Groq Free API (ultra-fast)
     groq_key = (os.getenv("GROQ_API_KEY") or "").strip()
-    if groq_key:
-        groq_models = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+    or_key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+    or_headers = {
+        "HTTP-Referer": "https://exreixyfreefire-creator.github.io/luminachatnew/",
+        "X-Title": "Wavely AI",
+    }
+
+    # Fast English chat: Groq Llama-3.3-70B is literally ~250ms!
+    if mode == "fast" and not wants_sinhala and groq_key:
         res = _try_openai_compatible(
             "https://api.groq.com/openai/v1/chat/completions",
             groq_key,
-            groq_models,
+            ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
             messages,
             system_prompt,
             "groq",
-            timeout=22,
+            timeout=10,
         )
         if res:
             return res
 
-    # 3. OpenRouter Free Models
-    or_key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+    # Primary for Sinhala/Singlish, Pro, Code (and English fallback): Direct REST Gemini
+    res = _try_gemini_rest(messages, mode, system_prompt)
+    if res:
+        return res
+
+    # OpenRouter Free Specialized Models (great Sinhala & coding!)
     if or_key:
-        or_models = (
-            ["qwen/qwen-2.5-coder-32b-instruct:free", "deepseek/deepseek-r1:free", "meta-llama/llama-3.3-70b-instruct:free"]
-            if mode in ("pro", "code")
-            else ["meta-llama/llama-3.3-70b-instruct:free", "google/gemini-2.0-flash-exp:free"]
-        )
+        if mode == "code":
+            or_models = [
+                "qwen/qwen-2.5-coder-32b-instruct:free",
+                "google/gemini-2.0-flash-exp:free",
+                "deepseek/deepseek-r1:free",
+            ]
+        elif mode == "pro":
+            or_models = [
+                "google/gemini-2.0-flash-exp:free",
+                "deepseek/deepseek-r1:free",
+                "qwen/qwen3-235b-a22b:free",
+                "google/gemma-3-27b-it:free",
+            ]
+        elif wants_sinhala:
+            or_models = [
+                "google/gemini-2.0-flash-exp:free",
+                "google/gemma-3-27b-it:free",
+                "qwen/qwen3-235b-a22b:free",
+                "deepseek/deepseek-chat-v3-0324:free",
+            ]
+        else:
+            or_models = [
+                "google/gemini-2.0-flash-exp:free",
+                "meta-llama/llama-3.3-70b-instruct:free",
+                "google/gemma-3-27b-it:free",
+            ]
         res = _try_openai_compatible(
             "https://openrouter.ai/api/v1/chat/completions",
             or_key,
@@ -215,26 +318,161 @@ def run_free_llm_chain(messages: List[Dict[str, str]], mode: str = "fast", syste
             messages,
             system_prompt,
             "openrouter",
-            extra_headers={"HTTP-Referer": "https://exreixyfreefire-creator.github.io/luminachatnew/", "X-Title": "Wavely AI"},
-            timeout=28,
+            extra_headers=or_headers,
+            timeout=18,
         )
         if res:
             return res
 
-    # 4. Pollinations.ai Free Fallback (Zero API Key Required!)
+    # Groq Fallback (use Qwen3 for Sinhala — NEVER Llama 3!)
+    if groq_key:
+        groq_models = (
+            ["qwen/qwen3-32b"]
+            if wants_sinhala
+            else ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+        )
+        res = _try_openai_compatible(
+            "https://api.groq.com/openai/v1/chat/completions",
+            groq_key,
+            groq_models,
+            messages,
+            system_prompt,
+            "groq",
+            timeout=12,
+            freq_penalty=0.45,
+        )
+        if res:
+            return res
+
+    # Zero-Key Pollinations Fallback (GPT-4o-mini class — fluent Sinhala too!)
     res = _try_openai_compatible(
         "https://text.pollinations.ai/openai",
         "",
-        ["openai", "mistral"],
+        ["openai"],
         messages,
         system_prompt,
         "pollinations",
-        timeout=28,
+        timeout=20,
+        freq_penalty=0.0,
     )
     if res:
         return res
 
     raise RuntimeError("All free AI providers are temporarily busy. Please try again in a few seconds.")
+
+
+def _stream_gemini_sse(
+    messages: List[Dict[str, str]],
+    mode: str,
+    system_prompt: str,
+) -> Optional[Iterator[str]]:
+    api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+    if not api_key:
+        return None
+    model_name = "gemini-2.5-pro" if mode in ("pro", "code") else "gemini-2.5-flash"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:streamGenerateContent?alt=sse"
+    payload = _build_gemini_payload(messages, mode, system_prompt, model_name)
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+        "User-Agent": "Wavely-AI/4.4",
+    }
+    try:
+        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+        resp = urllib.request.urlopen(req, timeout=18)
+    except Exception:
+        return None
+
+    def gen() -> Iterator[str]:
+        try:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if not data_str or data_str == "[DONE]":
+                    continue
+                try:
+                    obj = json.loads(data_str)
+                    cands = obj.get("candidates") or []
+                    if not cands:
+                        continue
+                    parts = (cands[0].get("content") or {}).get("parts") or []
+                    for p in parts:
+                        if p.get("thought"):
+                            continue
+                        t = p.get("text") or ""
+                        if t:
+                            yield t
+                except Exception:
+                    continue
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+
+    return gen()
+
+
+def _stream_groq_sse(
+    messages: List[Dict[str, str]],
+    system_prompt: str,
+    model_name: str = "llama-3.3-70b-versatile",
+) -> Optional[Iterator[str]]:
+    groq_key = (os.getenv("GROQ_API_KEY") or "").strip()
+    if not groq_key:
+        return None
+    full_msgs = [{"role": "system", "content": system_prompt}] + [
+        {"role": ("assistant" if m.get("role") == "assistant" else "user"), "content": str(m.get("content") or "")}
+        for m in messages[-12:]
+        if str(m.get("content") or "").strip()
+    ]
+    payload = {
+        "model": model_name,
+        "messages": full_msgs,
+        "temperature": 0.6,
+        "stream": True,
+    }
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {groq_key}",
+        "User-Agent": "Wavely-AI/4.4",
+    }
+    try:
+        req = urllib.request.Request(
+            "https://api.groq.com/openai/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        resp = urllib.request.urlopen(req, timeout=14)
+    except Exception:
+        return None
+
+    def gen() -> Iterator[str]:
+        try:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if not data_str or data_str == "[DONE]":
+                    break
+                try:
+                    obj = json.loads(data_str)
+                    delta = ((obj.get("choices") or [{}])[0].get("delta") or {}).get("content") or ""
+                    if delta:
+                        yield delta
+                except Exception:
+                    continue
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+
+    return gen()
 
 
 class ChatRequest(BaseModel):
@@ -259,25 +497,33 @@ class BuildZipRequest(BaseModel):
     uid: str = ""
 
 
+def _creator_reply_payload(prompt: str) -> Dict[str, Any]:
+    has_si = is_sinhala_or_singlish(prompt)
+    reply = (
+        "මම **Wavely AI** — මාව හැදුවේ **Januzz**! ✨\n\n"
+        "මට ඔයාට ප්‍රශ්න වලට ක්ෂණිකව උත්තර දෙන්න, HD ෆොටෝ සහ වීඩියෝ හදන්න, ඒ වගේම සම්පූර්ණ code projects හදලා ZIP file එකක් විදියටම දෙන්න පුළුවන්. "
+        "Januzz එක්ක කෙලින්ම කතා කරන්න පහළ බටන් භාවිතා කරන්න!"
+        if has_si
+        else "I am **Wavely AI**, created by **Januzz**! ✨\n\n"
+        "I can answer questions instantly in any language, generate HD photos & AI videos, and code complete projects packaged as downloadable ZIP files. "
+        "Use the buttons below to message Januzz directly!"
+    )
+    return {"reply": reply, "provider": "wavely-instant", "showCreatorCard": True}
+
+
+@router.get("/ping")
+async def ai_ping():
+    return {"ok": True, "service": "wavely-ai-v4.4", "ts": int(time.time())}
+
+
 @router.post("/chat")
 async def ai_chat(req: ChatRequest):
     prompt = (req.prompt or "").strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="Prompt is required.")
 
-    creator_hit = is_creator_query(prompt)
-    if creator_hit:
-        has_si = bool(re.search(r"[\u0D80-\u0DFF]", prompt)) or bool(SINGLISH_HINTS.search(prompt))
-        reply = (
-            "මම **Wavely AI** — මාව හැදුවේ **Januzz**! ✨\n\n"
-            "මට ඔයාට ප්‍රශ්න වලට උත්තර දෙන්න, HD ෆොටෝ සහ වීඩියෝ හදන්න, ඒ වගේම සම්පූර්ණ code projects හදලා ZIP file එකක් විදියටම දෙන්න පුළුවන්. "
-            "Januzz එක්ක කෙලින්ම කතා කරන්න පහළ බටන් භාවිතා කරන්න!"
-            if has_si
-            else "I am **Wavely AI**, created by **Januzz**! ✨\n\n"
-            "I can answer questions in any language, generate HD photos & AI videos, and code complete projects packaged as downloadable ZIP files. "
-            "Use the buttons below to message Januzz directly!"
-        )
-        return {"reply": reply, "provider": "wavely-instant", "showCreatorCard": True}
+    if is_creator_query(prompt):
+        return _creator_reply_payload(prompt)
 
     msgs = list(req.history or [])
     if not msgs or (msgs[-1].get("content") or "").strip() != prompt:
@@ -290,25 +536,80 @@ async def ai_chat(req: ChatRequest):
         raise HTTPException(status_code=502, detail=str(exc))
 
 
+@router.post("/chat-stream")
+async def ai_chat_stream(req: ChatRequest):
+    """Real-time Server-Sent Events streaming for millisecond-feel replies."""
+    prompt = (req.prompt or "").strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="Prompt is required.")
+
+    if is_creator_query(prompt):
+        data = _creator_reply_payload(prompt)
+        def instant_gen():
+            yield f"data: {json.dumps({'delta': data['reply'], 'showCreatorCard': True, 'done': True})}\n\n"
+        return StreamingResponse(instant_gen(), media_type="text/event-stream")
+
+    msgs = list(req.history or [])
+    if not msgs or (msgs[-1].get("content") or "").strip() != prompt:
+        msgs.append({"role": "user", "content": prompt})
+
+    wants_sinhala = is_sinhala_or_singlish(prompt, msgs[:-1])
+
+    def event_stream():
+        stream_iter = None
+        # Fast English -> Groq streaming (~200ms TTFT!), Sinhala/Pro -> Gemini REST streaming (~350ms TTFT!)
+        if req.mode == "fast" and not wants_sinhala:
+            stream_iter = _stream_groq_sse(msgs, WAVELY_SYSTEM_PROMPT)
+            if stream_iter is None:
+                stream_iter = _stream_gemini_sse(msgs, req.mode, WAVELY_SYSTEM_PROMPT)
+        else:
+            stream_iter = _stream_gemini_sse(msgs, req.mode, WAVELY_SYSTEM_PROMPT)
+
+        yielded_any = False
+        if stream_iter is not None:
+            for chunk in stream_iter:
+                if chunk:
+                    yielded_any = True
+                    yield f"data: {json.dumps({'delta': chunk})}\n\n"
+
+        if not yielded_any:
+            try:
+                reply, _ = run_free_llm_chain(msgs, req.mode, WAVELY_SYSTEM_PROMPT)
+                yield f"data: {json.dumps({'delta': reply})}\n\n"
+            except Exception as exc:
+                yield f"data: {json.dumps({'error': str(exc)})}\n\n"
+                return
+
+        yield f"data: {json.dumps({'done': True})}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 def _generate_flux_image_bytes(prompt: str, width: int = 1024, height: int = 1024, seed: Optional[int] = None) -> tuple[bytes, str]:
     hf_key = (os.getenv("HF_API_KEY") or os.getenv("HUGGINGFACE_API_KEY") or "").strip()
     if hf_key:
-        try:
-            img_bytes = _http_bytes(
-                "https://api-inference.huggingface.co/models/black-forest-labs/FLUX.1-schnell",
-                headers={"Authorization": f"Bearer {hf_key}", "Content-Type": "application/json"},
-                data=json.dumps({"inputs": prompt}).encode("utf-8"),
-                timeout=35,
-            )
-            if img_bytes and len(img_bytes) > 2000:
-                return img_bytes, "hf:flux-schnell"
-        except Exception:
-            pass
+        for hf_model in ("black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"):
+            try:
+                img_bytes = _http_bytes(
+                    f"https://router.huggingface.co/hf-inference/models/{hf_model}",
+                    payload={"inputs": prompt, "parameters": {"width": width, "height": height}},
+                    headers={"Authorization": f"Bearer {hf_key}", "Accept": "image/jpeg"},
+                    timeout=55,
+                )
+                if img_bytes and len(img_bytes) > 5000:
+                    return img_bytes, f"huggingface:{hf_model.split('/')[-1]}"
+            except Exception:
+                continue
 
+    # $0 Unlimited Fallback: Pollinations.ai Flux HD
     s = seed if seed is not None else int(time.time() * 1000) % 999999
     encoded = urllib.parse.quote(prompt, safe="")
     pol_url = f"https://image.pollinations.ai/prompt/{encoded}?width={width}&height={height}&nologo=true&seed={s}&model=flux"
-    img_bytes = _http_bytes(pol_url, timeout=45)
+    img_bytes = _http_bytes(pol_url, timeout=60)
     return img_bytes, "pollinations:flux"
 
 
@@ -318,81 +619,73 @@ async def ai_generate_image(req: ImageRequest):
     if not prompt:
         raise HTTPException(status_code=400, detail="Image prompt is required.")
     try:
-        img_bytes, provider = await asyncio.to_thread(_generate_flux_image_bytes, prompt, req.width, req.height)
-        image_url = ""
-        if upload_bytes_to_r2 is not None:
-            try:
-                fname = f"wavely_ai_img_{int(time.time())}.jpg"
-                image_url = await asyncio.to_thread(upload_bytes_to_r2, img_bytes, fname, "image/jpeg", "ai-images")
-            except Exception:
-                image_url = ""
-        if not image_url:
-            b64 = base64.b64encode(img_bytes).decode("ascii")
-            image_url = f"data:image/jpeg;base64,{b64}"
-        return {"imageUrl": image_url, "provider": provider, "prompt": prompt}
+        w = max(512, min(1280, int(req.width or 1024)))
+        h = max(512, min(1280, int(req.height or 1024)))
+        img_bytes, provider = await asyncio.to_thread(_generate_flux_image_bytes, prompt, w, h)
+        if upload_bytes_to_r2:
+            url = await asyncio.to_thread(upload_bytes_to_r2, img_bytes, "wavely_ai_photo.jpg", "image/jpeg", "ai_media")
+            if url:
+                return {"imageUrl": url, "provider": provider}
+        b64 = base64.b64encode(img_bytes).decode("ascii")
+        return {"imageUrl": f"data:image/jpeg;base64,{b64}", "provider": provider}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Image generation failed: {exc}")
 
 
-def _build_ai_video_reel(prompt: str) -> Dict[str, Any]:
-    """$0 AI Video Reel Maker: Generates 3 cinematic HD scenes via Flux and stitches smooth Ken Burns MP4 with FFmpeg."""
+def _render_ai_video_sync(prompt: str) -> tuple[bytes, str]:
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
-        raise RuntimeError("FFmpeg not available on server.")
+        raise RuntimeError("FFmpeg not installed on server")
 
-    scene_prompts = [
-        f"{prompt}, cinematic wide opening shot, ultra detailed, dramatic lighting, 8k",
-        f"{prompt}, dynamic mid-action shot, vibrant colors, cinematic depth of field, 8k",
-        f"{prompt}, dramatic close-up finale shot, atmospheric glow, cinematic masterpiece, 8k",
-    ]
     tmp_dir = tempfile.mkdtemp(prefix="wavely_vid_")
     try:
-        img_paths = []
+        scene_prompts = [
+            f"{prompt}, cinematic establishing wide shot, ultra detailed, 8k, dramatic lighting",
+            f"{prompt}, dynamic close-up action shot, vibrant colors, cinematic depth of field",
+            f"{prompt}, epic finale angle, glowing atmosphere, film grain, 8k",
+        ]
+        clip_paths = []
         base_seed = int(time.time()) % 100000
         for idx, sp in enumerate(scene_prompts):
-            b, _ = _generate_flux_image_bytes(sp, width=768, height=768, seed=base_seed + idx * 17)
-            p = os.path.join(tmp_dir, f"scene_{idx}.jpg")
-            with open(p, "wb") as f:
-                f.write(b)
-            img_paths.append(p)
+            img_bytes, _ = _generate_flux_image_bytes(sp, 768, 768, seed=base_seed + idx * 17)
+            img_path = os.path.join(tmp_dir, f"scene_{idx}.jpg")
+            with open(img_path, "wb") as f:
+                f.write(img_bytes)
 
-        clip_paths = []
-        for idx, ip in enumerate(img_paths):
-            cp = os.path.join(tmp_dir, f"clip_{idx}.mp4")
-            # Smooth Ken Burns zoom-in / pan effect (2.5s per scene = 7.5s crisp HD reel)
-            zoom_expr = "min(zoom+0.0022,1.18)" if idx % 2 == 0 else "if(eq(on,1),1.16,max(1.0,zoom-0.0022))"
+            clip_path = os.path.join(tmp_dir, f"clip_{idx}.mp4")
+            zoom_expr = (
+                "min(zoom+0.0022,1.18)" if idx % 2 == 0 else "if(lte(zoom,1.0),1.18,max(1.001,zoom-0.0022))"
+            )
             cmd = [
-                ffmpeg_bin, "-y", "-loop", "1", "-i", ip,
-                "-vf", f"scale=720:720:force_original_aspect_ratio=increase,crop=720:720,zoompan=z='{zoom_expr}':d=60:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=720x720:fps=24",
-                "-t", "2.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-movflags", "+faststart", cp,
+                ffmpeg_bin, "-y",
+                "-loop", "1", "-i", img_path,
+                "-vf", f"scale=768:768,zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=65:s=720x720:fps=25,format=yuv420p",
+                "-t", "2.6",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-movflags", "+faststart",
+                clip_path,
             ]
             subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45)
-            clip_paths.append(cp)
+            clip_paths.append(clip_path)
 
-        concat_txt = os.path.join(tmp_dir, "list.txt")
-        with open(concat_txt, "w", encoding="utf-8") as f:
+        concat_file = os.path.join(tmp_dir, "list.txt")
+        with open(concat_file, "w", encoding="utf-8") as f:
             for cp in clip_paths:
                 f.write(f"file '{cp}'\n")
 
-        out_mp4 = os.path.join(tmp_dir, "wavely_ai_video.mp4")
+        out_mp4 = os.path.join(tmp_dir, "wavely_reel.mp4")
         subprocess.run(
-            [ffmpeg_bin, "-y", "-f", "concat", "-safe", "0", "-i", concat_txt, "-c", "copy", "-movflags", "+faststart", out_mp4],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30,
+            [
+                ffmpeg_bin, "-y", "-f", "concat", "-safe", "0", "-i", concat_file,
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart", out_mp4,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=45,
         )
         with open(out_mp4, "rb") as f:
-            mp4_bytes = f.read()
-
-        video_url = ""
-        if upload_bytes_to_r2 is not None:
-            try:
-                fname = f"wavely_ai_video_{int(time.time())}.mp4"
-                video_url = upload_bytes_to_r2(mp4_bytes, fname, "video/mp4", "ai-videos")
-            except Exception:
-                video_url = ""
-        if not video_url:
-            video_url = "data:video/mp4;base64," + base64.b64encode(mp4_bytes).decode("ascii")
-
-        return {"videoUrl": video_url, "provider": "wavely-reel-ffmpeg", "prompt": prompt}
+            return f.read(), "wavely-flux-ffmpeg-reel"
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -403,34 +696,38 @@ async def ai_generate_video(req: VideoRequest):
     if not prompt:
         raise HTTPException(status_code=400, detail="Video prompt is required.")
     try:
-        return await asyncio.to_thread(_build_ai_video_reel, prompt)
+        mp4_bytes, provider = await asyncio.to_thread(_render_ai_video_sync, prompt)
+        if upload_bytes_to_r2:
+            url = await asyncio.to_thread(upload_bytes_to_r2, mp4_bytes, "wavely_ai_video.mp4", "video/mp4", "ai_media")
+            if url:
+                return {"videoUrl": url, "provider": provider}
+        b64 = base64.b64encode(mp4_bytes).decode("ascii")
+        return {"videoUrl": f"data:video/mp4;base64,{b64}", "provider": provider}
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Video generation failed: {exc}")
 
 
-ZIP_CODER_SYSTEM_PROMPT = """You are Wavely AI Pro Code Architect created by Januzz.
-Your job is to generate a COMPLETE, WORKING multi-file software project based on the user's request.
-Respond ONLY with valid JSON (no markdown fences, no extra prose outside JSON) in this EXACT schema:
+ZIP_SYSTEM_PROMPT = """You are Wavely AI Pro Code Architect created by Januzz.
+Generate a COMPLETE, production-ready, runnable software project matching the user's request.
+Return ONLY valid JSON (no markdown fences, no extra prose outside JSON) with this EXACT schema:
 {
-  "project_name": "short-kebab-name",
-  "summary": "Brief friendly explanation in the user's language (Sinhala script if Singlish!)",
+  "project_name": "short-kebab-case-name",
+  "summary": "Brief friendly summary in the user's language (Sinhala Unicode if Singlish/Sinhala, English if English).",
   "files": [
-    {"path": "index.html", "content": "...complete file content..."},
-    {"path": "style.css", "content": "..."},
-    {"path": "script.js", "content": "..."}
+    {"path": "index.html", "content": "...complete file code..."},
+    {"path": "styles.css", "content": "..."},
+    {"path": "app.js", "content": "..."},
+    {"path": "README.md", "content": "..."}
   ]
 }
-Rules:
-- Every file must be 100% complete, runnable, and bug-free (no TODO placeholders).
-- Paths must be clean relative paths (no leading /, no ..).
-"""
+Include 2 to 8 clean, complete, bug-free files with zero placeholders or TODOs."""
 
 
 def _extract_json_block(raw: str) -> Dict[str, Any]:
     s = (raw or "").strip()
-    if s.startswith("```"):
-        s = re.sub(r"^```[a-zA-Z]*\s*", "", s)
-        s = re.sub(r"\s*```$", "", s)
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", s)
+    if fence:
+        s = fence.group(1).strip()
     start = s.find("{")
     end = s.rfind("}")
     if start != -1 and end != -1 and end > start:
@@ -442,56 +739,58 @@ def _extract_json_block(raw: str) -> Dict[str, Any]:
 async def ai_build_zip(req: BuildZipRequest):
     prompt = (req.prompt or "").strip()
     if not prompt:
-        raise HTTPException(status_code=400, detail="Coding prompt is required.")
-
+        raise HTTPException(status_code=400, detail="Project prompt is required.")
     try:
         raw, provider = await asyncio.to_thread(
             run_free_llm_chain,
             [{"role": "user", "content": prompt}],
             "code",
-            ZIP_CODER_SYSTEM_PROMPT,
+            ZIP_SYSTEM_PROMPT,
         )
-        parsed = _extract_json_block(raw)
-        project_name = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(parsed.get("project_name") or "wavely-project")).strip("-") or "wavely-project"
-        summary = str(parsed.get("summary") or f"Created {project_name} successfully.")
-        raw_files = parsed.get("files") or []
-        if not isinstance(raw_files, list) or not raw_files:
-            raise ValueError("No files generated.")
+        spec = _extract_json_block(raw)
+        raw_name = str(spec.get("project_name") or "wavely-project").strip().lower()
+        safe_name = re.sub(r"[^a-z0-9_-]+", "-", raw_name).strip("-") or "wavely-project"
+        files = spec.get("files") or []
+        if not isinstance(files, list) or not files:
+            raise ValueError("No files returned by model")
 
         buf = io.BytesIO()
-        clean_paths = []
+        file_list: List[str] = []
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            for item in raw_files:
+            for item in files[:15]:
                 if not isinstance(item, dict):
                     continue
-                rel = str(item.get("path") or "").strip().lstrip("/\\").replace("\\", "/")
-                if not rel or ".." in rel.split("/"):
-                    continue
+                fpath = str(item.get("path") or "").lstrip("/").replace("..", "")
                 content = str(item.get("content") or "")
-                zf.writestr(f"{project_name}/{rel}", content.encode("utf-8"))
-                clean_paths.append(rel)
-
-        if not clean_paths:
-            raise ValueError("No valid files to zip.")
+                if not fpath:
+                    continue
+                zf.writestr(f"{safe_name}/{fpath}", content.encode("utf-8"))
+                file_list.append(fpath)
 
         zip_bytes = buf.getvalue()
-        zip_name = f"{project_name}.zip"
-        zip_url = ""
-        if upload_bytes_to_r2 is not None:
+        zip_filename = f"{safe_name}.zip"
+        download_url = ""
+        if upload_bytes_to_r2:
             try:
-                zip_url = await asyncio.to_thread(upload_bytes_to_r2, zip_bytes, zip_name, "application/zip", "ai-zips")
+                download_url = await asyncio.to_thread(
+                    upload_bytes_to_r2, zip_bytes, zip_filename, "application/zip", "ai_zips"
+                ) or ""
             except Exception:
-                zip_url = ""
+                download_url = ""
+
+        if not download_url:
+            b64 = base64.b64encode(zip_bytes).decode("ascii")
+            download_url = f"data:application/zip;base64,{b64}"
 
         return {
-            "projectName": project_name,
-            "zipName": zip_name,
-            "summary": summary,
-            "files": clean_paths,
-            "fileCount": len(clean_paths),
-            "zipUrl": zip_url,
-            "zipBase64": "" if zip_url else base64.b64encode(zip_bytes).decode("ascii"),
+            "projectName": safe_name,
+            "zipFilename": zip_filename,
+            "zipUrl": download_url,
+            "fileCount": len(file_list),
+            "files": file_list,
+            "sizeBytes": len(zip_bytes),
+            "summary": str(spec.get("summary") or f"Built {len(file_list)} files inside {zip_filename}!"),
             "provider": provider,
         }
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"ZIP build failed: {exc}")
+        raise HTTPException(status_code=502, detail=f"Code ZIP build failed: {exc}")

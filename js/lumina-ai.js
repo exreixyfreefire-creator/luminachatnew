@@ -85,12 +85,39 @@ Rules:
 
   function renderMarkdown(md) {
     let s = escapeHtml(md || "");
-    // Code blocks
+    const codeTokens = [];
+    // Protect fenced code blocks
     s = s.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
-      return `<pre class="wai-code-block"><div class="wai-code-head"><span>${lang || "code"}</span><button type="button" class="wai-copy-code-btn">Copy</button></div><code>${code.trim()}</code></pre>`;
+      const idx = codeTokens.length;
+      codeTokens.push(`<pre class="wai-code-block"><div class="wai-code-head"><span>${lang || "code"}</span><button type="button" class="wai-copy-code-btn">Copy</button></div><code>${code.trim()}</code></pre>`);
+      return `@@CODEBLK${idx}@@`;
     });
-    // Inline code
-    s = s.replace(/`([^`\n]+)`/g, `<code class="wai-inline-code">$1</code>`);
+    // Protect inline code
+    s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+      const idx = codeTokens.length;
+      codeTokens.push(`<code class="wai-inline-code">${code}</code>`);
+      return `@@CODEBLK${idx}@@`;
+    });
+    // Markdown links: [Label](https://...)
+    const linkTokens = [];
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+      const idx = linkTokens.length;
+      linkTokens.push(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="wai-link" onclick="event.stopPropagation();">${label} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:0.72em;opacity:0.85;"></i></a>`);
+      return `@@LINKTOK${idx}@@`;
+    });
+    // Bare URLs (https://, http://, www.)
+    s = s.replace(/((?:https?:\/\/|www\.)[^\s<]+)/gi, (rawUrl) => {
+      let cleanUrl = rawUrl;
+      let trail = "";
+      while (/[.,!?;:)\]]$/.test(cleanUrl)) {
+        trail = cleanUrl.slice(-1) + trail;
+        cleanUrl = cleanUrl.slice(0, -1);
+      }
+      const href = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
+      const idx = linkTokens.length;
+      linkTokens.push(`<a href="${href}" target="_blank" rel="noopener noreferrer" class="wai-link" onclick="event.stopPropagation();">${cleanUrl}</a>${trail}`);
+      return `@@LINKTOK${idx}@@`;
+    });
     // Headings
     s = s.replace(/^### (.+)$/gm, `<h4 class="wai-h4">$1</h4>`);
     s = s.replace(/^## (.+)$/gm, `<h3 class="wai-h3">$1</h3>`);
@@ -99,10 +126,11 @@ Rules:
     s = s.replace(/\*([^*\n]+)\*/g, `<em>$1</em>`);
     // Bullet lists
     s = s.replace(/^- (.+)$/gm, `<div class="wai-li">• $1</div>`);
-    // Links
-    s = s.replace(/(https?:\/\/[^\s<]+)/g, `<a href="$1" target="_blank" rel="noopener noreferrer" class="wai-link">$1</a>`);
     // Line breaks
     s = s.replace(/\n/g, "<br>");
+    // Restore links & code blocks
+    s = s.replace(/@@LINKTOK(\d+)@@/g, (_, i) => linkTokens[Number(i)] || "");
+    s = s.replace(/@@CODEBLK(\d+)@@/g, (_, i) => codeTokens[Number(i)] || "");
     return s;
   }
 
@@ -263,6 +291,70 @@ Rules:
     const reply = (fbData?.choices?.[0]?.message?.content || "").trim();
     if (!reply) throw new Error("Empty response");
     return { reply, showCreatorCard: false, provider: "wavely-fast-cloud" };
+  }
+
+  // Keep Render warm so first AI message replies in milliseconds
+  function warmUpAiServer() {
+    try { fetch(`${API_BASE}/api/ai/ping`, { method: "GET", keepalive: true }).catch(() => {}); } catch (_) {}
+  }
+  setTimeout(warmUpAiServer, 1200);
+
+  async function callAiChatStream(prompt, mode = "fast", history = [], onDelta = null) {
+    if (CREATOR_RX.test(prompt)) {
+      const isSi = /[\u0D80-\u0DFF]/.test(prompt) || SINGLISH_RX.test(prompt);
+      const reply = isSi
+        ? "මම **Wavely AI**. මාව හැදුවේ **Januzz**! ✨\n\nමට ඔයාට ප්‍රශ්න වලට ක්ෂණිකව උත්තර දෙන්න, HD ෆොටෝ සහ වීඩියෝ හදන්න, ඒ වගේම සම්පූර්ණ code projects හදලා ZIP file එකක් විදියටම දෙන්න පුළුවන්. Januzz එක්ක කතා කරන්න පහළ බටන් ඔබන්න!"
+        : "I'm **Wavely AI**, created by **Januzz**! ✨\n\nI can answer questions instantly, generate HD photos & AI videos, and build full code projects packaged as downloadable ZIP files. Tap below to message Januzz directly!";
+      if (onDelta) onDelta(reply);
+      return { reply, showCreatorCard: true, provider: "wavely-instant" };
+    }
+
+    // 1. Primary: Real-time SSE Streaming from Render (sub-second first token!)
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 16000);
+      const res = await fetch(`${API_BASE}/api/ai/chat-stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, mode, history: history.slice(-10), uid: getActiveUid() }),
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let fullText = "";
+        let showCreatorCard = false;
+        let buf = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() || "";
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data:")) continue;
+            try {
+              const evt = JSON.parse(trimmed.slice(5).trim());
+              if (evt.showCreatorCard) showCreatorCard = true;
+              if (evt.delta) {
+                fullText += evt.delta;
+                if (onDelta) onDelta(fullText);
+              }
+            } catch (_) {}
+          }
+        }
+        if (fullText.trim()) {
+          return { reply: fullText.trim(), showCreatorCard, provider: "wavely-stream" };
+        }
+      }
+    } catch (_) {}
+
+    // 2. Fallback: Standard /api/ai/chat -> Pollinations
+    const res = await callAiChat(prompt, mode, history);
+    if (onDelta && res?.reply) onDelta(res.reply);
+    return res;
   }
 
   async function callAiPhoto(prompt) {
@@ -919,7 +1011,7 @@ Rules:
       <div class="wai-topbar">
         <button type="button" class="wai-top-btn" id="lai-back-lumina" aria-label="Back"><i class="fa-solid fa-chevron-left"></i></button>
         <div class="wai-brand">
-          <div class="wai-brand-orb"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+          <div class="wai-brand-orb"><img src="./assets/wavely-logo.png" alt="Wavely AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" /></div>
           <div class="wai-brand-title">Wavely AI <span class="wai-pro-pill">Pro</span></div>
         </div>
         <button type="button" class="wai-top-btn" id="wai-history-btn" title="Chat History"><i class="fa-solid fa-clock-rotate-left"></i></button>
@@ -1130,7 +1222,7 @@ Rules:
     return `
       <div class="wai-msg-row assistant">
         <div class="wai-ai-wrap">
-          <div class="wai-ai-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+          <div class="wai-ai-icon"><img src="./assets/wavely-logo.png" alt="Wavely AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" /></div>
           <div class="wai-ai-body">${renderMarkdown(m.content || "")}${extra}</div>
         </div>
       </div>`;
@@ -1142,7 +1234,7 @@ Rules:
     if (!sess.messages.length) {
       messagesEl.innerHTML = `
         <div class="wai-welcome">
-          <div class="wai-welcome-orb"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+          <div class="wai-welcome-orb"><img src="./assets/wavely-logo.png" alt="Wavely AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" /></div>
           <h2>Wavely AI Pro</h2>
           <p>Fast Sinhala, Singlish &amp; English AI • HD Photos • AI Videos • Auto-ZIP Coding</p>
           <div class="wai-quick-grid">
@@ -1214,7 +1306,7 @@ Rules:
     }[activeMode] || "Thinking...";
     row.innerHTML = `
       <div class="wai-ai-wrap">
-        <div class="wai-ai-icon"><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+        <div class="wai-ai-icon"><img src="./assets/wavely-logo.png" alt="Wavely AI" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" /></div>
         <div class="wai-ai-body">
           <div class="wai-thinking"><i></i><i></i><i></i> <span>${statusLabel}</span></div>
         </div>
@@ -1272,16 +1364,24 @@ Rules:
         });
       } else {
         const hist = sess.messages.slice(0, -1).map((m) => ({ role: m.role, content: m.content || "" }));
-        const res = await callAiChat(text, activeMode, hist);
+        let streamStarted = false;
+        const res = await callAiChatStream(text, activeMode, hist, (partial) => {
+          if (!streamStarted) {
+            streamStarted = true;
+            bodyEl.innerHTML = "";
+          }
+          bodyEl.innerHTML = `<div class="wai-fade-chunk">${renderMarkdown(partial)}</div>`;
+          scrollChatToBottom();
+        });
         const msgObj = { role: "assistant", content: res.reply, showCreatorCard: !!res.showCreatorCard, ts: Date.now() };
         sess.messages.push(msgObj);
         saveSessions();
-        animateFadeReveal(bodyEl, res.reply, () => {
-          if (res.showCreatorCard) {
-            bodyEl.insertAdjacentHTML("beforeend", buildCreatorButtonsHtml());
-            scrollChatToBottom();
-          }
-        });
+        bodyEl.innerHTML = renderMarkdown(res.reply);
+        bindCopyButtons(bodyEl);
+        if (res.showCreatorCard) {
+          bodyEl.insertAdjacentHTML("beforeend", buildCreatorButtonsHtml());
+        }
+        scrollChatToBottom();
       }
     } catch (err) {
       const errMsg = `Sorry, couldn't complete that right now (${err?.message || "network error"}). Please try again.`;
@@ -1291,62 +1391,81 @@ Rules:
     }
   }
 
-  // ---- IN-CHAT @ai MENTION ENGINE (Works in EVERY DM & Group Chat!) ----
-  async function handleInChatMention(roomId, promptText) {
+  // ---- IN-CHAT @ai MENTION ENGINE (100% Live in EVERY DM & Group Chat!) ----
+  async function handleInChatMention(roomId, promptText, senderProfile = null, recentHistory = []) {
     const db = window.LuminaFirebase?.db;
     if (!db || !roomId) return;
-    const cleanPrompt = String(promptText || "").replace(/@ai\b/ig, "").trim();
-    if (!cleanPrompt) return;
+    const rawPrompt = String(promptText || "").replace(/@ai\b/ig, "").trim();
+    const cleanPrompt = rawPrompt || "හලෝ Wavely AI! මොකද වෙන්නේ?";
 
     const wantsVideo = /\b(video|reel|clip|animation)\b|වීඩියෝ/i.test(cleanPrompt) && /\b(make|create|generate|hadanna|hadala|denna)\b|හදන්න|හදලා/i.test(cleanPrompt);
     const wantsPhoto = !wantsVideo && (/\b(photo|image|picture|pic|draw|art|logo|wallpaper)\b|ෆොටෝ|පින්තූර/i.test(cleanPrompt) && /\b(make|create|generate|draw|hadanna|hadala|denna)\b|හදන්න|හදලා|අඳින්න/i.test(cleanPrompt));
 
+    const serverTs = window.firebase?.database?.ServerValue?.TIMESTAMP || Date.now();
+    const fallbackUid = senderProfile?.uid || getActiveUid() || "wavely_ai";
+
     const pushAiMessage = async (fields) => {
       const now = Date.now();
-      const msgObj = {
+      const baseMsg = {
         senderId: "wavely_ai",
-        senderName: "Wavely AI ✨",
+        senderName: "Wavely AI",
         senderDp: "./assets/wavely-logo.png",
-        ts: now,
+        ts: serverTs,
         isAiReply: true,
         ...fields,
       };
-      await db.ref(`messages/${roomId}`).push(msgObj);
+      try {
+        await db.ref(`messages/${roomId}`).push(baseMsg);
+      } catch (permErr) {
+        // Automatic fallback if Firebase RTDB rules require senderId === auth.uid
+        console.warn("[WavelyAI] Retrying in-chat push with auth uid fallback:", permErr?.message);
+        await db.ref(`messages/${roomId}`).push({
+          ...baseMsg,
+          senderId: fallbackUid,
+          isAiReply: true,
+          senderName: "Wavely AI",
+          senderDp: "./assets/wavely-logo.png",
+        });
+      }
       await db.ref(`rooms/${roomId}`).update({
-        lastMessage: fields.text || (fields.attachmentType?.startsWith("image") ? "🎨 AI Photo" : "🎬 AI Video"),
-        lastMessageAt: now,
+        lastMessage: (fields.text || (fields.attachmentType?.startsWith("image") ? "🎨 AI Photo" : "🎬 AI Video")).slice(0, 160),
+        lastMessageAt: serverTs,
         lastMessageTs: now,
-        lastSenderName: "Wavely AI ✨",
+        lastSenderId: "wavely_ai",
+        lastSenderName: "Wavely AI",
+        updatedAt: serverTs,
       }).catch(() => {});
     };
 
     try {
       if (wantsPhoto) {
-        window.LuminaToast?.("Wavely AI is generating your HD photo...");
+        window.LuminaToast?.("Wavely AI HD ෆොටෝ එක හදනවා...");
         const res = await callAiPhoto(cleanPrompt);
         await pushAiMessage({
-          text: `🎨 Generated for "${cleanPrompt}"`,
+          text: `🎨 "${cleanPrompt}" සඳහා HD ෆොටෝ එක මෙන්න!`,
           attachmentUrl: res.imageUrl,
           attachmentType: "image/jpeg",
           attachmentName: "Wavely_AI_Photo.jpg",
         });
       } else if (wantsVideo) {
-        window.LuminaToast?.("Wavely AI is rendering your video reel...");
+        window.LuminaToast?.("Wavely AI වීඩියෝ එක හදනවා...");
         const res = await callAiVideo(cleanPrompt);
         await pushAiMessage({
-          text: `🎬 AI Video for "${cleanPrompt}"`,
+          text: `🎬 "${cleanPrompt}" සඳහා AI වීඩියෝ එක මෙන්න!`,
           attachmentUrl: res.videoUrl,
           attachmentType: "video/mp4",
           attachmentName: "Wavely_AI_Video.mp4",
         });
       } else {
-        const res = await callAiChat(cleanPrompt, "fast", []);
+        const hist = Array.isArray(recentHistory) ? recentHistory.slice(-8) : [];
+        const res = await callAiChat(cleanPrompt, "fast", hist);
         await pushAiMessage({
           text: res.reply,
           aiCreatorCard: !!res.showCreatorCard,
         });
       }
-    } catch (_) {
+    } catch (err) {
+      console.error("[WavelyAI] In-chat @ai reply failed:", err);
       await pushAiMessage({
         text: "Wavely AI දැනට ටිකක් busy — තත්පර කිහිපයකින් ආපහු `@ai` කියලා try කරන්න!",
       }).catch(() => {});
@@ -1354,6 +1473,7 @@ Rules:
   }
 
   function open() {
+    warmUpAiServer();
     ensureDOM();
     loadSessions();
     updateQuotaBadge();

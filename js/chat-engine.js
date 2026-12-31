@@ -4340,7 +4340,8 @@ window.LuminaChat = (() => {
         htmlParts.push(`<div class="unread-divider" id="unread-banner-anchor">Unread Messages (${unreadCount})</div>`);
       }
 
-      const mine = m.senderId === myUid;
+      const isAiMsg = !!(m.isAiReply || m.senderId === "wavely_ai");
+      const mine = !isAiMsg && m.senderId === myUid;
       const timeStr = new Date(m.ts || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       if (m.deletedForEveryone) {
         const deletedByName = getDeletedByDisplayName(m);
@@ -4444,20 +4445,24 @@ window.LuminaChat = (() => {
       // - Group Chats: show saved contact/display name ONLY on FIRST message of a burst,
       //   show circular profile photo ONLY next to LAST message of a burst (invisible spacer on earlier ones)
       const isGroupChat = !isDM && !isPage;
-      const showSenderName = isGroupChat && !mine && !sameAsPrev;
-      const showGroupAvatar = isGroupChat && !mine && !sameAsNext;
-      const showAvatarSpacer = isGroupChat && !mine && sameAsNext;
-      const resolvedSenderName = (() => {
-        const u = usersDirectory[m.senderId];
-        const saved = myContacts && myContacts[m.senderId];
-        return (saved && saved.name) || (u && u.name) || m.senderName || "Wavely User";
-      })();
-      const resolvedSenderDp = (() => {
-        const u = usersDirectory[m.senderId];
-        return window.WavelyAvatar
-          ? window.WavelyAvatar((u && u.dp) || m.senderDp, resolvedSenderName, m.senderId)
-          : ((u && u.dp) || m.senderDp || "./assets/wavely-logo.png");
-      })();
+      const showSenderName = (isGroupChat || isAiMsg) && !mine && !sameAsPrev;
+      const showGroupAvatar = (isGroupChat || isAiMsg) && !mine && !sameAsNext;
+      const showAvatarSpacer = (isGroupChat || isAiMsg) && !mine && sameAsNext;
+      const resolvedSenderName = isAiMsg
+        ? "Wavely AI"
+        : (() => {
+            const u = usersDirectory[m.senderId];
+            const saved = myContacts && myContacts[m.senderId];
+            return (saved && saved.name) || (u && u.name) || m.senderName || "Wavely User";
+          })();
+      const resolvedSenderDp = isAiMsg
+        ? "./assets/wavely-logo.png"
+        : (() => {
+            const u = usersDirectory[m.senderId];
+            return window.WavelyAvatar
+              ? window.WavelyAvatar((u && u.dp) || m.senderDp, resolvedSenderName, m.senderId)
+              : ((u && u.dp) || m.senderDp || "./assets/wavely-logo.png");
+          })();
       const burstCls = sameAsPrev ? "grouped-mid" : "grouped-start";
 
       htmlParts.push(`
@@ -4852,7 +4857,12 @@ window.LuminaChat = (() => {
     const safe = escapeHtml(text);
     // Auto-link URLs (https://, http://, www., t.me/, youtu.be/, etc.) first using placeholders so @mentions inside URLs stay intact
     const urlTokens = [];
-    const withUrlPlaceholders = safe.replace(
+    const withMdLinks = safe.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+      const idx = urlTokens.length;
+      urlTokens.push(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="wavely-chat-link" onclick="event.stopPropagation();">${label}</a>`);
+      return `@@URLTOKEN${idx}@@`;
+    });
+    const withUrlPlaceholders = withMdLinks.replace(
       /((?:https?:\/\/|www\.|t\.me\/|youtu\.be\/)[^\s<]+)/gi,
       (rawUrl) => {
         // Trim trailing punctuation like .,!?;)
@@ -5088,8 +5098,15 @@ window.LuminaChat = (() => {
             });
           }
           await db.ref(`rooms/${targetRoomId}`).update(roomMetaUpdate).catch(() => {});
-          if (msg.text && /@ai\b/i.test(msg.text) && msg.senderId !== "wavely_ai") {
-            window.LuminaAI?.handleInChatMention?.(targetRoomId, msg.text, me);
+          const repliedToAi = !!(msg.replyTo && (msg.replyTo.senderId === "wavely_ai" || msg.replyTo.senderName === "Wavely AI" || msg.replyTo.senderName === "Wavely AI ✨"));
+          if (msg.text && (/@ai\b/i.test(msg.text) || repliedToAi) && !msg.isAiReply && msg.senderId !== "wavely_ai") {
+            const recentCtx = (messagesByRoom[targetRoomId] || []).slice(-9, -1).map((hm) => ({
+              role: (hm.isAiReply || hm.senderId === "wavely_ai") ? "assistant" : "user",
+              content: (hm.isAiReply || hm.senderId === "wavely_ai")
+                ? String(hm.text || "")
+                : `${hm.senderName || "User"}: ${hm.text || ""}`,
+            })).filter((x) => x.content.trim());
+            window.LuminaAI?.handleInChatMention?.(targetRoomId, msg.text, me, recentCtx);
           }
         } catch (err) {
           console.error("[LuminaChat] Send sync failed:", err);
