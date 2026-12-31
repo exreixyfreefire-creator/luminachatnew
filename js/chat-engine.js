@@ -366,6 +366,45 @@ window.LuminaChat = (() => {
     });
   }
 
+  function playSecretPinDustAnimation(pinText, onDone) {
+    try {
+      const existing = document.getElementById("wavely-pin-dust-stage");
+      if (existing) existing.remove();
+      const stage = document.createElement("div");
+      stage.id = "wavely-pin-dust-stage";
+      stage.className = "wavely-pin-dust-stage";
+      const codeEl = document.createElement("div");
+      codeEl.className = "wavely-pin-dust-code";
+      codeEl.textContent = String(pinText || "");
+      stage.appendChild(codeEl);
+
+      const colors = ["#00e5a8", "#38bdf8", "#e2e8f0", "#7dd3fc", "#ffffff"];
+      for (let i = 0; i < 30; i++) {
+        const p = document.createElement("span");
+        p.className = "wavely-dust-particle";
+        const angle = (Math.PI * 2 * i) / 30 + (Math.random() - 0.5) * 0.5;
+        const dist = 42 + Math.random() * 95;
+        const dx = Math.cos(angle) * dist;
+        const dy = Math.sin(angle) * dist - (18 + Math.random() * 32);
+        const sz = 3 + Math.random() * 4.5;
+        p.style.width = `${sz}px`;
+        p.style.height = `${sz}px`;
+        p.style.background = colors[i % colors.length];
+        p.style.setProperty("--dx", `${dx.toFixed(1)}px`);
+        p.style.setProperty("--dy", `${dy.toFixed(1)}px`);
+        p.style.animationDelay = `${(Math.random() * 0.14).toFixed(2)}s`;
+        stage.appendChild(p);
+      }
+      document.body.appendChild(stage);
+      setTimeout(() => {
+        try { stage.remove(); } catch (_) {}
+        if (typeof onDone === "function") onDone();
+      }, 620);
+    } catch (_) {
+      if (typeof onDone === "function") onDone();
+    }
+  }
+
   function openFullScreenSecretChats() {
     const scr = document.getElementById("wavely-secret-chats-screen");
     const splash = document.getElementById("wavely-secret-splash");
@@ -960,6 +999,7 @@ window.LuminaChat = (() => {
         if (!blockedUsers[latest.senderId]) {
           delete deletedRooms[roomId];
           localStorage.setItem(lsKey("lumina_deleted_rooms"), JSON.stringify(deletedRooms));
+          if (hiddenRooms[roomId]) return;
           const isMentioned = (latest.mentions || []).some((h) => h.toLowerCase() === myHandle);
           const isMuted = !!mutedRooms[roomId];
           if ((!isMuted || isMentioned) && (document.hidden || activeRoomId !== roomId)) {
@@ -1209,7 +1249,7 @@ window.LuminaChat = (() => {
       const val = snap.val();
       if (val && typeof val === "object") {
         const list = Array.isArray(val) ? val.filter(Boolean) : Object.values(val).filter(Boolean);
-        favoriteStickers = list;
+        favoriteStickers = dedupeFavoriteStickers(list);
         localStorage.setItem(lsKey("lumina_fav_stickers"), JSON.stringify(favoriteStickers));
         renderStickerGrid();
       }
@@ -1557,16 +1597,19 @@ window.LuminaChat = (() => {
   }
 
   function showIncomingNotification(roomId, msg, isMentioned) {
+    if (hiddenRooms[roomId]) return;
     const room = rooms[roomId];
     const disp = getRoomDisplayInfo(room);
     const isDm = isDmRoom(room, roomId);
+    const savedAlias = msg.senderId && myContacts[msg.senderId]?.alias ? String(myContacts[msg.senderId].alias).trim() : "";
+    const senderDisplay = savedAlias || msg.senderName || disp.name || "Wavely";
     const title = isMentioned
-      ? `${msg.senderName} mentioned you in ${disp.name}`
-      : (isDm ? (msg.senderName || disp.name) : `${msg.senderName} • ${disp.name}`);
+      ? `${senderDisplay} mentioned you in ${disp.name}`
+      : (isDm ? senderDisplay : `${senderDisplay} • ${disp.name}`);
     const body = msg.stickerUrl
       ? (msg.stickerType === "video" ? "🎬 Video Sticker" : "🖼️ Sticker")
       : (msg.isSticker ? `Sent a sticker ${msg.text}` : (msg.album?.length ? `📷 Photo Album (${msg.album.length})${msg.text ? " — " + msg.text : ""}` : (msg.text || (msg.audioUrl ? "🎤 Voice message" : (msg.attachmentType?.startsWith("audio/") ? `🎵 ${msg.attachmentName || "Music"}` : (msg.attachmentName || "📎 Media"))))));
-    const dp = msg.senderDp || "./assets/wavely-logo.png";
+    const dp = msg.senderDp || usersDirectory[msg.senderId]?.dp || "./assets/icon-192.png";
 
     // Gorgeous Top Slide-Down Live Notification Banner with Circular Sender DP
     const banner = document.getElementById("live-chat-notif-banner");
@@ -2427,7 +2470,7 @@ window.LuminaChat = (() => {
       const m = contextMsg;
       closeMsgContextMenu();
       if (m && m.stickerUrl) {
-        if (favoriteStickers.some((s) => s.url === m.stickerUrl)) {
+        if (isStickerFavorited(m.stickerUrl)) {
           removeFavoriteSticker(m.stickerUrl);
         } else {
           saveFavoriteSticker(m.stickerUrl, m.stickerType || "image");
@@ -2718,26 +2761,53 @@ window.LuminaChat = (() => {
     try { renderStickerGrid(); } catch (_) {}
   }
 
+  function normalizeStickerUrl(u) {
+    return String(u || "").trim().replace(/[?#].*$/, "");
+  }
+
+  function isStickerFavorited(url) {
+    const norm = normalizeStickerUrl(url);
+    if (!norm) return false;
+    return (favoriteStickers || []).some((s) => s && normalizeStickerUrl(s.url) === norm);
+  }
+
+  function dedupeFavoriteStickers(list) {
+    const seen = new Set();
+    const out = [];
+    (list || []).forEach((s) => {
+      if (!s || !s.url) return;
+      const norm = normalizeStickerUrl(s.url);
+      if (!norm || seen.has(norm)) return;
+      seen.add(norm);
+      out.push(s);
+    });
+    return out;
+  }
+
   function saveFavoriteSticker(url, type = "image") {
-    if (!url) return;
+    if (!url) return false;
     const isSnd = String(type || "").toLowerCase() === "video" || String(type || "").toLowerCase() === "audio";
     window.__wavelyStickerSubTab = isSnd ? "sound" : "normal";
     window.__wavelyRecordRecentSticker?.(url, type);
-    if (!favoriteStickers.some((s) => s.url === url)) {
-      favoriteStickers.unshift({ id: "stk_" + Date.now(), url, type });
+    favoriteStickers = dedupeFavoriteStickers(favoriteStickers);
+    if (!isStickerFavorited(url)) {
+      favoriteStickers.unshift({ id: "stk_" + Date.now(), url: String(url).trim(), type });
       favoriteStickers = favoriteStickers.slice(0, 80);
       persistFavoriteStickers();
-      window.LuminaToast?.("Added to Favorite Stickers!");
+      window.LuminaToast?.("Added to Favourites!");
+      return true;
     } else {
-      window.LuminaToast?.("Already in your Favorite Stickers.");
+      window.LuminaToast?.("Already in Favourites.");
+      return false;
     }
   }
 
   function removeFavoriteSticker(url) {
     if (!url) return;
-    favoriteStickers = favoriteStickers.filter((s) => s.url !== url);
+    const norm = normalizeStickerUrl(url);
+    favoriteStickers = (favoriteStickers || []).filter((s) => s && normalizeStickerUrl(s.url) !== norm);
     persistFavoriteStickers();
-    window.LuminaToast?.("Removed from Favorite Stickers.");
+    window.LuminaToast?.("Removed from Favourites.");
   }
 
   function openFavStickerRemoveMenu(url) {
@@ -2863,7 +2933,7 @@ window.LuminaChat = (() => {
     progressEl?.classList.remove("hidden");
 
     try {
-      const uploadFile = isVid ? file : await compressPhotoToStandard(file, 512, 0.85);
+      const uploadFile = isVid ? file : await compressPhotoToStandard(file, 720, 0.94);
       let url = "";
       try {
         url = await uploadFileToR2WithProgress(
@@ -3288,10 +3358,10 @@ window.LuminaChat = (() => {
     const favBtn = document.getElementById("msg-ctx-fav-sticker");
     if (favBtn) {
       if (!isDeleted && msg.stickerUrl) {
-        const alreadyFav = favoriteStickers.some((s) => s.url === msg.stickerUrl);
+        const alreadyFav = isStickerFavorited(msg.stickerUrl);
         favBtn.innerHTML = alreadyFav
-          ? '<span>Remove from Favorites</span><i class="fa-solid fa-star-half-stroke"></i>'
-          : '<span>Add to Favorites</span><i class="fa-solid fa-star"></i>';
+          ? '<span>Remove from Favourites</span><i class="fa-solid fa-star-half-stroke"></i>'
+          : '<span>Add to Favourites</span><i class="fa-solid fa-star"></i>';
         favBtn.classList.remove("hidden");
       } else {
         favBtn.classList.add("hidden");
@@ -5115,9 +5185,21 @@ window.LuminaChat = (() => {
       });
     });
     listEl.querySelectorAll("[data-fav-stk-url]").forEach((btn) => {
+      const syncBtn = () => {
+        const saved = isStickerFavorited(btn.dataset.favStkUrl);
+        btn.title = saved ? "Remove from Favourites" : "Add to Favourites";
+        btn.classList.toggle("is-fav", saved);
+        btn.innerHTML = saved ? '<i class="fa-solid fa-star" style="color:#facc15;"></i>' : '<i class="fa-regular fa-star"></i>';
+      };
+      syncBtn();
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        saveFavoriteSticker(btn.dataset.favStkUrl, btn.dataset.favStkType || "image");
+        if (isStickerFavorited(btn.dataset.favStkUrl)) {
+          removeFavoriteSticker(btn.dataset.favStkUrl);
+        } else {
+          saveFavoriteSticker(btn.dataset.favStkUrl, btn.dataset.favStkType || "image");
+        }
+        syncBtn();
       });
     });
     listEl.querySelectorAll("[data-direct-save]").forEach((btn) => {
@@ -5496,7 +5578,7 @@ window.LuminaChat = (() => {
       if (input) { input.value = ""; window._resetChatInputHeight?.(); }
       window.WavelyVerifySecretPin(text).then((matched) => {
         if (matched) {
-          openFullScreenSecretChats();
+          playSecretPinDustAnimation(text, () => openFullScreenSecretChats());
         } else {
           // Not the secret PIN — send normally as a saved note
           sendMessage({ text, _bypassSecretCheck: true });
@@ -5532,7 +5614,10 @@ window.LuminaChat = (() => {
       ...payload
     });
 
-    delete sessionUnreadAnchorByRoom[targetRoomId];
+    if (sessionUnreadAnchorByRoom[targetRoomId]) {
+      delete sessionUnreadAnchorByRoom[targetRoomId];
+      document.getElementById("unread-banner-anchor")?.remove();
+    }
     if (payload.text === undefined && input) input.value = ""; window._resetChatInputHeight?.();
     if (targetRoomId === activeRoomId) {
       requestAnimationFrame(() => scrollToBottom(true));
@@ -8072,8 +8157,7 @@ window.LuminaChat = (() => {
         if (uid && window.LuminaFirebase?.db && uploadedUrl) {
           await window.LuminaFirebase.db.ref(`users/${uid}/customStickers`).push({ url: uploadedUrl, ts: Date.now() });
         }
-        favoriteStickers = [{ url: uploadedUrl, type: "image" }, ...(favoriteStickers || [])].slice(0, 60);
-        localStorage.setItem(lsKey("lumina_fav_stickers"), JSON.stringify(favoriteStickers));
+        saveFavoriteSticker(uploadedUrl, "image");
         renderStickerGrid();
         window.LuminaToast?.("Sticker created and added to your stickers!");
       } catch (e) {

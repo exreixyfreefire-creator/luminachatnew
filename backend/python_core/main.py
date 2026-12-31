@@ -112,31 +112,45 @@ def _run_ffmpeg_media(src: Path, out_path: Path, mode: str, start_sec: Optional[
         dur_sec = 10.0
         if end_sec is not None and end_sec > (start_sec or 0):
             dur_sec = max(0.5, min(15.0, float(end_sec) - float(start_sec or 0)))
-        vf_stk = "scale='min(280,iw)':'min(280,ih)':force_original_aspect_ratio=decrease:flags=fast_bilinear,pad=ceil(iw/2)*2:ceil(ih/2)*2,fps=15"
+
+        # Fast-Path (v6.0): Instant stream-copy trim (~0.3s, 100% original HD quality!) for MP4/MOV/M4V <= 15MB
+        src_ext = src.suffix.lower()
+        src_size = src.stat().st_size if src.exists() else 0
+        if src_ext in (".mp4", ".mov", ".m4v") and src_size <= 15 * 1024 * 1024:
+            cmd_copy = [
+                "ffmpeg", "-y", *ss_args, "-i", str(src),
+                "-t", f"{dur_sec:.2f}",
+                "-c", "copy", "-movflags", "+faststart", str(out_path)
+            ]
+            res_copy = subprocess.run(cmd_copy, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+            if res_copy.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0:
+                return True
+
+        # High-Quality Fast Re-Encode Fallback (512px HD, 24fps, CRF 22, multi-threaded)
+        vf_stk = "scale='min(512,iw)':'min(512,ih)':force_original_aspect_ratio=decrease:flags=lanczos,pad=ceil(iw/2)*2:ceil(ih/2)*2,fps=24"
         cmd = [
-            "ffmpeg", "-y", "-hwaccel", "none", "-analyzeduration", "10M", "-probesize", "10M",
-            "-threads", "1", "-filter_threads", "1", *ss_args, "-i", str(src),
+            "ffmpeg", "-y", "-hwaccel", "none", "-analyzeduration", "5M", "-probesize", "5M",
+            "-threads", "0", *ss_args, "-i", str(src),
             "-t", f"{dur_sec:.2f}",
             "-vf", vf_stk,
-            "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0", "-preset", "ultrafast",
-            "-crf", "30", "-maxrate", "450k", "-bufsize", "512k", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "64k", "-ar", "44100", "-ac", "1", "-max_muxing_queue_size", "1024",
+            "-c:v", "libx264", "-profile:v", "main", "-level", "3.1", "-preset", "ultrafast",
+            "-crf", "22", "-maxrate", "1500k", "-bufsize", "2000k", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "96k", "-ar", "44100", "-ac", "2", "-max_muxing_queue_size", "1024",
             "-movflags", "+faststart", str(out_path)
         ]
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=75)
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35)
         if res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0:
             return True
-        # Fallback for silent / unusual-audio iOS MOV clips: strip audio cleanly
         cmd_no_audio = [
-            "ffmpeg", "-y", "-hwaccel", "none", "-analyzeduration", "10M", "-probesize", "10M",
-            "-threads", "1", "-filter_threads", "1", *ss_args, "-i", str(src),
+            "ffmpeg", "-y", "-hwaccel", "none", "-analyzeduration", "5M", "-probesize", "5M",
+            "-threads", "0", *ss_args, "-i", str(src),
             "-t", f"{dur_sec:.2f}",
             "-vf", vf_stk,
-            "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0", "-preset", "ultrafast",
-            "-crf", "30", "-maxrate", "450k", "-bufsize", "512k", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-profile:v", "main", "-level", "3.1", "-preset", "ultrafast",
+            "-crf", "22", "-maxrate", "1500k", "-bufsize", "2000k", "-pix_fmt", "yuv420p",
             "-an", "-movflags", "+faststart", str(out_path)
         ]
-        res2 = subprocess.run(cmd_no_audio, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=75)
+        res2 = subprocess.run(cmd_no_audio, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35)
         return res2.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
 
     if mode == "video_high":

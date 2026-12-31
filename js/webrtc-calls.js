@@ -73,6 +73,71 @@
   let boundListenerUid = null;
   let addCallActiveTab = "recent";
   let invitedInCurrentCall = new Set();
+  let callWakeLock = null;
+  let keepAliveCtx = null;
+  let keepAliveOsc = null;
+
+  async function startCallBackgroundKeepAlive(peerName, callType) {
+    // 1. Screen Wake Lock so phone stays awake during calls
+    try {
+      if ("wakeLock" in navigator && !callWakeLock) {
+        callWakeLock = await navigator.wakeLock.request("screen");
+        callWakeLock.addEventListener?.("release", () => { callWakeLock = null; });
+      }
+    } catch (_) {}
+    // 2. MediaSession API keeps iOS/Android WebRTC calls alive in background!
+    try {
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: peerName || "Wavely Call",
+          artist: callType === "video" ? "Wavely Video Call" : "Wavely Voice Call",
+          album: "Wavely",
+          artwork: [{ src: "./assets/icon-192.png", sizes: "192x192", type: "image/png" }],
+        });
+        navigator.mediaSession.playbackState = "playing";
+      }
+    } catch (_) {}
+    // 3. Ultra-low silent WebAudio oscillator prevents mobile OS from suspending audio pipeline in background
+    try {
+      if (!keepAliveCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          keepAliveCtx = new AC();
+          if (keepAliveCtx.state === "suspended") keepAliveCtx.resume().catch(() => {});
+          const osc = keepAliveCtx.createOscillator();
+          const gain = keepAliveCtx.createGain();
+          gain.gain.value = 0.00001;
+          osc.connect(gain);
+          gain.connect(keepAliveCtx.destination);
+          osc.start();
+          keepAliveOsc = osc;
+        }
+      }
+    } catch (_) {}
+  }
+
+  function stopCallBackgroundKeepAlive() {
+    try { if (callWakeLock) { callWakeLock.release().catch(() => {}); callWakeLock = null; } } catch (_) {}
+    try { if (keepAliveOsc) { keepAliveOsc.stop(); keepAliveOsc = null; } } catch (_) {}
+    try { if (keepAliveCtx) { keepAliveCtx.close().catch(() => {}); keepAliveCtx = null; } } catch (_) {}
+    try {
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.playbackState = "none";
+      }
+    } catch (_) {}
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!activeCallId) return;
+    if (!document.hidden) {
+      // Returned from background: resume audio/video elements & re-acquire WakeLock cleanly without dropping call
+      startCallBackgroundKeepAlive(activePeerInfo?.name, activeCallType);
+      document.querySelectorAll('audio[id^="remote-audio-"], video[id^="remote-media-"], #nl-call-local-video').forEach((el) => {
+        try { if (el.paused && el.srcObject) el.play().catch(() => {}); } catch (_) {}
+      });
+      if (keepAliveCtx && keepAliveCtx.state === "suspended") keepAliveCtx.resume().catch(() => {});
+    }
+  });
 
   const $ = (id) => document.getElementById(id);
 
@@ -318,7 +383,11 @@
         }
         const audioOnlyStream = new MediaStream(remoteStream.getAudioTracks());
         audEl.srcObject = audioOnlyStream;
-        audEl.play().catch(() => {});
+        const tryPlayAud = () => { if (audEl && audEl.play) audEl.play().catch(() => {}); };
+        tryPlayAud();
+        audEl.onloadedmetadata = tryPlayAud;
+        audEl.oncanplay = tryPlayAud;
+        setTimeout(tryPlayAud, 300);
       }
 
       const hasVideo = activeCallType === "video" || ev.track?.kind === "video" || remoteStream.getVideoTracks().length > 0;
@@ -357,6 +426,9 @@
         vidEl.srcObject = videoOnlyStream.getVideoTracks().length ? videoOnlyStream : remoteStream;
         const tryPlayVid = () => { if (vidEl && vidEl.play) vidEl.play().catch(() => {}); };
         tryPlayVid();
+        vidEl.onloadedmetadata = tryPlayVid;
+        vidEl.oncanplay = tryPlayVid;
+        setTimeout(tryPlayVid, 300);
         if (ev.track) {
           ev.track.onunmute = () => {
             if (ev.track.kind === "video") {
@@ -393,6 +465,13 @@
         if (statusEl && callWasAnswered) statusEl.textContent = "Reconnecting...";
         try {
           if (typeof pc.restartIce === "function") pc.restartIce();
+          if (st === "failed" && activeCallCallerId === myUid && activeCallId && db) {
+            pc.createOffer({ iceRestart: true, offerToReceiveAudio: true, offerToReceiveVideo: activeCallType === "video" })
+              .then((offer) => pc.setLocalDescription(offer).then(() => {
+                db.ref(`calls/${activeCallId}/offers/${peerUid}/${myUid}`).set({ type: offer.type, sdp: offer.sdp, ts: Date.now() }).catch(() => {});
+              }))
+              .catch(() => {});
+          }
         } catch (_) {}
       }
     };
@@ -579,10 +658,7 @@
         applyVideoFilter(currentFilter);
       }
 
-      const pc = createPeerConnection(targetUser.uid);
-      const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: type === "video" });
-      await pc.setLocalDescription(offer);
-
+      // v6.0 CRITICAL FIX: Create call node in Firebase BEFORE setLocalDescription so ICE candidates are NEVER wiped!
       await db.ref(`calls/${activeCallId}`).set({
         callId: activeCallId,
         type,
@@ -593,9 +669,17 @@
         createdAt: Date.now(),
         participants: { [myUid]: true, [targetUser.uid]: "ringing" },
       });
+      attachCallSignalingListeners(activeCallId);
+      startCallBackgroundKeepAlive(targetUser.name || "Call", type);
+
+      const pc = createPeerConnection(targetUser.uid);
+      const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: type === "video" });
+      await pc.setLocalDescription(offer);
+
       await db.ref(`calls/${activeCallId}/offers/${targetUser.uid}/${myUid}`).set({
         type: offer.type,
         sdp: offer.sdp,
+        ts: Date.now(),
       });
       await db.ref(`userCalls/${targetUser.uid}`).set({
         callId: activeCallId,
@@ -620,7 +704,6 @@
         }),
       }).catch(() => {});
 
-      attachCallSignalingListeners(activeCallId);
       recordCallHistory(targetUser, type, "outgoing", 0);
     } catch (err) {
       window.LuminaToast?.(`Call failed: ${err?.message || "Microphone/Camera permission required"}`);
@@ -819,6 +902,7 @@
       }
 
       unlockCallRemoteAudio();
+      startCallBackgroundKeepAlive(data.callerName || "Call", data.type || "voice");
       // Single serialized offer listener handles both initial offer and mid-call renegotiation without race!
       attachCallSignalingListeners(activeCallId);
 
@@ -880,6 +964,7 @@
 
   function cleanupCallLocally() {
     stopRingtone();
+    stopCallBackgroundKeepAlive();
     if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
     callStartTime = 0;
     signalUnsubs.forEach((fn) => { try { fn(); } catch (_) {} });

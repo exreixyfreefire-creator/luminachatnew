@@ -55,7 +55,7 @@ def send_topic_notification(
 ) -> bool:
     if not init_firebase_admin():
         return False
-    icon = icon_url or image or "https://exreixyfreefire-creator.github.io/luminaedu/assets/icon-192.png"
+    icon = icon_url or image or "https://exreixyfreefire-creator.github.io/luminachatnew/assets/icon-192.png"
     msg = messaging.Message(
         topic=topic,
         notification=messaging.Notification(title=title, body=body[:200]),
@@ -73,7 +73,7 @@ def send_topic_notification(
                 title=title,
                 body=body[:200],
                 icon=icon,
-                badge="https://exreixyfreefire-creator.github.io/luminaedu/assets/icon-192.png",
+                badge="https://exreixyfreefire-creator.github.io/luminachatnew/assets/icon-192.png",
             ),
         ),
     )
@@ -112,6 +112,7 @@ def send_chat_and_mention_notifications(
         return 0
 
     users_snap = db.reference("users").get() or {}
+    contacts_snap = db.reference("contacts").get() or {}
     room_snap = db.reference(f"rooms/{room_id}").get() or {}
     room_type = room_snap.get("type", "")
     is_channel = room_type == "channel"
@@ -125,7 +126,7 @@ def send_chat_and_mention_notifications(
         member_uids = set()
 
     mention_set = {m.lower() for m in (mentions or [])}
-    dp_icon = sender_dp if (sender_dp and sender_dp.startswith("http")) else "https://exreixyfreefire-creator.github.io/luminaedu/assets/icon-192.png"
+    dp_icon = sender_dp if (sender_dp and sender_dp.startswith("http")) else "https://exreixyfreefire-creator.github.io/luminachatnew/assets/icon-192.png"
     sent_count = 0
 
     for uid, udata in users_snap.items():
@@ -138,6 +139,11 @@ def send_chat_and_mention_notifications(
         if not tokens:
             continue
 
+        # Stealth Secret Chats: NEVER send push notifications if this user has hidden this room!
+        hidden_rooms = udata.get("hiddenRooms") or {}
+        if bool(hidden_rooms.get(room_id)):
+            continue
+
         username = (udata.get("username") or "").lower()
         is_mentioned = username in mention_set
         muted_rooms = udata.get("mutedRooms") or {}
@@ -146,34 +152,69 @@ def send_chat_and_mention_notifications(
         if is_muted and not (bypass_mute_for_mentions and is_mentioned):
             continue
 
+        # Use recipient's saved contact name (alias) if available, otherwise sender's profile name
+        user_contacts = contacts_snap.get(uid) if isinstance(contacts_snap, dict) else None
+        saved_contact = user_contacts.get(sender_id) if isinstance(user_contacts, dict) else None
+        display_sender = (
+            saved_contact.get("alias").strip()
+            if isinstance(saved_contact, dict) and str(saved_contact.get("alias") or "").strip()
+            else sender_name
+        )
+
         if room_type == "dm" or str(room_id).startswith("dm_"):
-            title = sender_name
+            title = display_sender
         elif is_mentioned:
-            title = f"{sender_name} mentioned you in {room_name}"
+            title = f"{display_sender} mentioned you in {room_name}"
         else:
-            title = f"{sender_name} • {room_name}"
+            title = f"{display_sender} • {room_name}"
 
         body = (text or "New message")[:180]
         multicast = messaging.MulticastMessage(
             tokens=tokens,
+            notification=messaging.Notification(
+                title=title,
+                body=body,
+                image=dp_icon,
+            ),
             data={
                 "title": title,
                 "body": body,
-                "senderName": sender_name,
+                "senderName": display_sender,
                 "senderDp": dp_icon,
                 "roomId": room_id,
+                "recipientUid": uid,
                 "isMention": "true" if is_mentioned else "false",
                 "type": "mention" if is_mentioned else "chat",
                 "clickUrl": "./index.html",
             },
-            android=messaging.AndroidConfig(priority="high"),
+            android=messaging.AndroidConfig(
+                priority="high",
+                notification=messaging.AndroidNotification(
+                    channel_id="wavely_high_priority",
+                    title=title,
+                    body=body,
+                    image=dp_icon,
+                    sound="default",
+                    tag=room_id,
+                ),
+            ),
+            apns=messaging.APNSConfig(
+                headers={"apns-priority": "10"},
+                payload=messaging.APNSPayload(
+                    aps=messaging.Aps(
+                        alert=messaging.ApsAlert(title=title, body=body),
+                        sound="default",
+                        mutable_content=True,
+                    )
+                ),
+            ),
             webpush=messaging.WebpushConfig(
                 headers={"Urgency": "high"},
                 notification=messaging.WebpushNotification(
                     title=title,
                     body=body,
                     icon=dp_icon,
-                    badge="https://exreixyfreefire-creator.github.io/luminaedu/assets/icon-192.png",
+                    badge="https://exreixyfreefire-creator.github.io/luminachatnew/assets/icon-192.png",
                     tag=room_id,
                 ),
             ),
