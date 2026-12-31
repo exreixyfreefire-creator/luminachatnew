@@ -1,0 +1,25 @@
+{
+  "appId": "com.wavely.chat",
+  "appName": "Wavely",
+  "webDir": "www",
+  "server": {
+    "url": "https://exreixyfreefire-creator.github.io/luminachatnew/",
+    "cleartext": false,
+    "allowNavigation": [
+      "exreixyfreefire-creator.github.io",
+      "luminachatnew.onrender.com",
+      "*.firebaseio.com",
+      "*.firebasedatabase.app",
+      "*.googleapis.com"
+    ]
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  }
+}

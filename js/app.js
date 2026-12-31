@@ -1996,7 +1996,7 @@ window.LuminaApp = (() => {
             const wipeOps = [];
             Object.entries(allRooms).forEach(([rid, r]) => {
               if (!r) return;
-              const isDm = r.type === "dm" || rid.startsWith("dm_");
+              const isDm = r.type === "dm" || r.type === "self" || rid.startsWith("dm_") || rid.startsWith("self_") || rid.endsWith("_self");
               const membersArr = Array.isArray(r.members) ? r.members : (r.members && typeof r.members === "object" ? Object.keys(r.members) : []);
               const inDmId = rid.startsWith("dm_") && rid.slice(3).split("_").includes(uid);
               if (membersArr.includes(uid) || inDmId || r.createdBy === uid) {
@@ -2035,7 +2035,7 @@ window.LuminaApp = (() => {
         window.LuminaChat?.resetForAccount?.(null);
         try {
           Object.keys(localStorage).forEach((k) => {
-            if (k.startsWith("lumina_") || k.startsWith("lai_")) localStorage.removeItem(k);
+            if (k.startsWith("lumina_") || k.startsWith("lai_") || k.startsWith("wavely_")) localStorage.removeItem(k);
           });
           sessionStorage.clear();
         } catch (_) {}

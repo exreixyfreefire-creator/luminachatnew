@@ -838,6 +838,7 @@ async def api_auth_delete_account(authorization: Optional[str] = Header(default=
         f"presence/{uid}",
         f"loginActivity/{uid}",
         f"quickAuthTokens/{uid}",
+        f"userCalls/{uid}",
     ]
     if username:
         wipe_paths.append(f"usernames/{username}")
@@ -867,7 +868,7 @@ async def api_auth_delete_account(authorization: Optional[str] = Header(default=
             for rid, robj in all_rooms.items():
                 if not isinstance(robj, dict):
                     continue
-                is_dm = robj.get("type") == "dm" or str(rid).startswith("dm_")
+                is_dm = robj.get("type") in ("dm", "self") or str(rid).startswith("dm_") or str(rid).startswith("self_") or str(rid).endswith("_self")
                 members = robj.get("members")
                 is_member = False
                 if isinstance(members, list):

@@ -917,7 +917,8 @@ window.LuminaChat = (() => {
       const otherUid = getOtherUserIdInDM(room);
       if (otherUid) {
         const u = usersDirectory[otherUid];
-        const fallbackName = room.memberNames?.[otherUid] || (room.name && room.name !== window.LuminaFirebase.profile?.name ? room.name : "Wavely Member");
+        const lastPeerMsg = (messagesByRoom[room.id] || []).slice().reverse().find((m) => m && m.senderId === otherUid && m.senderName);
+        const fallbackName = room.memberNames?.[otherUid] || lastPeerMsg?.senderName || (room.name && room.name !== window.LuminaFirebase.profile?.name ? room.name : "Wavely User");
         const fallbackDp = room.memberDps?.[otherUid] || "./assets/wavely-logo.png";
         return {
           name: getContactDisplayName(otherUid, (u && u.name) || fallbackName || "Wavely Member"),
@@ -1121,9 +1122,13 @@ window.LuminaChat = (() => {
 
     db.ref("users").on("value", (snap) => {
       const val = snap.val() || {};
+      const freshDir = {};
       Object.entries(val).forEach(([uid, u]) => {
-        usersDirectory[uid] = { ...u, uid, dp: u.dp || "./assets/wavely-logo.png", cover: u.cover || DEFAULT_COVER };
+        if (u && typeof u === "object") {
+          freshDir[uid] = { ...u, uid, dp: u.dp || "./assets/wavely-logo.png", cover: u.cover || DEFAULT_COVER };
+        }
       });
+      usersDirectory = freshDir;
       renderNewChatUsersList();
       refreshActiveRoomHeader();
       renderChatList();
@@ -1202,8 +1207,8 @@ window.LuminaChat = (() => {
         const membersArr = Array.isArray(r.members) ? r.members : (r.members && typeof r.members === 'object' ? Object.keys(r.members) : []);
         const inferredType = r.type || (id.startsWith("dm_") ? "dm" : "group");
         const candidate = { ...r, id, type: inferredType, members: membersArr };
-        // Index channels purely for explicit search-to-join discovery (NEVER auto-added to user's rooms!)
-        if (inferredType === "channel") {
+        // Index channels (Pages) & groups for exact @groupId / @pageId search-to-join discovery (NEVER auto-added!)
+        if (inferredType === "channel" || inferredType === "group") {
           discoverableChannels[id] = candidate;
         }
         if (!isUserAllowedInRoom(candidate, uid)) return;
@@ -3925,27 +3930,21 @@ window.LuminaChat = (() => {
     if (myCntEl) myCntEl.textContent = String(rawMy.length);
     if (allCntEl) allCntEl.textContent = String(rawAll.length);
 
-    const pool = q ? rawAll : rawMy;
+    const cleanTrimQ = q.trim();
+    const pool = cleanTrimQ ? rawAll : rawMy;
     const filtered = pool
       .filter((u) => {
-        if (!q) return true;
-        const isAtQuery = q.startsWith("@");
-        const cleanQ = q.replace(/^@/, "");
-        const canFindByUname = isUserFindableByUsername(u);
+        if (!cleanTrimQ) return true;
+        const cleanQ = cleanTrimQ.replace(/^@+/, "");
+        if (!cleanQ) return false;
+        const isSaved = !!(myContacts && myContacts[u.uid]);
         const alias = (myContacts[u.uid]?.alias || "").toLowerCase();
-        if (!isAtQuery && alias.includes(q)) return true;
-        if (isAtQuery && !canFindByUname) return false;
-        const unameMatch = canFindByUname && (u.username || "").toLowerCase().includes(cleanQ);
-        const nameMatch = !isAtQuery && (u.name || "").toLowerCase().includes(q);
-        if (u.hidePhone && !alias) {
-          return unameMatch || nameMatch;
-        }
-        return (
-          nameMatch ||
-          unameMatch ||
-          (!isAtQuery && (() => { const qd = q.replace(/\D/g, ""); const ud = String(u.phone || "").replace(/\D/g, ""); return !!(qd.length >= 4 && ud && (ud.includes(qd) || (qd.length >= 9 && ud.slice(-9) === qd.slice(-9)))); })()) ||
-          (!isAtQuery && !u.hideEmail && (u.email || "").toLowerCase().includes(q))
-        );
+        const uHandle = String(u.username || "").replace(/^@+/, "").toLowerCase();
+        const canFindByUname = isUserFindableByUsername(u);
+        // Saved contacts can still be filtered by their saved alias
+        if (isSaved && !cleanTrimQ.startsWith("@") && alias.includes(cleanQ)) return true;
+        // STRICT EXACT FULL USERNAME MATCH ONLY — never reveal non-contacts by partial username or display name!
+        return !!(canFindByUname && uHandle && uHandle === cleanQ);
       })
       .sort((a, b) => getContactDisplayName(a.uid, a.name).localeCompare(getContactDisplayName(b.uid, b.name)));
 
@@ -4124,7 +4123,17 @@ window.LuminaChat = (() => {
           if (getVisibleMessages(r.id).length === 0 && !r.lastMessageAt && !r.lastMessageTs && !r.lastMessage) return false;
         }
         const disp = getRoomDisplayInfo(r);
-        if (q && !String(disp?.name || "").toLowerCase().includes(q)) return false;
+        if (q) {
+          const nmMatch = !q.startsWith("@") && String(disp?.name || "").toLowerCase().includes(q);
+          const qNoAt = q.replace(/^@+/, "");
+          const pId = String(r.pageUid || "").replace(/^@+/, "").toLowerCase();
+          const gId = String(r.groupId || "").replace(/^@+/, "").toLowerCase();
+          const rId = String(r.id || "").replace(/^@+/, "").toLowerCase();
+          const otherDmU = isDmRoom(r, r.id) ? usersDirectory[getOtherUserIdInDM(r)] : null;
+          const dmHandle = String(otherDmU?.username || "").replace(/^@+/, "").toLowerCase();
+          const exactIdMatch = q.startsWith("@") && qNoAt && (pId === qNoAt || gId === qNoAt || rId === qNoAt || dmHandle === qNoAt);
+          if (!nmMatch && !exactIdMatch) return false;
+        }
         return true;
       } catch (_) {
         return false;
@@ -4155,31 +4164,24 @@ window.LuminaChat = (() => {
     const existingDmPeerUids = new Set(items.filter((r) => isDmRoom(r, r.id)).map((r) => getOtherUserIdInDM(r)).filter(Boolean));
     const isAtSearch = q.startsWith("@");
     const _hiddenSearchUids = getHiddenUserUidsSet();
-    const peopleSearchHits = (qClean.length >= 2)
+    // v6.1 STRICT EXACT @username / @groupId / @pageId Search (zero partial name leaks!)
+    const peopleSearchHits = (isAtSearch && qClean.length >= 1)
       ? Object.values(usersDirectory || {}).filter((u) => {
           if (u && _hiddenSearchUids.has(u.uid)) return false;
           if (!u || !u.uid || u.uid === myUidSearch || u.uid === "u_admin") return false;
           if (existingDmPeerUids.has(u.uid)) return false;
-          const canFindByUname = isUserFindableByUsername(u);
-          if (isAtSearch && !canFindByUname) return false;
-          const uName = String(u.name || "").toLowerCase();
+          if (!isUserFindableByUsername(u)) return false;
           const uHandle = String(u.username || "").replace(/^@+/, "").toLowerCase();
-          const uPhoneDigits = String(u.phone || "").replace(/\D/g, "");
-          const phoneMatch = !isAtSearch && !u.hidePhone && qDigits.length >= 5 && uPhoneDigits && (
-            uPhoneDigits.includes(qDigits) ||
-            (qDigits.length >= 9 && uPhoneDigits.slice(-9) === qDigits.slice(-9))
-          );
-          const handleMatch = canFindByUname && uHandle && uHandle.includes(qClean);
-          const nameMatch = !isAtSearch && uName.includes(qClean);
-          return phoneMatch || handleMatch || nameMatch;
+          return !!(uHandle && uHandle === qClean);
         }).slice(0, 8)
       : [];
-    const discoverHits = qClean
+    const discoverHits = (isAtSearch && qClean.length >= 1)
       ? Object.values(discoverableChannels || {}).filter((ch) => {
           if (!ch || !ch.id || rooms[ch.id]) return false;
-          const n = String(ch.name || "").toLowerCase();
           const pUid = String(ch.pageUid || "").replace(/^@+/, "").toLowerCase();
-          return n.includes(qClean) || (pUid && pUid.includes(qClean));
+          const gId = String(ch.groupId || "").replace(/^@+/, "").toLowerCase();
+          const rId = String(ch.id || "").replace(/^@+/, "").toLowerCase();
+          return (pUid && pUid === qClean) || (gId && gId === qClean) || (rId && rId === qClean);
         }).slice(0, 12)
       : [];
 
@@ -4208,10 +4210,10 @@ window.LuminaChat = (() => {
       }
       if (!discoverHits.length) return out;
       return out + `
-        <div style="padding:10px 14px 4px;font-size:0.74rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:rgba(203,213,225,0.68);">Discover Wavely Pages</div>
+        <div style="padding:10px 14px 4px;font-size:0.74rem;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:rgba(203,213,225,0.68);">Groups &amp; Wavely Pages</div>
         ${discoverHits.map((ch) => {
           const dpUrl = window.WavelyAvatar ? window.WavelyAvatar(ch.dp, ch.name, ch.id) : (ch.dp || "./assets/wavely-logo.png");
-          const handleTxt = ch.pageUid ? `@${String(ch.pageUid).replace(/^@+/, "")}` : "Wavely Page";
+          const rawHandle = ch.type === "channel" ? (ch.pageUid || ch.id) : (ch.groupId || ch.id); const handleTxt = rawHandle ? `@${String(rawHandle).replace(/^@+/, "")}` : (ch.type === "channel" ? "Wavely Page" : "Group");
           const subCnt = Array.isArray(ch.members) ? ch.members.length : (ch.members && typeof ch.members === "object" ? Object.keys(ch.members).length : 0);
           return `
             <div class="chat-item wavely-discover-ch-row" data-discover-ch-id="${escapeHtml(ch.id)}" style="cursor:default;">

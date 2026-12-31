@@ -251,6 +251,8 @@
   // ---- Adaptive Data-Saving High-Quality Bitrate Tuning ----
   function applyBandwidthOptimization(pc) {
     if (!pc || !pc.getSenders) return;
+    const lowData = !!(window.WavelyIsLowDataMode && window.WavelyIsLowDataMode());
+    if (!lowData) return;
     pc.getSenders().forEach((sender) => {
       try {
         if (!sender.track || !sender.getParameters || !sender.setParameters) return;
@@ -344,7 +346,6 @@
     const streamToSend = localProcessedStream || localRawStream;
     if (streamToSend) {
       streamToSend.getTracks().forEach((track) => pc.addTrack(track, streamToSend));
-      setTimeout(() => applyBandwidthOptimization(pc), 350);
     }
 
     if (!window._wavelyRemoteStreams) window._wavelyRemoteStreams = {};
@@ -381,13 +382,14 @@
           audEl.style.display = "none";
           document.body.appendChild(audEl);
         }
-        const audioOnlyStream = new MediaStream(remoteStream.getAudioTracks());
-        audEl.srcObject = audioOnlyStream;
+        if (audEl.srcObject !== remoteStream) {
+          audEl.srcObject = remoteStream;
+        }
         const tryPlayAud = () => { if (audEl && audEl.play) audEl.play().catch(() => {}); };
         tryPlayAud();
         audEl.onloadedmetadata = tryPlayAud;
         audEl.oncanplay = tryPlayAud;
-        setTimeout(tryPlayAud, 300);
+        setTimeout(tryPlayAud, 250);
       }
 
       const hasVideo = activeCallType === "video" || ev.track?.kind === "video" || remoteStream.getVideoTracks().length > 0;
@@ -422,18 +424,19 @@
           vidEl.style.objectFit = "cover";
           $("nl-call-remote-grid")?.appendChild(vidEl);
         }
-        const videoOnlyStream = new MediaStream(remoteStream.getVideoTracks());
-        vidEl.srcObject = videoOnlyStream.getVideoTracks().length ? videoOnlyStream : remoteStream;
+        if (vidEl.srcObject !== remoteStream) {
+          vidEl.srcObject = remoteStream;
+        }
         const tryPlayVid = () => { if (vidEl && vidEl.play) vidEl.play().catch(() => {}); };
         tryPlayVid();
         vidEl.onloadedmetadata = tryPlayVid;
         vidEl.oncanplay = tryPlayVid;
-        setTimeout(tryPlayVid, 300);
+        setTimeout(tryPlayVid, 250);
         if (ev.track) {
           ev.track.onunmute = () => {
             if (ev.track.kind === "video") {
               $("nl-call-video-stage")?.classList.remove("hidden");
-              vidEl.srcObject = new MediaStream(remoteStream.getVideoTracks());
+              $("nl-call-center-info")?.classList.add("hidden");
             }
             tryPlayVid();
           };
@@ -654,6 +657,7 @@
       const stream = await buildLocalStream(type, noiseCancellationOn);
       if (type === "video" && $("nl-call-local-video")) {
         $("nl-call-local-video").srcObject = stream;
+        $("nl-call-local-video").play?.().catch(() => {});
         updateLocalVideoMirror();
         applyVideoFilter(currentFilter);
       }
@@ -897,6 +901,7 @@
       const stream = await buildLocalStream(data.type || "voice", noiseCancellationOn);
       if (data.type === "video" && $("nl-call-local-video")) {
         $("nl-call-local-video").srcObject = stream;
+        $("nl-call-local-video").play?.().catch(() => {});
         updateLocalVideoMirror();
         applyVideoFilter(currentFilter);
       }
@@ -1051,6 +1056,7 @@
       const stream = await buildLocalStream(type, noiseCancellationOn);
       if (type === "video" && $("nl-call-local-video")) {
         $("nl-call-local-video").srcObject = stream;
+        $("nl-call-local-video").play?.().catch(() => {});
         updateLocalVideoMirror();
         applyVideoFilter(currentFilter);
       }

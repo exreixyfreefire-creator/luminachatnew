@@ -5,7 +5,7 @@
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js");
 
-const CACHE_NAME = "wavely-v6.0-shell";
+const CACHE_NAME = "wavely-v6.1-shell";
 const BACKEND_API = "https://luminachatnew.onrender.com";
 const SHELL_ASSETS = [
   "./",
