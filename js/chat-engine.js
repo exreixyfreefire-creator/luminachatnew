@@ -5097,7 +5097,6 @@ window.LuminaChat = (() => {
               db.ref(`userRooms/${u}/${targetRoomId}`).set(true).catch(() => {});
             });
           }
-          await db.ref(`rooms/${targetRoomId}`).update(roomMetaUpdate).catch(() => {});
           const repliedToAi = !!(msg.replyTo && (msg.replyTo.senderId === "wavely_ai" || msg.replyTo.senderName === "Wavely AI" || msg.replyTo.senderName === "Wavely AI ✨"));
           if (msg.text && (/@ai\b/i.test(msg.text) || repliedToAi) && !msg.isAiReply && msg.senderId !== "wavely_ai") {
             const recentCtx = (messagesByRoom[targetRoomId] || []).slice(-9, -1).map((hm) => ({
@@ -5108,6 +5107,7 @@ window.LuminaChat = (() => {
             })).filter((x) => x.content.trim());
             window.LuminaAI?.handleInChatMention?.(targetRoomId, msg.text, me, recentCtx);
           }
+          await db.ref(`rooms/${targetRoomId}`).update(roomMetaUpdate).catch(() => {});
         } catch (err) {
           console.error("[LuminaChat] Send sync failed:", err);
           // Remove failed optimistic bubble so user knows it didn't send
@@ -7203,7 +7203,36 @@ window.LuminaChat = (() => {
   function scrollToBottom(smooth) {
     const scroller = document.getElementById("chat-messages-scroll");
     if (!scroller) return;
-    scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    const rows = scroller.querySelectorAll(".msg-row");
+    const lastRow = rows.length ? rows[rows.length - 1] : null;
+    if (lastRow && lastRow.offsetHeight > scroller.clientHeight * 0.58) {
+      const targetTop = Math.max(0, lastRow.offsetTop - 16);
+      scroller.scrollTo({ top: targetTop, behavior: smooth ? "smooth" : "auto" });
+    } else {
+      scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    }
+  }
+
+  function setAiTypingInRoom(roomId, isTyping) {
+    const scroller = document.getElementById("chat-messages-scroll");
+    if (!scroller || activeRoomId !== roomId) return;
+    const existing = document.getElementById("wavely-ai-live-typing");
+    if (!isTyping) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (existing) return;
+    const el = document.createElement("div");
+    el.id = "wavely-ai-live-typing";
+    el.className = "msg-row grouped-start";
+    el.innerHTML = `
+      <img class="msg-avatar" src="./assets/wavely-logo.png" alt="Wavely AI" />
+      <div class="msg-bubble" style="background:linear-gradient(135deg,rgba(0,224,168,0.16),rgba(14,165,233,0.16));border:1px solid rgba(0,224,168,0.35);">
+        <div class="msg-sender" style="color:#5eead4;">Wavely AI</div>
+        <div class="msg-text" style="font-size:0.86rem;opacity:0.9;">✨ Typing...</div>
+      </div>`;
+    scroller.appendChild(el);
+    scrollToBottom(true);
   }
 
   function escapeHtml(str) {
@@ -7464,6 +7493,7 @@ window.LuminaChat = (() => {
       });
 
       return {
+    setAiTypingInRoom,
         recent: Array.from(recentMap.values()),
         contacts: Array.from(contactsMap.values()).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))),
       };
