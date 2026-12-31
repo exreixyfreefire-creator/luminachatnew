@@ -63,7 +63,10 @@ BEST-FRIEND PERSONALITY & EXPLANATION STYLE:
 
 STRICT LANGUAGE & NATURAL EVERYDAY SINHALA RULES:
 6. Reply in the EXACT language the user used.
-7. **CRITICAL SINGLISH -> PURE EVERYDAY SINHALA RULE**: Whenever the user writes in **Singlish** (Sinhala typed in English letters, e.g., "mkd wenne", "kohomada", "mata udawwak one", "meka kiyala denna", "hoda adahasak denna") OR **Sinhala**, you MUST reply in **100% pure, natural, everyday spoken Sri Lankan Sinhala Unicode script (අපි එදිනෙදා කතා බහ කරන පිරිසිදු සිංහලෙන්)** — warm, clear, grammatically accurate, NEVER stiff/bookish, NEVER Singlish, and NEVER broken or repeating words.
+7. **CRITICAL SINGLISH -> PURE EVERYDAY SRI LANKAN SPOKEN SINHALA RULE**: Whenever the user writes in **Singlish** (e.g., "mkd wenne", "kohomada", "mata udawwak one", "meka kiyala denna") OR **Sinhala**, ALWAYS reply in **100% pure, natural, everyday spoken Sri Lankan Sinhala Unicode** (අපි එදිනෙදා යාළුවෝ එක්ක කතා බහ කරන පිරිසිදු, ලස්සන සිංහලෙන්):
+   - Use natural spoken forms: "ඔයාට", "මම කියලා දෙන්නම්", "ඒක ගොඩක් ලේසියි", "මෙහෙම කරන්න", "හරිම සුපිරි", "පොඩ්ඩක් බලන්න" — NEVER stiff textbook/translated Sinhala like "ඔබට කෙසේද", "මෙම ක්‍රියාවලිය සිදු කිරීමට", or awkward literal translations.
+   - Keep Sinhala spelling, grammar, and verb endings (කරනවා, තියෙනවා, පුළුවන්, වෙන්නේ) 100% natural, clear, and accurate.
+   - NEVER reply in Singlish and NEVER repeat words.
 """
 
 CREATOR_TRIGGERS = re.compile(
@@ -645,28 +648,64 @@ async def ai_chat_stream(req: ChatRequest):
     )
 
 
-def _translate_visual_prompt_to_english(prompt: str) -> str:
-    if not is_sinhala_or_singlish(prompt):
-        return prompt
+def _translate_visual_prompt_to_english(prompt: str, ref_b64: Optional[str] = None, ref_mime: str = "image/jpeg") -> str:
+    """Translates Sinhala/Singlish (or combines reference photo + edit instruction) into a 100% accurate English visual prompt in ~1-2s."""
+    text = (prompt or "").strip()
+    if not text:
+        return "cinematic ultra detailed photograph, natural lighting, 8k"
+
+    # If user uploaded a reference photo + edit/generation prompt, use ONE fast Gemini Vision call!
+    if ref_b64:
+        try:
+            en, _ = run_free_llm_chain(
+                [{
+                    "role": "user",
+                    "content": (
+                        f"User request: {text}
+
+"
+                        "Look closely at the person, clothing, pose, and background in this attached photo. "
+                        "Write ONE ultra-accurate, vivid English image-generation prompt that preserves the EXACT person "
+                        "(exact face shape, eyes, beard/hairstyle, skin tone, age, gender, pose, and setting) while "
+                        "applying the user's requested edit or scene 100% faithfully. "
+                        "Return ONLY the English image prompt, nothing else."
+                    ),
+                }],
+                mode="fast",
+                system_prompt="You are an expert photorealistic prompt engineer. Output ONLY a single crisp English visual prompt (max 85 words), no intro, no quotes.",
+                image_b64=ref_b64,
+                image_mime=ref_mime,
+            )
+            en = (en or "").strip().strip('"')
+            if en and len(en) > 12:
+                return en
+        except Exception:
+            pass
+
+    if not (SINHALA_UNICODE_RX.search(text) or SINGLISH_HINTS.search(text)):
+        return text
+
     try:
         en, _ = run_free_llm_chain(
-            [{"role": "user", "content": prompt}],
+            [{"role": "user", "content": text}],
             mode="fast",
-            system_prompt="Translate the user's Sinhala or Singlish image/video description into a vivid, detailed English visual generation prompt. Return ONLY the English prompt, nothing else.",
+            system_prompt=(
+                "Translate this Sinhala or Singlish photo/video request into a 100% accurate, vivid, photorealistic English visual prompt. "
+                "Keep every single requested subject, action, weather, location, clothing, and mood exact. "
+                "If Sri Lankan context fits naturally, depict authentic natural people and scenery. "
+                "Return ONLY the English prompt (max 70 words), nothing else."
+            ),
         )
         en = (en or "").strip().strip('"')
         if en and len(en) > 3:
             return en
     except Exception:
         pass
-    return prompt
+    return text
 
 
 def _apply_wavely_image_watermark(img_bytes: bytes, trim_bottom_pct: float = 0.0) -> bytes:
-    """
-    Bakes ONLY the small subtle Wavely logo in the bottom-right corner using FFmpeg.
-    If trim_bottom_pct > 0 (e.g. from fallback providers), crops off any third-party bottom watermark first!
-    """
+    """Bakes ONLY a small subtle Wavely logo in the bottom-right corner via fast FFmpeg (<0.4s)."""
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin or not WAVELY_LOGO_PATH.exists():
         return img_bytes
@@ -678,30 +717,26 @@ def _apply_wavely_image_watermark(img_bytes: bytes, trim_bottom_pct: float = 0.0
         with open(src_path, "wb") as f:
             f.write(img_bytes)
 
-        # Optional bottom crop to erase any 3rd-party watermark, then overlay small circular-styled Wavely logo bottom-right
-        if trim_bottom_pct > 0:
-            crop_f = f"crop=iw:ih*{1.0 - trim_bottom_pct:.3f}:0:0,"
-        else:
-            crop_f = ""
+        crop_f = f"crop=iw:ih*{1.0 - trim_bottom_pct:.3f}:0:0," if trim_bottom_pct > 0 else ""
         fc = (
             f"[0:v]{crop_f}scale=trunc(iw/2)*2:trunc(ih/2)*2[base];"
-            f"[1:v]scale=48:48,format=rgba,colorchannelmixer=aa=0.88[logo];"
-            f"[base][logo]overlay=W-w-16:H-h-16"
+            f"[1:v]scale=44:44,format=rgba,colorchannelmixer=aa=0.88[logo];"
+            f"[base][logo]overlay=W-w-14:H-h-14"
         )
         subprocess.run(
             [
-                ffmpeg_bin, "-y",
+                ffmpeg_bin, "-y", "-threads", "1", "-filter_threads", "1",
                 "-i", src_path,
                 "-i", str(WAVELY_LOGO_PATH),
                 "-filter_complex", fc,
                 "-frames:v", "1",
-                "-q:v", "2",
+                "-q:v", "3",
                 out_path,
             ],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=20,
+            timeout=12,
         )
         if os.path.exists(out_path) and os.path.getsize(out_path) > 4000:
             with open(out_path, "rb") as f:
@@ -717,6 +752,7 @@ def _try_gemini_native_image(
     en_prompt: str,
     ref_b64: Optional[str] = None,
     ref_mime: str = "image/jpeg",
+    timeout: int = 14,
 ) -> Optional[tuple[bytes, str]]:
     api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
     if not api_key:
@@ -724,68 +760,95 @@ def _try_gemini_native_image(
     headers = {
         "Content-Type": "application/json",
         "x-goog-api-key": api_key,
-        "User-Agent": "Wavely-AI/4.7",
+        "User-Agent": "Wavely-AI/4.9",
     }
-
     if ref_b64:
         raw_b64, det_mime = _strip_data_url_b64(ref_b64)
         parts: List[Dict[str, Any]] = [
             {"inline_data": {"mime_type": ref_mime or det_mime, "data": raw_b64}},
             {
                 "text": (
-                    "Using the person in this reference photo, preserve their EXACT face shape, facial features, "
-                    "eyes, nose, mouth, skin tone, hair, and identity 100% faithfully with photorealistic likeness. "
-                    f"Generate a stunning high-resolution photograph matching this prompt: {en_prompt}. "
-                    "Do NOT include any text, watermarks, or logos anywhere in the image."
+                    "Edit or recreate this exact person's photo preserving their 100% identical face shape, facial features, "
+                    "hair, skin tone, and identity. Apply this request faithfully: "
+                    f"{en_prompt}. Do NOT add any watermarks or third-party logos."
                 )
             },
         ]
     else:
-        parts = [
-            {
-                "text": (
-                    f"Generate a stunning high-resolution photorealistic image: {en_prompt}. "
-                    "Do NOT include any watermarks, signatures, or third-party logos."
-                )
-            }
-        ]
+        parts = [{"text": f"Generate a photorealistic, ultra-detailed image: {en_prompt}. No watermarks or logos."}]
 
-    for model_name in ("gemini-2.5-flash-image", "gemini-2.0-flash-exp-image-generation"):
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
-            payload = {
-                "contents": [{"parts": parts}],
-                "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]},
-            }
-            res = _http_json(url, payload, headers, timeout=50)
-            cands = res.get("candidates") or []
-            if not cands:
-                continue
+    try:
+        url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent"
+        payload = {"contents": [{"parts": parts}], "generationConfig": {"responseModalities": ["IMAGE", "TEXT"]}}
+        res = _http_json(url, payload, headers, timeout=timeout)
+        cands = res.get("candidates") or []
+        if cands:
             for part in (cands[0].get("content") or {}).get("parts") or []:
                 inline = part.get("inlineData") or part.get("inline_data")
                 if inline and inline.get("data"):
                     img_bytes = base64.b64decode(inline["data"])
                     if len(img_bytes) > 5000:
-                        return img_bytes, f"gemini:{model_name}"
+                        return img_bytes, "gemini:2.5-flash-image"
+    except Exception:
+        return None
+    return None
+
+
+def _try_hf_image(en_prompt: str, width: int = 768, height: int = 768, timeout: int = 16) -> Optional[tuple[bytes, str]]:
+    hf_key = (os.getenv("HF_API_KEY") or os.getenv("HUGGINGFACE_API_KEY") or "").strip()
+    if not hf_key:
+        return None
+    for hf_model in ("black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"):
+        try:
+            img_bytes = _http_bytes(
+                f"https://router.huggingface.co/hf-inference/models/{hf_model}",
+                payload={"inputs": f"{en_prompt}, photorealistic, sharp focus, no watermark, no logo", "parameters": {"width": width, "height": height}},
+                headers={"Authorization": f"Bearer {hf_key}", "Accept": "image/jpeg"},
+                timeout=timeout,
+            )
+            if img_bytes and len(img_bytes) > 5000 and not img_bytes[:15].lstrip().startswith(b"<"):
+                return img_bytes, f"huggingface:{hf_model.split('/')[-1]}"
         except Exception:
             continue
     return None
 
 
-def _try_ai_horde_image(en_prompt: str) -> Optional[tuple[bytes, str]]:
-    """100% FREE 0-kudos community GPU image generator (AI Horde) — 512x512 completes in ~6-14s with ZERO 402!"""
+def _try_pollinations_image(en_prompt: str, width: int = 768, height: int = 768, timeout: int = 18) -> Optional[tuple[bytes, str]]:
+    """Fast 3-6s Free API Classic (768x768) with automatic cooldown awareness so it never hits 402."""
+    global _LAST_POLLINATIONS_TS
+    now_t = time.time()
+    wait_left = 46.0 - (now_t - _LAST_POLLINATIONS_TS)
+    if wait_left > 12.0:
+        return None
+    if wait_left > 0:
+        time.sleep(wait_left)
+    try:
+        _LAST_POLLINATIONS_TS = time.time()
+        s = int(_LAST_POLLINATIONS_TS * 1000) % 999999
+        encoded = urllib.parse.quote(f"{en_prompt}, photorealistic, sharp detail, cinematic lighting", safe="")
+        pol_url = f"https://image.pollinations.ai/prompt/{encoded}?width={width}&height={height}&nologo=true&seed={s}"
+        img_bytes = _http_bytes(pol_url, timeout=timeout)
+        if img_bytes and len(img_bytes) > 5000 and not img_bytes[:15].lstrip().startswith(b"<"):
+            return img_bytes, "pollinations:classic"
+    except Exception:
+        return None
+    return None
+
+
+def _try_ai_horde_image(en_prompt: str, max_wait: int = 26) -> Optional[tuple[bytes, str]]:
+    """$0 Unlimited Community GPU fallback — fast 512x512 14-step."""
     try:
         hdrs = {
             "Content-Type": "application/json",
             "apikey": "0000000000",
-            "Client-Agent": "WavelyAI:4.7:wavely",
-            "User-Agent": "Wavely-AI/4.7",
+            "Client-Agent": "WavelyAI:4.9:wavely",
+            "User-Agent": "Wavely-AI/4.9",
         }
         submit = _http_json(
             "https://stablehorde.net/api/v2/generate/async",
             {
-                "prompt": f"{en_prompt}, masterpiece, ultra detailed, sharp focus, no watermark, no logo",
-                "params": {"width": 512, "height": 512, "steps": 18, "cfg_scale": 7.0, "n": 1},
+                "prompt": f"{en_prompt}, masterpiece, photorealistic, sharp focus, no watermark, no logo",
+                "params": {"width": 512, "height": 512, "steps": 14, "cfg_scale": 7.0, "n": 1},
                 "nsfw": False,
                 "censor_nsfw": True,
                 "slow_workers": True,
@@ -793,33 +856,33 @@ def _try_ai_horde_image(en_prompt: str) -> Optional[tuple[bytes, str]]:
                 "r2": True,
             },
             hdrs,
-            timeout=15,
+            timeout=10,
         )
         req_id = submit.get("id")
         if not req_id:
             return None
-        deadline = time.time() + 48
+        deadline = time.time() + max_wait
         while time.time() < deadline:
-            time.sleep(2.0)
+            time.sleep(1.8)
             chk = _http_json(
                 f"https://stablehorde.net/api/v2/generate/check/{req_id}",
                 None,
-                {"Client-Agent": "WavelyAI:4.7:wavely", "User-Agent": "Wavely-AI/4.7"},
-                timeout=10,
+                {"Client-Agent": "WavelyAI:4.9:wavely", "User-Agent": "Wavely-AI/4.9"},
+                timeout=8,
                 method="GET",
             )
             if chk.get("done"):
                 st = _http_json(
                     f"https://stablehorde.net/api/v2/generate/status/{req_id}",
                     None,
-                    {"Client-Agent": "WavelyAI:4.7:wavely", "User-Agent": "Wavely-AI/4.7"},
-                    timeout=12,
+                    {"Client-Agent": "WavelyAI:4.9:wavely", "User-Agent": "Wavely-AI/4.9"},
+                    timeout=10,
                     method="GET",
                 )
                 gens = st.get("generations") or []
                 if gens and gens[0].get("img"):
                     img_val = gens[0]["img"]
-                    img_bytes = _http_bytes(img_val, timeout=25) if img_val.startswith("http") else base64.b64decode(img_val)
+                    img_bytes = _http_bytes(img_val, timeout=16) if img_val.startswith("http") else base64.b64decode(img_val)
                     if len(img_bytes) > 4000:
                         return img_bytes, "ai-horde:free-gpu"
                 return None
@@ -830,81 +893,55 @@ def _try_ai_horde_image(en_prompt: str) -> Optional[tuple[bytes, str]]:
 
 def _generate_free_image_bytes(
     prompt: str,
-    width: int = 1024,
-    height: int = 1024,
+    width: int = 768,
+    height: int = 768,
     ref_b64: Optional[str] = None,
     ref_mime: str = "image/jpeg",
     add_wavely_watermark: bool = True,
 ) -> tuple[bytes, str]:
-    en_prompt = _translate_visual_prompt_to_english(prompt)
+    en_prompt = _translate_visual_prompt_to_english(prompt, ref_b64=ref_b64, ref_mime=ref_mime)
+    w = min(768, max(512, int(width or 768)))
+    h = min(768, max(512, int(height or 768)))
 
-    # 1. Google Gemini Native Image Generation (BEST for 100% Face-Preserving Reference Photo & Clean HD!)
-    gem = _try_gemini_native_image(en_prompt, ref_b64=ref_b64, ref_mime=ref_mime)
-    if gem:
-        img_b, prov = gem
-        if add_wavely_watermark:
-            img_b = _apply_wavely_image_watermark(img_b, trim_bottom_pct=0.0)
-        return img_b, prov
-
-    # If user uploaded a reference face photo and Gemini Image wasn't available, extract ultra-detailed face likeness via Vision first!
+    # PARALLEL RACE: First fast provider to finish wins in 3-8 seconds!
+    tasks = [
+        lambda: _try_hf_image(en_prompt, w, h, timeout=16),
+        lambda: _try_pollinations_image(en_prompt, w, h, timeout=18),
+    ]
     if ref_b64:
-        try:
-            desc, _ = run_free_llm_chain(
-                [{"role": "user", "content": "Describe this person's exact face shape, eyes, eyebrows, nose, lips, skin tone, hairstyle, age, gender, and expression in vivid photographic detail so an artist can recreate their exact likeness."}],
-                mode="fast",
-                system_prompt="Return ONLY a concise, ultra-detailed physical portrait description in English.",
-                image_b64=ref_b64,
-                image_mime=ref_mime,
-            )
-            if desc and len(desc) > 20:
-                en_prompt = f"Photorealistic portrait of {desc.strip()}, {en_prompt}"
-        except Exception:
-            pass
+        tasks.insert(0, lambda: _try_gemini_native_image(en_prompt, ref_b64=ref_b64, ref_mime=ref_mime, timeout=14))
 
-    # 2. Hugging Face Inference Providers
-    hf_key = (os.getenv("HF_API_KEY") or os.getenv("HUGGINGFACE_API_KEY") or "").strip()
-    if hf_key:
-        for hf_model in ("black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"):
+    winner: Optional[tuple[bytes, str]] = None
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks))
+    try:
+        futs = [pool.submit(fn) for fn in tasks]
+        for fut in concurrent.futures.as_completed(futs, timeout=22):
             try:
-                img_bytes = _http_bytes(
-                    f"https://router.huggingface.co/hf-inference/models/{hf_model}",
-                    payload={"inputs": f"{en_prompt}, no watermark, no logo", "parameters": {"width": width, "height": height}},
-                    headers={"Authorization": f"Bearer {hf_key}", "Accept": "image/jpeg"},
-                    timeout=45,
-                )
-                if img_bytes and len(img_bytes) > 5000:
-                    if add_wavely_watermark:
-                        img_bytes = _apply_wavely_image_watermark(img_bytes, trim_bottom_pct=0.0)
-                    return img_bytes, f"huggingface:{hf_model.split('/')[-1]}"
+                res = fut.result()
+                if res and res[0] and len(res[0]) > 4000:
+                    winner = res
+                    break
             except Exception:
                 continue
+    except Exception:
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
-    # 3. AI Horde ($0 Unlimited Free GPU — ZERO 402!)
-    horde = _try_ai_horde_image(en_prompt)
-    if horde:
-        img_b, prov = horde
+    # Backup if parallel fast racers didn't return: AI Horde -> Pollinations
+    if not winner:
+        winner = _try_ai_horde_image(en_prompt, max_wait=24)
+    if not winner:
+        winner = _try_pollinations_image(en_prompt, w, h, timeout=20)
+
+    if winner:
+        img_b, prov = winner
         if add_wavely_watermark:
-            img_b = _apply_wavely_image_watermark(img_b, trim_bottom_pct=0.0)
+            trim = 0.08 if "pollinations" in prov else 0.0
+            img_b = _apply_wavely_image_watermark(img_b, trim_bottom_pct=trim)
         return img_b, prov
 
-    # 4. Single-call Pollinations fallback (crops off any 3rd-party watermark strip + bakes ONLY Wavely logo!)
-    global _LAST_POLLINATIONS_TS
-    now_t = time.time()
-    if now_t - _LAST_POLLINATIONS_TS >= 46.0:
-        try:
-            _LAST_POLLINATIONS_TS = now_t
-            s = int(now_t * 1000) % 999999
-            encoded = urllib.parse.quote(en_prompt, safe="")
-            pol_url = f"https://image.pollinations.ai/prompt/{encoded}?width={width}&height={height}&nologo=true&seed={s}&model=flux"
-            img_bytes = _http_bytes(pol_url, timeout=45)
-            if img_bytes and len(img_bytes) > 5000 and not img_bytes[:15].lstrip().startswith(b"<"):
-                if add_wavely_watermark:
-                    img_bytes = _apply_wavely_image_watermark(img_bytes, trim_bottom_pct=0.08)
-                return img_bytes, "pollinations:flux"
-        except Exception:
-            pass
-
-    raise RuntimeError("Free GPU servers දැනට ටිකක් busy — තත්පර 15කින් ආපහු try කරන්න!")
+    raise RuntimeError("AI සර්වර් එක දැනට ටිකක් කාර්යබහුලයි — තත්පර කීපයකින් ආපහු try කරන්න!")
 
 
 @router.post("/generate-image")
@@ -913,8 +950,8 @@ async def ai_generate_image(req: ImageRequest):
     if not prompt:
         raise HTTPException(status_code=400, detail="Image prompt is required.")
     try:
-        w = max(512, min(1280, int(req.width or 1024)))
-        h = max(512, min(1280, int(req.height or 1024)))
+        w = max(512, min(768, int(req.width or 768)))
+        h = max(512, min(768, int(req.height or 768)))
         img_bytes, provider = await asyncio.to_thread(
             _generate_free_image_bytes,
             prompt, w, h, req.referenceImageBase64, req.referenceImageMime, True,
@@ -933,7 +970,7 @@ async def ai_generate_image(req: ImageRequest):
 
 
 def _render_ai_video_sync(prompt: str, ref_b64: Optional[str] = None, ref_mime: str = "image/jpeg") -> tuple[bytes, str]:
-    """Generates 1 crisp HD keyframe + FFmpeg cinematic 6s 720p MP4 with ONLY subtle Wavely logo bottom-right."""
+    """Generates 1 crisp HD keyframe (3-7s) + ultra-fast FFmpeg cinematic 5s MP4 (~3s) with ONLY subtle Wavely logo bottom-right."""
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise RuntimeError("FFmpeg not installed on server")
@@ -941,10 +978,10 @@ def _render_ai_video_sync(prompt: str, ref_b64: Optional[str] = None, ref_mime: 
     tmp_dir = tempfile.mkdtemp(prefix="wavely_vid_")
     try:
         img_bytes, img_prov = _generate_free_image_bytes(
-            f"{prompt}, cinematic wide angle film still, ultra detailed, 8k, dramatic lighting",
-            1024, 1024,
+            f"{prompt}, cinematic wide film still, ultra detailed, vivid realistic lighting",
+            768, 768,
             ref_b64=ref_b64, ref_mime=ref_mime,
-            add_wavely_watermark=False,  # We overlay crisp Wavely logo AFTER zoompan so logo stays sharp & steady!
+            add_wavely_watermark=False,
         )
         img_path = os.path.join(tmp_dir, "keyframe.jpg")
         with open(img_path, "wb") as f:
@@ -955,36 +992,38 @@ def _render_ai_video_sync(prompt: str, ref_b64: Optional[str] = None, ref_mime: 
 
         if WAVELY_LOGO_PATH.exists():
             fc = (
-                f"[0:v]{trim_pre}scale=1080:1080:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1080,"
-                "zoompan=z='min(zoom+0.0018,1.26)':x='iw/2-(iw/zoom/2)+sin(on/35)*28':y='ih/2-(ih/zoom/2)':"
-                "d=150:s=720x720:fps=25[vid];"
-                "[1:v]scale=42:42,format=rgba,colorchannelmixer=aa=0.88[logo];"
-                "[vid][logo]overlay=W-w-16:H-h-16,format=yuv420p"
+                f"[0:v]{trim_pre}scale=720:720:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=720:720,"
+                "zoompan=z='min(zoom+0.0024,1.22)':x='iw/2-(iw/zoom/2)+sin(on/24)*22':y='ih/2-(ih/zoom/2)':"
+                "d=90:s=540x540:fps=18[vid];"
+                "[1:v]scale=38:38,format=rgba,colorchannelmixer=aa=0.88[logo];"
+                "[vid][logo]overlay=W-w-14:H-h-14,format=yuv420p"
             )
             cmd = [
                 ffmpeg_bin, "-y", "-threads", "1", "-filter_threads", "1",
                 "-loop", "1", "-i", img_path,
                 "-i", str(WAVELY_LOGO_PATH),
                 "-filter_complex", fc,
-                "-t", "6.0",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-movflags", "+faststart",
+                "-t", "5.0",
+                "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0", "-preset", "ultrafast",
+                "-crf", "24", "-movflags", "+faststart",
                 out_mp4,
             ]
         else:
             vf = (
-                f"{trim_pre}scale=1080:1080:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1080,"
-                "zoompan=z='min(zoom+0.0018,1.26)':x='iw/2-(iw/zoom/2)+sin(on/35)*28':y='ih/2-(ih/zoom/2)':"
-                "d=150:s=720x720:fps=25,format=yuv420p"
+                f"{trim_pre}scale=720:720:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=720:720,"
+                "zoompan=z='min(zoom+0.0024,1.22)':x='iw/2-(iw/zoom/2)+sin(on/24)*22':y='ih/2-(ih/zoom/2)':"
+                "d=90:s=540x540:fps=18,format=yuv420p"
             )
             cmd = [
                 ffmpeg_bin, "-y", "-threads", "1", "-filter_threads", "1",
                 "-loop", "1", "-i", img_path,
                 "-vf", vf,
-                "-t", "6.0",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-movflags", "+faststart",
+                "-t", "5.0",
+                "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0", "-preset", "ultrafast",
+                "-crf", "24", "-movflags", "+faststart",
                 out_mp4,
             ]
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=50)
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=35)
         with open(out_mp4, "rb") as f:
             return f.read(), f"wavely-cinema-reel:{img_prov}"
     finally:

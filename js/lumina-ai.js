@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WAVELY AI PRO ($0 SUITE) — js/lumina-ai.js (v4.7)
+   WAVELY AI PRO ($0 SUITE) — js/lumina-ai.js (v4.9)
    Complete drop-in replacement for Wavely AI:
    - Liquid Glass Prism UI + Mode Pills (Chat | Pro | Photo | Video | Code ZIP)
    - Smooth Left-to-Right Fade-In Text Reveal (zero clunky typewriter cursor)
@@ -380,37 +380,69 @@ Rules:
     return res;
   }
 
+  function parseServerErrorText(raw) {
+    if (!raw) return "සර්වර් එක දැනට ටිකක් කාර්යබහුලයි";
+    try {
+      const j = JSON.parse(raw);
+      if (j?.detail) return String(j.detail);
+    } catch (_) {}
+    return String(raw).slice(0, 140);
+  }
+
   async function callAiPhoto(prompt, refImageObj = null) {
-    const body = { prompt, width: 1024, height: 1024 };
+    const body = { prompt, width: 768, height: 768 };
     if (refImageObj?.base64) {
       body.referenceImageBase64 = refImageObj.base64;
       body.referenceImageMime = refImageObj.mime || "image/jpeg";
     }
-    const res = await fetchWithTimeout(`${API_BASE}/api/ai/generate-image`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }, 85000);
-    if (!res.ok) {
-      const errTxt = await res.text().catch(() => "");
-      throw new Error(errTxt || "Photo server busy — please retry in a moment.");
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetchWithTimeout(`${API_BASE}/api/ai/generate-image`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }, 55000);
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.imageUrl) return data;
+        }
+        const errTxt = await res.text().catch(() => "");
+        lastErr = new Error(parseServerErrorText(errTxt));
+      } catch (e) {
+        lastErr = e;
+      }
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
     }
-    const data = await res.json();
-    if (!data?.imageUrl) throw new Error("Empty photo response");
-    return data;
+    throw lastErr || new Error("ෆොටෝ එක හදන්න බැරි වුණා");
   }
 
-  async function callAiVideo(prompt) {
-    const res = await fetchWithTimeout(`${API_BASE}/api/ai/generate-video`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt }),
-    }, 105000);
-    if (!res.ok) {
-      const errTxt = await res.text().catch(() => "");
-      throw new Error(errTxt || "Video server busy — please retry in a moment.");
+  async function callAiVideo(prompt, refImageObj = null) {
+    const body = { prompt };
+    if (refImageObj?.base64) {
+      body.referenceImageBase64 = refImageObj.base64;
+      body.referenceImageMime = refImageObj.mime || "image/jpeg";
     }
-    return await res.json();
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetchWithTimeout(`${API_BASE}/api/ai/generate-video`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }, 65000);
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.videoUrl) return data;
+        }
+        const errTxt = await res.text().catch(() => "");
+        lastErr = new Error(parseServerErrorText(errTxt));
+      } catch (e) {
+        lastErr = e;
+      }
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
+    }
+    throw lastErr || new Error("වීඩියෝ එක හදන්න බැරි වුණා");
   }
 
   async function callAiBuildZip(prompt) {
@@ -2048,7 +2080,7 @@ Rules:
             scrollChatToBottom();
           }, 260);
         } else {
-          const res = await callAiVideo(text);
+          const res = await callAiVideo(text, attachedPhoto);
           ticker.finish();
           const msgObj = {
             role: "assistant",
