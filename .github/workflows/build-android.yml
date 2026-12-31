@@ -1,0 +1,234 @@
+name: Build Wavely v6.0 Android APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Prepare web assets & inject Native Push Bridge
+        run: |
+          rm -rf www
+          mkdir -p www
+          cp index.html manifest.json firebase-messaging-sw.js www/
+          cp -r css js assets www/
+
+          cat > www/js/native-push-bridge.js << 'EOF'
+          (() => {
+            const Cap = window.Capacitor;
+            if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) return;
+            const Push = Cap.Plugins?.PushNotifications;
+            const Local = Cap.Plugins?.LocalNotifications;
+            if (!Push) return;
+
+            let savedToken = "";
+            const syncTokenToFirebase = (token) => {
+              if (!token) return;
+              savedToken = token;
+              const trySave = () => {
+                const uid = window.LuminaFirebase?.profile?.uid || window.LuminaFirebase?.auth?.currentUser?.uid;
+                const db = window.LuminaFirebase?.db;
+                if (uid && db) {
+                  const plat = (Cap.getPlatform?.() || "android").toLowerCase();
+                  db.ref(`users/${uid}/fcmTokens/native_${plat}`).set({
+                    token,
+                    platform: plat,
+                    updatedAt: Date.now()
+                  }).catch(() => {});
+                  return true;
+                }
+                return false;
+              };
+              if (!trySave()) {
+                let n = 0;
+                const t = setInterval(() => {
+                  n++;
+                  if (trySave() || n > 30) clearInterval(t);
+                }, 1500);
+              }
+            };
+
+            async function initNativePush() {
+              try {
+                if (Push.createChannel) {
+                  await Push.createChannel({
+                    id: "wavely_high_priority",
+                    name: "Wavely Messages & Calls",
+                    description: "Instant messages, mentions, and incoming calls",
+                    importance: 5,
+                    visibility: 1,
+                    sound: "default",
+                    vibration: true,
+                    lights: true
+                  }).catch(() => {});
+                }
+                let perm = await Push.checkPermissions();
+                if (perm.receive !== "granted") {
+                  perm = await Push.requestPermissions();
+                }
+                if (perm.receive === "granted") {
+                  await Push.register();
+                }
+                if (Local && Local.requestPermissions) {
+                  await Local.requestPermissions().catch(() => {});
+                }
+                Push.addListener("registration", (t) => {
+                  if (t?.value) syncTokenToFirebase(t.value);
+                });
+                Push.addListener("pushNotificationReceived", (notif) => {
+                  // Foreground native notification fallback
+                  if (Local && notif?.title) {
+                    Local.schedule({
+                      notifications: [{
+                        id: Math.floor(Date.now() % 2147483000),
+                        title: notif.title,
+                        body: notif.body || "New message",
+                        channelId: "wavely_high_priority",
+                        sound: "default"
+                      }]
+                    }).catch(() => {});
+                  }
+                });
+              } catch (e) {
+                console.warn("[Wavely Native Push]", e);
+              }
+            }
+
+            if (document.readyState === "loading") {
+              document.addEventListener("DOMContentLoaded", initNativePush);
+            } else {
+              initNativePush();
+            }
+            window.addEventListener("online", () => { if (savedToken) syncTokenToFirebase(savedToken); });
+          })();
+          EOF
+
+          python3 - << 'EOF'
+          from pathlib import Path
+          p = Path("www/index.html")
+          html = p.read_text(encoding="utf-8")
+          tag = '<script src="./js/native-push-bridge.js?v=6.0"></script>\n</body>'
+          if "native-push-bridge.js" not in html:
+              html = html.replace("</body>", tag, 1)
+              p.write_text(html, encoding="utf-8")
+          EOF
+
+      - name: Initialize Capacitor Android project with Push & Local Notifications
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/push-notifications@6 @capacitor/local-notifications@6
+          cat > capacitor.config.json << 'EOF'
+          {
+            "appId": "com.wavely.chat",
+            "appName": "Wavely",
+            "webDir": "www",
+            "bundledWebRuntime": false,
+            "server": {
+              "androidScheme": "https"
+            },
+            "android": {
+              "allowMixedContent": true,
+              "backgroundColor": "#070b14"
+            },
+            "plugins": {
+              "PushNotifications": {
+                "presentationOptions": ["badge", "sound", "alert"]
+              },
+              "LocalNotifications": {
+                "smallIcon": "ic_launcher",
+                "iconColor": "#00E5A8",
+                "sound": "default"
+              }
+            }
+          }
+          EOF
+          npx cap add android
+          npx cap sync android
+
+      - name: Copy google-services.json if present in repo
+        run: |
+          if [ -f "google-services.json" ]; then
+            cp google-services.json android/app/google-services.json
+            echo "google-services.json copied for full background FCM push!"
+          else
+            echo "WARNING: google-services.json not found in repo root. Add it from Firebase Console for app-closed FCM notifications."
+          fi
+
+      - name: Add Notifications, Background, WakeLock, Camera & Mic permissions
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          txt = manifest.read_text(encoding="utf-8")
+
+          perms = [
+              '<uses-permission android:name="android.permission.INTERNET" />',
+              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+              '<uses-permission android:name="android.permission.VIBRATE" />',
+              '<uses-permission android:name="android.permission.WAKE_LOCK" />',
+              '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+              '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
+              '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
+              '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+              '<uses-permission android:name="android.permission.CAMERA" />',
+              '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
+              '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+          ]
+          missing = [p for p in perms if p not in txt]
+          if missing:
+              txt = txt.replace("<application", "\n    ".join(missing) + "\n\n    <application", 1)
+
+          meta_tags = [
+              '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="wavely_high_priority" />',
+              '<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@mipmap/ic_launcher" />',
+              '<meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/colorAccent" />',
+          ]
+          missing_meta = [m for m in meta_tags if m not in txt]
+          if missing_meta:
+              txt = txt.replace("</application>", "\n        ".join(missing_meta) + "\n    </application>", 1)
+
+          manifest.write_text(txt, encoding="utf-8")
+          EOF
+
+      - name: Set Wavely launcher icon
+        run: |
+          for d in android/app/src/main/res/mipmap-*; do
+            if [ -d "$d" ]; then
+              cp assets/icon-192.png "$d/ic_launcher.png"
+              cp assets/icon-192.png "$d/ic_launcher_round.png"
+              cp assets/icon-192.png "$d/ic_launcher_foreground.png"
+            fi
+          done
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename and upload APK artifact
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Wavely-v6.0.apk
+
+      - name: Upload Wavely v6.0 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wavely-v6.0-APK
+          path: Wavely-v6.0.apk
