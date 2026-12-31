@@ -2358,12 +2358,21 @@ window.LuminaChat = (() => {
   }
 
   function persistFavoriteStickers() {
-    localStorage.setItem(lsKey("lumina_fav_stickers"), JSON.stringify(favoriteStickers));
+    // Keep only compact entries in localStorage so iOS Safari never throws QuotaExceededError
+    const compactFavs = favoriteStickers.filter((s) => s?.url && (!String(s.url).startsWith("data:") || String(s.url).length < 180000)).slice(0, 40);
+    try {
+      localStorage.setItem(lsKey("lumina_fav_stickers"), JSON.stringify(compactFavs));
+    } catch (_) {
+      try {
+        const httpOnly = compactFavs.filter((s) => !String(s.url).startsWith("data:")).slice(0, 25);
+        localStorage.setItem(lsKey("lumina_fav_stickers"), JSON.stringify(httpOnly));
+      } catch (_) {}
+    }
     const myUid = window.LuminaFirebase.profile?.uid;
     if (myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-      window.LuminaFirebase.db.ref(`userFavoriteStickers/${myUid}`).set(favoriteStickers).catch(() => {});
+      window.LuminaFirebase.db.ref(`userFavoriteStickers/${myUid}`).set(compactFavs).catch(() => {});
     }
-    renderStickerGrid();
+    try { renderStickerGrid(); } catch (_) {}
   }
 
   function saveFavoriteSticker(url, type = "image") {
@@ -2542,9 +2551,11 @@ window.LuminaChat = (() => {
       }
       if (labelEl) labelEl.textContent = `${prefix}... 100%`;
       const sType = isVid ? "video" : "image";
-      saveFavoriteSticker(url, sType);
+      try { saveFavoriteSticker(url, sType); } catch (_) {}
       sendMessage({ _targetRoomId: lockedRoomId, text: "", isSticker: true, stickerUrl: url, stickerType: sType });
-    } catch {
+    } catch (stkErr) {
+      console.error("[Sticker] Creation/upload failed:", stkErr);
+      window.LuminaToast?.(`Sticker failed: ${stkErr?.message || "Connection error"} — tap Retry.`);
       addFailedUploadBubble(lockedRoomId, {
         kind: isVid ? "video_sticker" : "photo_sticker",
         files: [file],
@@ -5192,9 +5203,9 @@ window.LuminaChat = (() => {
     });
   }
 
-  async function compressImageToDataUrl(blob, maxDim = 1280, quality = 0.78) {
+  async function compressImageToDataUrl(blob, maxDim = 1024, quality = 0.78) {
     try {
-      const compressed = await compressImageFile(blob, maxDim, quality);
+      const compressed = await compressPhotoToStandard(blob, maxDim, quality);
       return await blobToDataUrl(compressed);
     } catch {
       return await blobToDataUrl(blob);
@@ -5216,7 +5227,7 @@ window.LuminaChat = (() => {
 
       const xhr = new XMLHttpRequest();
       const isHeavyMedia = opts.mode === "sticker" || opts.mode === "video_high" || opts.mode === "video_standard" || (file.size && file.size > 2 * 1024 * 1024);
-      xhr.timeout = isHeavyMedia ? 120000 : 28000;
+      xhr.timeout = isHeavyMedia ? 150000 : 65000;
       xhr.open("POST", `${backendBase}/api/v1/upload/media`, true);
       xhr.upload.onprogress = (ev) => {
         if (ev.lengthComputable && typeof onProgress === "function") {
@@ -5257,7 +5268,7 @@ window.LuminaChat = (() => {
       try {
         await Promise.race([
           fetch(`${backendBase}/health`, { mode: "cors", cache: "no-store" }).catch(() => {}),
-          new Promise((r) => setTimeout(r, 3500)),
+          new Promise((r) => setTimeout(r, 12000)),
         ]);
         return await attemptXhrUploadToR2(backendBase, file, folder, opts, onProgress, onProcessing);
       } catch (secondErr) {
@@ -5280,7 +5291,7 @@ window.LuminaChat = (() => {
           if (typeof onProgress === "function") onProgress(100);
           return dataUrl;
         }
-        if (isVid && file.size <= 4.5 * 1024 * 1024) {
+        if (isVid && file.size <= 8 * 1024 * 1024) {
           if (typeof onProgress === "function") onProgress(80);
           const dataUrl = await blobToDataUrl(file);
           if (typeof onProgress === "function") onProgress(100);

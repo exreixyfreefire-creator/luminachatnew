@@ -109,30 +109,34 @@ def _run_ffmpeg_media(src: Path, out_path: Path, mode: str, start_sec: Optional[
 
     if mode == "sticker":
         ss_args = ["-ss", f"{start_sec:.3f}"] if (start_sec is not None and start_sec > 0) else []
-        dur_sec = 12.0
+        dur_sec = 10.0
         if end_sec is not None and end_sec > (start_sec or 0):
             dur_sec = max(0.5, min(15.0, float(end_sec) - float(start_sec or 0)))
-        vf_stk = "scale='min(320,iw)':'min(320,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2,fps=18"
+        vf_stk = "scale='min(280,iw)':'min(280,ih)':force_original_aspect_ratio=decrease:flags=fast_bilinear,pad=ceil(iw/2)*2:ceil(ih/2)*2,fps=15"
         cmd = [
-            "ffmpeg", "-y", "-threads", "1", "-filter_threads", "1", *ss_args, "-i", str(src),
+            "ffmpeg", "-y", "-hwaccel", "none", "-analyzeduration", "10M", "-probesize", "10M",
+            "-threads", "1", "-filter_threads", "1", *ss_args, "-i", str(src),
             "-t", f"{dur_sec:.2f}",
             "-vf", vf_stk,
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0", "-preset", "ultrafast",
+            "-crf", "30", "-maxrate", "450k", "-bufsize", "512k", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "64k", "-ar", "44100", "-ac", "1", "-max_muxing_queue_size", "1024",
             "-movflags", "+faststart", str(out_path)
         ]
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=75)
         if res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0:
             return True
         # Fallback for silent / unusual-audio iOS MOV clips: strip audio cleanly
         cmd_no_audio = [
-            "ffmpeg", "-y", "-threads", "1", "-filter_threads", "1", *ss_args, "-i", str(src),
+            "ffmpeg", "-y", "-hwaccel", "none", "-analyzeduration", "10M", "-probesize", "10M",
+            "-threads", "1", "-filter_threads", "1", *ss_args, "-i", str(src),
             "-t", f"{dur_sec:.2f}",
             "-vf", vf_stk,
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-profile:v", "baseline", "-level", "3.0", "-preset", "ultrafast",
+            "-crf", "30", "-maxrate", "450k", "-bufsize", "512k", "-pix_fmt", "yuv420p",
             "-an", "-movflags", "+faststart", str(out_path)
         ]
-        res2 = subprocess.run(cmd_no_audio, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+        res2 = subprocess.run(cmd_no_audio, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=75)
         return res2.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
 
     if mode == "video_high":
@@ -188,16 +192,30 @@ def _run_ffmpeg_quality(src: Path, out_path: Path, quality: str) -> bool:
     return res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
 
 
+def _parse_opt_float(val: Optional[str]) -> Optional[float]:
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s or s.lower() in ("null", "undefined", "none", "nan"):
+        return None
+    try:
+        return float(s)
+    except Exception:
+        return None
+
+
 @app.post("/api/v1/upload/media")
 async def upload_media(
     request: Request,
     file: UploadFile = File(...),
     folder: str = Form("uploads"),
     mode: str = Form("raw"),
-    start_sec: Optional[float] = Form(None),
-    end_sec: Optional[float] = Form(None),
+    start_sec: Optional[str] = Form(None),
+    end_sec: Optional[str] = Form(None),
     quality: str = Form("original"),
 ):
+    start_sec_f = _parse_opt_float(start_sec)
+    end_sec_f = _parse_opt_float(end_sec)
     """Uploads images, videos, stickers, WAV voice notes, or PDFs directly to Wavely Cloudflare R2 CDN."""
     try:
         orig_name = Path(file.filename or "file.bin").name.replace(" ", "_")
@@ -234,7 +252,7 @@ async def upload_media(
                 mp4_name = f"{Path(safe_name).stem}.mp4"
                 mp4_path = Path(tmpdir) / f"proc_{mp4_name}"
                 try:
-                    ok = await asyncio.to_thread(_run_ffmpeg_media, dest, mp4_path, mode, start_sec, end_sec)
+                    ok = await asyncio.to_thread(_run_ffmpeg_media, dest, mp4_path, mode, start_sec_f, end_sec_f)
                     if ok:
                         upload_path = mp4_path
                         upload_name = mp4_name

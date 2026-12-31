@@ -920,9 +920,12 @@ async def ai_generate_image(req: ImageRequest):
             prompt, w, h, req.referenceImageBase64, req.referenceImageMime, True,
         )
         if upload_bytes_to_r2:
-            url = await asyncio.to_thread(upload_bytes_to_r2, img_bytes, "wavely_ai_photo.jpg", "image/jpeg", "ai_media")
-            if url:
-                return {"imageUrl": url, "provider": provider}
+            try:
+                url = await asyncio.to_thread(upload_bytes_to_r2, img_bytes, "wavely_ai_photo.jpg", "image/jpeg", "ai_media")
+                if url:
+                    return {"imageUrl": url, "provider": provider}
+            except Exception:
+                pass
         b64 = base64.b64encode(img_bytes).decode("ascii")
         return {"imageUrl": f"data:image/jpeg;base64,{b64}", "provider": provider}
     except Exception as exc:
@@ -959,7 +962,7 @@ def _render_ai_video_sync(prompt: str, ref_b64: Optional[str] = None, ref_mime: 
                 "[vid][logo]overlay=W-w-16:H-h-16,format=yuv420p"
             )
             cmd = [
-                ffmpeg_bin, "-y",
+                ffmpeg_bin, "-y", "-threads", "1", "-filter_threads", "1",
                 "-loop", "1", "-i", img_path,
                 "-i", str(WAVELY_LOGO_PATH),
                 "-filter_complex", fc,
@@ -974,7 +977,7 @@ def _render_ai_video_sync(prompt: str, ref_b64: Optional[str] = None, ref_mime: 
                 "d=150:s=720x720:fps=25,format=yuv420p"
             )
             cmd = [
-                ffmpeg_bin, "-y",
+                ffmpeg_bin, "-y", "-threads", "1", "-filter_threads", "1",
                 "-loop", "1", "-i", img_path,
                 "-vf", vf,
                 "-t", "6.0",
@@ -998,9 +1001,12 @@ async def ai_generate_video(req: VideoRequest):
             _render_ai_video_sync, prompt, req.referenceImageBase64, req.referenceImageMime
         )
         if upload_bytes_to_r2:
-            url = await asyncio.to_thread(upload_bytes_to_r2, mp4_bytes, "wavely_ai_video.mp4", "video/mp4", "ai_media")
-            if url:
-                return {"videoUrl": url, "provider": provider}
+            try:
+                url = await asyncio.to_thread(upload_bytes_to_r2, mp4_bytes, "wavely_ai_video.mp4", "video/mp4", "ai_media")
+                if url:
+                    return {"videoUrl": url, "provider": provider}
+            except Exception:
+                pass
         b64 = base64.b64encode(mp4_bytes).decode("ascii")
         return {"videoUrl": f"data:video/mp4;base64,{b64}", "provider": provider}
     except Exception as exc:

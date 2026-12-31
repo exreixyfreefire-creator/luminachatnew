@@ -15,8 +15,9 @@ from typing import Optional
 
 from r2_storage import upload_to_r2
 
-STORAGE_MODE = os.getenv("STORAGE_MODE", "oracle_local").strip().lower()  # "oracle_local" | "r2"
-MEDIA_ROOT = Path(os.getenv("ORACLE_MEDIA_DIR", "/data/media"))
+_RAW_STORAGE_MODE = os.getenv("STORAGE_MODE", "").strip().lower()
+STORAGE_MODE = _RAW_STORAGE_MODE or ("r2" if (os.getenv("R2_ENDPOINT_URL") and os.getenv("R2_ACCESS_KEY_ID")) else "oracle_local")
+MEDIA_ROOT = Path(os.getenv("ORACLE_MEDIA_DIR", "/tmp/wavely_media"))
 PUBLIC_BASE_URL = os.getenv("PUBLIC_MEDIA_BASE_URL", "").strip().rstrip("/")
 MEDIA_TTL_DAYS = int(os.getenv("MEDIA_TTL_DAYS", "30"))
 DISK_MAX_PERCENT = float(os.getenv("DISK_MAX_PERCENT", "85.0"))
