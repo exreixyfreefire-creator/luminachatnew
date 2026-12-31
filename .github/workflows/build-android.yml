@@ -1,4 +1,4 @@
-name: Build Wavely v6.0 Android APK
+name: Build Wavely v6.1 Android APK (Auto-Update)
 
 on:
   workflow_dispatch:
@@ -6,215 +6,124 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: '21'
 
-      - name: Check google-services.json & prepare web assets
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Configure Live Auto-Update (capacitor.config.json)
         run: |
-          rm -rf www
-          mkdir -p www
-          cp index.html manifest.json firebase-messaging-sw.js www/
-          cp -r css js assets www/
-
-          HAS_FCM="false"
-          if [ -f "google-services.json" ]; then
-            HAS_FCM="true"
-            echo "HAS_FCM=true" >> $GITHUB_ENV
-            echo "google-services.json found — enabling full native FCM Push!"
-          else
-            echo "HAS_FCM=false" >> $GITHUB_ENV
-            echo "google-services.json not found — using safe LocalNotifications mode (no crash)."
-          fi
-
-          cat > www/js/native-push-bridge.js << EOF
-          (() => {
-            const Cap = window.Capacitor;
-            const HAS_NATIVE_FCM = ${HAS_FCM};
-            if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) return;
-            const Push = HAS_NATIVE_FCM ? Cap.Plugins?.PushNotifications : null;
-            const Local = Cap.Plugins?.LocalNotifications;
-
-            let savedToken = "";
-            const syncTokenToFirebase = (token) => {
-              if (!token) return;
-              savedToken = token;
-              const trySave = () => {
-                const uid = window.LuminaFirebase?.profile?.uid || window.LuminaFirebase?.auth?.currentUser?.uid;
-                const db = window.LuminaFirebase?.db;
-                if (uid && db) {
-                  db.ref("users/" + uid + "/fcmTokens/native_android").set({
-                    token,
-                    platform: "android",
-                    updatedAt: Date.now()
-                  }).catch(() => {});
-                  return true;
-                }
-                return false;
-              };
-              if (!trySave()) {
-                let n = 0;
-                const t = setInterval(() => {
-                  n++;
-                  if (trySave() || n > 30) clearInterval(t);
-                }, 1500);
-              }
-            };
-
-            async function initNativeNotifs() {
-              try {
-                if (Local && Local.createChannel) {
-                  await Local.createChannel({
-                    id: "wavely_high_priority",
-                    name: "Wavely Messages & Calls",
-                    description: "Instant messages, mentions, and incoming calls",
-                    importance: 5,
-                    visibility: 1,
-                    sound: "default",
-                    vibration: true,
-                    lights: true
-                  }).catch(() => {});
-                }
-                if (Local && Local.requestPermissions) {
-                  await Local.requestPermissions().catch(() => {});
-                }
-                if (Push) {
-                  let perm = await Push.checkPermissions();
-                  if (perm.receive !== "granted") {
-                    perm = await Push.requestPermissions();
-                  }
-                  if (perm.receive === "granted") {
-                    await Push.register();
-                  }
-                  Push.addListener("registration", (t) => {
-                    if (t?.value) syncTokenToFirebase(t.value);
-                  });
-                }
-              } catch (e) {
-                console.warn("[Wavely Native Notif]", e);
-              }
-            }
-
-            if (document.readyState === "loading") {
-              document.addEventListener("DOMContentLoaded", initNativeNotifs);
-            } else {
-              initNativeNotifs();
-            }
-            window.addEventListener("online", () => { if (savedToken) syncTokenToFirebase(savedToken); });
-          })();
-          EOF
-
-          python3 - << 'EOF'
-          from pathlib import Path
-          p = Path("www/index.html")
-          html = p.read_text(encoding="utf-8")
-          tag = '<script src="./js/native-push-bridge.js?v=6.0"></script>\n</body>'
-          if "native-push-bridge.js" not in html:
-              html = html.replace("</body>", tag, 1)
-              p.write_text(html, encoding="utf-8")
-          EOF
-
-      - name: Initialize Capacitor Android project
-        run: |
-          npm init -y
-          if [ "$HAS_FCM" = "true" ]; then
-            npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/push-notifications@6 @capacitor/local-notifications@6
-          else
-            npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/local-notifications@6
-          fi
-          cat > capacitor.config.json << 'EOF'
+          cat << 'EOF' > capacitor.config.json
           {
             "appId": "com.wavely.chat",
             "appName": "Wavely",
             "webDir": "www",
-            "bundledWebRuntime": false,
             "server": {
-              "androidScheme": "https"
-            },
-            "android": {
-              "allowMixedContent": true,
-              "backgroundColor": "#070b14"
+              "url": "https://exreixyfreefire-creator.github.io/luminachatnew/",
+              "cleartext": false,
+              "allowNavigation": [
+                "exreixyfreefire-creator.github.io",
+                "luminachatnew.onrender.com",
+                "*.firebaseio.com",
+                "*.firebasedatabase.app",
+                "*.googleapis.com"
+              ]
             },
             "plugins": {
               "PushNotifications": {
                 "presentationOptions": ["badge", "sound", "alert"]
-              },
-              "LocalNotifications": {
-                "smallIcon": "ic_launcher",
-                "iconColor": "#00E5A8",
-                "sound": "default"
               }
             }
           }
           EOF
+
+      - name: Prepare web fallback directory
+        run: |
+          mkdir -p www
+          cp index.html manifest.json firebase-messaging-sw.js www/ 2>/dev/null || true
+          cp -r assets css js www/ 2>/dev/null || true
+
+      - name: Initialize Capacitor Android project
+        run: |
+          [ -f package.json ] || npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/push-notifications@6
           npx cap add android
-          npx cap sync android
 
-      - name: Copy google-services.json if present
-        if: env.HAS_FCM == 'true'
-        run: cp google-services.json android/app/google-services.json
-
-      - name: Add Notifications, Background, WakeLock, Camera & Mic permissions
+      - name: Configure Android permissions
         run: |
           python3 - << 'EOF'
           from pathlib import Path
 
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          txt = manifest.read_text(encoding="utf-8")
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest_path.read_text(encoding="utf-8")
 
           perms = [
-              '<uses-permission android:name="android.permission.INTERNET" />',
-              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
-              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
-              '<uses-permission android:name="android.permission.VIBRATE" />',
-              '<uses-permission android:name="android.permission.WAKE_LOCK" />',
-              '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
-              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
-              '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
-              '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
-              '<uses-permission android:name="android.permission.CAMERA" />',
-              '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
-              '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+              "android.permission.WAKE_LOCK",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.VIBRATE",
           ]
-          missing = [p for p in perms if p not in txt]
-          if missing:
-              txt = txt.replace("<application", "\n    ".join(missing) + "\n\n    <application", 1)
-
-          manifest.write_text(txt, encoding="utf-8")
+          inject = ""
+          for p in perms:
+              if p not in content:
+                  inject += f'    <uses-permission android:name="{p}" />\n'
+          if inject:
+              content = content.replace("<application", inject + "    <application", 1)
+          manifest_path.write_text(content, encoding="utf-8")
+          print("AndroidManifest.xml updated cleanly")
           EOF
 
-      - name: Set Wavely launcher icon
+      - name: Configure Firebase google-services.json if present
         run: |
-          for d in android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
-            if [ -d "$d" ]; then
-              cp assets/icon-192.png "$d/ic_launcher.png"
-              cp assets/icon-192.png "$d/ic_launcher_round.png"
-              cp assets/icon-192.png "$d/ic_launcher_foreground.png"
-            fi
+          if [ -f "google-services.json" ]; then
+            echo "Found google-services.json — copying to android/app/"
+            cp google-services.json android/app/google-services.json
+          else
+            echo "No google-services.json found — skipping so app launches without FirebaseApp crash."
+          fi
+
+      - name: Set Wavely Android App Icon (prevent duplicate resources error)
+        run: |
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          ICON_SRC="assets/icon-512.png"
+          [ -f "$ICON_SRC" ] || ICON_SRC="assets/wavely-logo.png"
+          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+            mkdir -p "android/app/src/main/res/$dir"
+            cp "$ICON_SRC" "android/app/src/main/res/$dir/ic_launcher.png"
+            cp "$ICON_SRC" "android/app/src/main/res/$dir/ic_launcher_round.png"
+            cp "$ICON_SRC" "android/app/src/main/res/$dir/ic_launcher_foreground.png"
           done
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
 
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug
 
-      - name: Rename and upload APK artifact
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Wavely-v6.0.apk
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Wavely-v6.1-AutoUpdate.apk
 
-      - name: Upload Wavely v6.0 APK
+      - name: Upload Wavely v6.1 Auto-Update APK
         uses: actions/upload-artifact@v4
         with:
-          name: Wavely-v6.0-APK
-          path: Wavely-v6.0.apk
+          name: Wavely-v6.1-AutoUpdate-APK
+          path: Wavely-v6.1-AutoUpdate.apk
