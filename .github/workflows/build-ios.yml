@@ -1,4 +1,4 @@
-name: Build Wavely v6.0 iOS IPA
+name: Build Wavely v6.1 iOS IPA (Auto-Update)
 
 on:
   workflow_dispatch:
@@ -6,6 +6,7 @@ on:
 jobs:
   build-ios:
     runs-on: macos-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -13,116 +14,48 @@ jobs:
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20'
 
-      - name: Prepare web assets & inject Native Push Bridge
+      - name: Configure Live Auto-Update (capacitor.config.json)
         run: |
-          rm -rf www
-          mkdir -p www
-          cp index.html manifest.json firebase-messaging-sw.js www/
-          cp -r css js assets www/
-
-          cat > www/js/native-push-bridge.js << 'EOF'
-          (() => {
-            const Cap = window.Capacitor;
-            if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) return;
-            const Push = Cap.Plugins?.PushNotifications;
-            const Local = Cap.Plugins?.LocalNotifications;
-            if (!Push) return;
-
-            let savedToken = "";
-            const syncTokenToFirebase = (token) => {
-              if (!token) return;
-              savedToken = token;
-              const trySave = () => {
-                const uid = window.LuminaFirebase?.profile?.uid || window.LuminaFirebase?.auth?.currentUser?.uid;
-                const db = window.LuminaFirebase?.db;
-                if (uid && db) {
-                  db.ref(`users/${uid}/fcmTokens/native_ios`).set({
-                    token,
-                    platform: "ios",
-                    updatedAt: Date.now()
-                  }).catch(() => {});
-                  return true;
-                }
-                return false;
-              };
-              if (!trySave()) {
-                let n = 0;
-                const t = setInterval(() => {
-                  n++;
-                  if (trySave() || n > 30) clearInterval(t);
-                }, 1500);
-              }
-            };
-
-            async function initNativePush() {
-              try {
-                let perm = await Push.checkPermissions();
-                if (perm.receive !== "granted") {
-                  perm = await Push.requestPermissions();
-                }
-                if (perm.receive === "granted") {
-                  await Push.register();
-                }
-                if (Local && Local.requestPermissions) {
-                  await Local.requestPermissions().catch(() => {});
-                }
-                Push.addListener("registration", (t) => {
-                  if (t?.value) syncTokenToFirebase(t.value);
-                });
-              } catch (e) {
-                console.warn("[Wavely iOS Push]", e);
-              }
-            }
-
-            if (document.readyState === "loading") {
-              document.addEventListener("DOMContentLoaded", initNativePush);
-            } else {
-              initNativePush();
-            }
-          })();
-          EOF
-
-          python3 - << 'EOF'
-          from pathlib import Path
-          p = Path("www/index.html")
-          html = p.read_text(encoding="utf-8")
-          tag = '<script src="./js/native-push-bridge.js?v=6.0"></script>\n</body>'
-          if "native-push-bridge.js" not in html:
-              html = html.replace("</body>", tag, 1)
-              p.write_text(html, encoding="utf-8")
-          EOF
-
-      - name: Initialize Capacitor iOS project with Notifications
-        run: |
-          npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6 @capacitor/push-notifications@6 @capacitor/local-notifications@6
-          cat > capacitor.config.json << 'EOF'
+          cat << 'EOF' > capacitor.config.json
           {
             "appId": "com.wavely.chat",
             "appName": "Wavely",
             "webDir": "www",
-            "bundledWebRuntime": false,
-            "ios": {
-              "contentInset": "never",
-              "backgroundColor": "#070b14",
-              "allowsLinkPreview": false
+            "server": {
+              "url": "https://exreixyfreefire-creator.github.io/luminachatnew/",
+              "cleartext": false,
+              "allowNavigation": [
+                "exreixyfreefire-creator.github.io",
+                "luminachatnew.onrender.com",
+                "*.firebaseio.com",
+                "*.firebasedatabase.app",
+                "*.googleapis.com"
+              ]
             },
             "plugins": {
               "PushNotifications": {
                 "presentationOptions": ["badge", "sound", "alert"]
-              },
-              "LocalNotifications": {
-                "sound": "default"
               }
             }
           }
           EOF
+
+      - name: Prepare web fallback directory
+        run: |
+          mkdir -p www
+          cp index.html manifest.json firebase-messaging-sw.js www/ 2>/dev/null || true
+          cp -r assets css js www/ 2>/dev/null || true
+
+      - name: Initialize Capacitor iOS project
+        run: |
+          [ -f package.json ] || npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6 @capacitor/push-notifications@6
           npx cap add ios
           npx cap sync ios
 
-      - name: Configure Info.plist permissions, UIBackgroundModes & full-screen
+      - name: Configure Info.plist permissions & background modes (via Python plistlib)
         run: |
           python3 - << 'EOF'
           import plistlib
@@ -132,62 +65,48 @@ jobs:
           with plist_path.open("rb") as f:
               data = plistlib.load(f)
 
-          data["NSCameraUsageDescription"] = "Wavely needs camera access for video calls and media."
-          data["NSMicrophoneUsageDescription"] = "Wavely needs microphone access for voice calls, voice messages, and Wavely AI Live Talk."
-          data["NSPhotoLibraryUsageDescription"] = "Wavely needs photo library access to share photos and videos."
-          data["NSPhotoLibraryAddUsageDescription"] = "Wavely needs permission to save photos and videos."
+          data["CFBundleDisplayName"] = "Wavely"
+          data["NSCameraUsageDescription"] = "Wavely needs camera access for video calls and sharing photos."
+          data["NSMicrophoneUsageDescription"] = "Wavely needs microphone access for voice notes and calls."
+          data["NSPhotoLibraryUsageDescription"] = "Wavely needs photo library access to share images and create stickers."
+          data["NSPhotoLibraryAddUsageDescription"] = "Wavely saves photos and media to your library."
+          data["UIBackgroundModes"] = ["audio", "voip", "fetch", "remote-notification"]
           data["UIViewControllerBasedStatusBarAppearance"] = False
-          data["UIBackgroundModes"] = [
-              "remote-notification",
-              "fetch",
-              "audio",
-              "voip"
-          ]
 
           with plist_path.open("wb") as f:
               plistlib.dump(data, f)
-          print("Info.plist updated successfully.")
+          print("Info.plist updated cleanly via plistlib")
           EOF
 
-      - name: Set Wavely iOS app icon (1024x1024)
+      - name: Set Wavely iOS 1024x1024 App Icon
         run: |
           ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
           mkdir -p "$ICON_DIR"
-          sips -z 1024 1024 assets/icon-512.png --out "$ICON_DIR/AppIcon-512@2x.png"
-          cat > "$ICON_DIR/Contents.json" << 'EOF'
-          {
-            "images": [
-              {
-                "filename": "AppIcon-512@2x.png",
-                "idiom": "universal",
-                "platform": "ios",
-                "size": "1024x1024"
-              }
-            ],
-            "info": {
-              "author": "xcode",
-              "version": 1
-            }
-          }
-          EOF
+          ICON_SRC="assets/icon-512.png"
+          [ -f "$ICON_SRC" ] || ICON_SRC="assets/wavely-logo.png"
+          sips -z 1024 1024 "$ICON_SRC" --out "$ICON_DIR/AppIcon-512@2x.png"
 
       - name: Build unsigned iOS app
         working-directory: ios/App
         run: |
-          if [ -d "App.xcworkspace" ]; then
-            xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
-          else
-            xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
-          fi
+          xcodebuild -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
 
       - name: Package unsigned IPA
         run: |
           mkdir -p Payload
           cp -r ios/App/build/Build/Products/Release-iphoneos/App.app Payload/App.app
-          zip -qr Wavely-v6.0-unsigned.ipa Payload
+          zip -r Wavely-v6.1-AutoUpdate.ipa Payload
 
-      - name: Upload Wavely v6.0 IPA
+      - name: Upload Wavely v6.1 Auto-Update IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Wavely-v6.0-IPA
-          path: Wavely-v6.0-unsigned.ipa
+          name: Wavely-v6.1-AutoUpdate-IPA
+          path: Wavely-v6.1-AutoUpdate.ipa
