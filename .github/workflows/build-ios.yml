@@ -1,11 +1,11 @@
-name: Build Wavely v5.9 Android APK
+name: Build Wavely v5.9 iOS IPA
 
 on:
   workflow_dispatch:
 
 jobs:
-  build-android:
-    runs-on: ubuntu-latest
+  build-ios:
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -15,12 +15,6 @@ jobs:
         with:
           node-version: 20
 
-      - name: Setup Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
       - name: Prepare web assets
         run: |
           rm -rf www
@@ -28,108 +22,100 @@ jobs:
           cp index.html manifest.json firebase-messaging-sw.js www/
           cp -r css js assets www/
 
-      - name: Initialize Capacitor Android project with Notifications
+      - name: Initialize Capacitor iOS project with Notifications
         run: |
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/push-notifications@6 @capacitor/local-notifications@6
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6 @capacitor/push-notifications@6 @capacitor/local-notifications@6
           cat > capacitor.config.json << 'EOF'
           {
             "appId": "com.wavely.chat",
             "appName": "Wavely",
             "webDir": "www",
             "bundledWebRuntime": false,
-            "server": {
-              "androidScheme": "https"
-            },
-            "android": {
-              "allowMixedContent": true,
-              "backgroundColor": "#070b14"
+            "ios": {
+              "contentInset": "never",
+              "backgroundColor": "#070b14",
+              "allowsLinkPreview": false
             },
             "plugins": {
               "PushNotifications": {
                 "presentationOptions": ["badge", "sound", "alert"]
               },
               "LocalNotifications": {
-                "smallIcon": "ic_launcher",
-                "iconColor": "#00E5A8",
                 "sound": "default"
               }
             }
           }
           EOF
-          npx cap add android
-          npx cap sync android
+          npx cap add ios
+          npx cap sync ios
 
-      - name: Copy google-services.json if present in repo
-        run: |
-          if [ -f "google-services.json" ]; then
-            cp google-services.json android/app/google-services.json
-            echo "google-services.json found and copied."
-          else
-            echo "No google-services.json in repo root — continuing without FCM native config."
-          fi
-
-      - name: Add Notifications, Background, WakeLock, Camera & Mic permissions
+      - name: Configure Info.plist permissions, UIBackgroundModes & full-screen
         run: |
           python3 - << 'EOF'
+          import plistlib
           from pathlib import Path
 
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          txt = manifest.read_text(encoding="utf-8")
+          plist_path = Path("ios/App/App/Info.plist")
+          with plist_path.open("rb") as f:
+              data = plistlib.load(f)
 
-          perms = [
-              '<uses-permission android:name="android.permission.INTERNET" />',
-              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
-              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
-              '<uses-permission android:name="android.permission.VIBRATE" />',
-              '<uses-permission android:name="android.permission.WAKE_LOCK" />',
-              '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
-              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
-              '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
-              '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
-              '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
-              '<uses-permission android:name="android.permission.CAMERA" />',
-              '<uses-permission android:name="android.permission.RECORD_AUDIO" />',
-              '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />',
+          data["NSCameraUsageDescription"] = "Wavely needs camera access for video calls and media."
+          data["NSMicrophoneUsageDescription"] = "Wavely needs microphone access for voice calls, voice messages, and Wavely AI Live Talk."
+          data["NSPhotoLibraryUsageDescription"] = "Wavely needs photo library access to share photos and videos."
+          data["NSPhotoLibraryAddUsageDescription"] = "Wavely needs permission to save photos and videos."
+          data["UIViewControllerBasedStatusBarAppearance"] = False
+          data["UIBackgroundModes"] = [
+              "remote-notification",
+              "fetch",
+              "audio",
+              "voip"
           ]
-          missing = [p for p in perms if p not in txt]
-          if missing:
-              txt = txt.replace("<application", "\n    ".join(missing) + "\n\n    <application", 1)
 
-          meta_tags = [
-              '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="wavely_high_priority" />',
-              '<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@mipmap/ic_launcher" />',
-              '<meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/colorAccent" />',
-          ]
-          missing_meta = [m for m in meta_tags if m not in txt]
-          if missing_meta:
-              txt = txt.replace("</application>", "\n        ".join(missing_meta) + "\n    </application>", 1)
-
-          manifest.write_text(txt, encoding="utf-8")
-          print("AndroidManifest.xml updated with full background & notification permissions.")
+          with plist_path.open("wb") as f:
+              plistlib.dump(data, f)
+          print("Info.plist updated with UIBackgroundModes & permissions.")
           EOF
 
-      - name: Set Wavely launcher icon
+      - name: Set Wavely iOS app icon (1024x1024)
         run: |
-          for d in android/app/src/main/res/mipmap-*; do
-            if [ -d "$d" ]; then
-              cp assets/icon-192.png "$d/ic_launcher.png"
-              cp assets/icon-192.png "$d/ic_launcher_round.png"
-              cp assets/icon-192.png "$d/ic_launcher_foreground.png"
-            fi
-          done
+          ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          mkdir -p "$ICON_DIR"
+          sips -z 1024 1024 assets/icon-512.png --out "$ICON_DIR/AppIcon-512@2x.png"
+          cat > "$ICON_DIR/Contents.json" << 'EOF'
+          {
+            "images": [
+              {
+                "filename": "AppIcon-512@2x.png",
+                "idiom": "universal",
+                "platform": "ios",
+                "size": "1024x1024"
+              }
+            ],
+            "info": {
+              "author": "xcode",
+              "version": 1
+            }
+          }
+          EOF
 
-      - name: Build Debug APK
-        working-directory: android
+      - name: Build unsigned iOS app
+        working-directory: ios/App
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          if [ -d "App.xcworkspace" ]; then
+            xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
+          else
+            xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
+          fi
 
-      - name: Rename and upload APK artifact
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Wavely-v5.9.apk
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -r ios/App/build/Build/Products/Release-iphoneos/App.app Payload/App.app
+          zip -qr Wavely-v5.9-unsigned.ipa Payload
 
-      - name: Upload Wavely APK
+      - name: Upload Wavely IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Wavely-v5.9-APK
-          path: Wavely-v5.9.apk
+          name: Wavely-v5.9-IPA
+          path: Wavely-v5.9-unsigned.ipa
