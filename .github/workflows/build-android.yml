@@ -91,7 +91,6 @@ jobs:
                   if (t?.value) syncTokenToFirebase(t.value);
                 });
                 Push.addListener("pushNotificationReceived", (notif) => {
-                  // Foreground native notification fallback
                   if (Local && notif?.title) {
                     Local.schedule({
                       notifications: [{
@@ -210,7 +209,7 @@ jobs:
 
       - name: Set Wavely launcher icon
         run: |
-          for d in android/app/src/main/res/mipmap-*; do
+          for d in android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
             if [ -d "$d" ]; then
               cp assets/icon-192.png "$d/ic_launcher.png"
               cp assets/icon-192.png "$d/ic_launcher_round.png"
