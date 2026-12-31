@@ -20,8 +20,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=5.5" />
-  <link rel="stylesheet" href="./css/nextlevel.css?v=5.5" />
+  <link rel="stylesheet" href="./css/style.css?v=5.6" />
+  <link rel="stylesheet" href="./css/nextlevel.css?v=5.6" />
 </head>
 <body class="wavely-splashing">
   <!-- Smooth Cursor Glow (Desktop) -->
@@ -727,7 +727,7 @@
             <div class="wset-search-results hidden" id="settings-search-results"></div>
           </div>
 
-          <h2 class="wset-title">Settings <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v5.3</span></h2>
+          <h2 class="wset-title">Settings <span style="font-size:0.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(0,224,168,0.16);color:#00f0b4;vertical-align:middle;margin-left:6px;">v5.6</span></h2>
 
           <!-- Compact WhatsApp-Style Profile Card (Tap to Open Edit Profile Screen) -->
           <button type="button" class="wset-profile-card" id="settings-profile-card">
@@ -789,13 +789,14 @@
               <span>Phone Contacts Access</span>
               <span class="tg-item-right" id="tg-set-contacts-status">Manage <i class="fa-solid fa-chevron-right"></i></span>
             </button>
-            <div class="tg-settings-item" id="wset-storage-row" style="cursor:default;">
+            <button type="button" class="tg-settings-item" id="wset-storage-row">
               <span class="tg-icon-sq" style="background:#f97316;"><i class="fa-solid fa-database"></i></span>
-              <div style="flex:1;">
+              <div style="flex:1;text-align:left;">
                 <div>Data and Storage</div>
-                <div class="muted" style="font-size:0.74rem;">Videos up to 1 GB (Trim supported) &bull; Documents unlimited</div>
+                <div class="muted" style="font-size:0.74rem;">Low Data Mode &bull; Media &amp; Call Optimization</div>
               </div>
-            </div>
+              <span class="tg-item-right" id="wset-low-data-badge">Standard <i class="fa-solid fa-chevron-right"></i></span>
+            </button>
           </div>
 
           <!-- Group 3: Quick Privacy, Notifications, Theme & Account Danger Zone -->
@@ -937,6 +938,7 @@
       <button type="button" class="ios-action-item" id="cp-pin"><span>Pin Chat</span><i class="fa-solid fa-thumbtack"></i></button>
       <button type="button" class="ios-action-item" id="cp-unread"><span>Mark as Unread</span><i class="fa-regular fa-comment-dots"></i></button>
       <button type="button" class="ios-action-item" id="cp-archive"><span>Archive</span><i class="fa-solid fa-box-archive"></i></button>
+      <button type="button" class="ios-action-item hidden" id="cp-hide-secret"><span>Hide to Secret Chats</span><i class="fa-solid fa-user-secret"></i></button>
       <button type="button" class="ios-action-item" id="cp-mute"><span>Mute</span><i class="fa-solid fa-bell-slash"></i></button>
       <button type="button" class="ios-action-item" id="cp-disappear"><span>Disappearing Messages</span><i class="fa-regular fa-clock"></i></button>
       <button type="button" class="ios-action-item" id="cp-clear"><span>Clear Chat</span><i class="fa-solid fa-broom"></i></button>
@@ -1364,14 +1366,14 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=5.5"></script>
-  <script src="./js/theme-config.js?v=5.5"></script>
-  <script src="./js/image-cropper.js?v=5.5"></script>
-  <script src="./js/fx-engine.js?v=5.5"></script>
-  <script src="./js/chat-engine.js?v=5.5"></script>
+  <script src="./js/firebase-config.js?v=5.6"></script>
+  <script src="./js/theme-config.js?v=5.6"></script>
+  <script src="./js/image-cropper.js?v=5.6"></script>
+  <script src="./js/fx-engine.js?v=5.6"></script>
+  <script src="./js/chat-engine.js?v=5.6"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
-  <script src="./js/app.js?v=5.5"></script>
-  <script src="./js/lumina-ai.js?v=5.5"></script>
+  <script src="./js/app.js?v=5.6"></script>
+  <script src="./js/lumina-ai.js?v=5.6"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -1646,6 +1648,12 @@
         <input type="text" id="nl-priv-never-bio" placeholder="Never share with (@usernames / UIDs)" style="margin-top:6px;font-size:0.8rem;" />
       </div>
       <button type="button" class="btn-primary full-width" id="nl-save-privacy-btn" style="margin-bottom:14px;">Save Privacy Settings</button>
+      <div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:12px;margin-bottom:14px;">
+        <button type="button" class="btn-glass full-width" id="nl-open-secret-setup-btn" style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;">
+          <span style="display:flex;align-items:center;gap:10px;font-weight:700;"><i class="fa-solid fa-user-secret" style="color:var(--accent);"></i> Secret Chats PIN &amp; Recovery</span>
+          <i class="fa-solid fa-chevron-right" style="opacity:0.65;"></i>
+        </button>
+      </div>
       <div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:12px;">
         <h4 style="margin:0 0 8px;">Blocked Users</h4>
         <div id="nl-blocked-users-list"></div>
@@ -1744,9 +1752,9 @@
     </div>
   </div>
 
-  <script src="./js/webrtc-calls.js?v=5.5"></script>
-  <script src="./js/media-cache-idb.js?v=5.5"></script>
-  <script src="./js/chat-nextlevel.js?v=5.5"></script>
+  <script src="./js/webrtc-calls.js?v=5.6"></script>
+  <script src="./js/media-cache-idb.js?v=5.6"></script>
+  <script src="./js/chat-nextlevel.js?v=5.6"></script>
 
   <!-- Account Switched Confirmation Modal -->
   <div id="wavely-account-switched-modal" class="modal-backdrop hidden" style="z-index:260;">
@@ -2179,5 +2187,136 @@
       <p class="muted" style="margin:0;font-size:0.8rem;">Loading your chats securely...</p>
     </div>
   </div>
+
+  <!-- DATA & STORAGE (LOW DATA MODE) MODAL -->
+  <div id="wavely-storage-modal" class="modal-backdrop hidden" style="z-index:1510;">
+    <div class="glass-card modal-card" style="max-width:440px;width:94%;">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-database" style="color:#f97316;"></i> Data &amp; Storage</h3>
+        <button type="button" class="icon-btn" id="close-wavely-storage-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="setting-row" style="padding:12px 0;">
+        <div>
+          <strong>Low Data Mode</strong>
+          <p style="margin:3px 0 0;font-size:0.78rem;opacity:0.78;">Stops auto-downloading media in chats and optimizes Voice/Video calls to use much less mobile data while preserving clear quality.</p>
+        </div>
+        <input type="checkbox" id="toggle-low-data-mode" style="width:20px;height:20px;accent-color:var(--accent);cursor:pointer;flex-shrink:0;" />
+      </div>
+      <div style="margin-top:10px;padding:12px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.09);font-size:0.8rem;line-height:1.5;color:rgba(226,232,240,0.8);">
+        <div><i class="fa-solid fa-circle-check" style="color:var(--accent);margin-right:6px;"></i> <strong>Auto-Download:</strong> <span id="storage-autodl-status">On (Standard)</span></div>
+        <div style="margin-top:5px;"><i class="fa-solid fa-phone-volume" style="color:var(--accent);margin-right:6px;"></i> <strong>Call Data Usage:</strong> <span id="storage-calldata-status">Standard HD</span></div>
+        <div style="margin-top:5px;"><i class="fa-solid fa-film" style="color:var(--accent);margin-right:6px;"></i> Videos up to 1 GB (Trim supported) &bull; Documents unlimited</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECRET CHATS PIN SETUP & RECOVERY MODAL (Opened ONLY inside Privacy & Security) -->
+  <div id="wavely-secret-setup-modal" class="modal-backdrop hidden" style="z-index:1520;">
+    <div class="glass-card modal-card" style="max-width:450px;width:94%;max-height:90vh;overflow-y:auto;">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-user-secret" style="color:var(--accent);"></i> Secret Chats Vault</h3>
+        <button type="button" class="icon-btn" id="close-secret-setup-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="wavely-stk-subtabs" style="margin-bottom:14px;">
+        <button type="button" class="wavely-stk-subtab active" id="secret-tab-setup">Setup / Change PIN</button>
+        <button type="button" class="wavely-stk-subtab" id="secret-tab-recovery">Forgot PIN (Recovery)</button>
+      </div>
+
+      <!-- Setup Panel -->
+      <div id="secret-panel-setup">
+        <p class="muted" style="font-size:0.8rem;margin:0 0 12px;line-height:1.45;">
+          Set a <strong>4 to 7 digit PIN</strong> and verify a recovery email. To open Secret Chats invisibly, simply type your PIN inside <strong>Saved Messages</strong> — the message disappears instantly!
+        </p>
+        <div id="secret-status-banner" class="hidden" style="padding:9px 12px;border-radius:12px;background:rgba(0,229,168,0.14);border:1px solid rgba(0,229,168,0.35);font-size:0.8rem;margin-bottom:12px;"></div>
+        <div class="input-group">
+          <label>Secret PIN (4 to 7 digits)</label>
+          <input type="password" inputmode="numeric" pattern="[0-9]*" id="secret-pin-1" maxlength="7" placeholder="Enter 4–7 digit PIN" autocomplete="off" />
+        </div>
+        <div class="input-group">
+          <label>Confirm Secret PIN</label>
+          <input type="password" inputmode="numeric" pattern="[0-9]*" id="secret-pin-2" maxlength="7" placeholder="Re-enter PIN to confirm" autocomplete="off" />
+        </div>
+        <div class="input-group">
+          <label>Recovery Email (Verification Required)</label>
+          <div style="display:flex;gap:8px;">
+            <input type="email" id="secret-recovery-email" placeholder="your.recovery@gmail.com" style="flex:1;" autocomplete="off" />
+            <button type="button" class="btn-glass" id="secret-send-verify-btn" style="white-space:nowrap;padding:0 12px;">Send Code</button>
+          </div>
+        </div>
+        <div class="input-group hidden" id="secret-verify-code-wrap">
+          <label>6-Digit Verification Code</label>
+          <div style="display:flex;gap:8px;">
+            <input type="text" inputmode="numeric" id="secret-verify-code" maxlength="6" placeholder="Enter 6-digit code" style="flex:1;" autocomplete="off" />
+            <button type="button" class="btn-primary" id="secret-confirm-verify-btn" style="white-space:nowrap;padding:0 14px;">Verify</button>
+          </div>
+        </div>
+        <div id="secret-email-verified-badge" class="hidden" style="font-size:0.8rem;color:#4ade80;font-weight:700;margin-bottom:10px;">
+          <i class="fa-solid fa-circle-check"></i> Recovery email verified! You can now save your Secret PIN.
+        </div>
+        <button type="button" class="btn-primary full-width" id="secret-save-pin-btn" disabled>
+          <i class="fa-solid fa-lock"></i> Save Secret PIN
+        </button>
+      </div>
+
+      <!-- Recovery Panel -->
+      <div id="secret-panel-recovery" class="hidden">
+        <p class="muted" style="font-size:0.8rem;margin:0 0 12px;line-height:1.45;">
+          Forgot your Secret Chats PIN? Enter your verified recovery email to receive a 6-digit code and set a brand-new PIN.
+        </p>
+        <div class="input-group">
+          <label>Verified Recovery Email</label>
+          <div style="display:flex;gap:8px;">
+            <input type="email" id="secret-rec-email-input" placeholder="Enter recovery email" style="flex:1;" autocomplete="off" />
+            <button type="button" class="btn-glass" id="secret-rec-send-btn" style="white-space:nowrap;padding:0 12px;">Send Code</button>
+          </div>
+        </div>
+        <div class="input-group hidden" id="secret-rec-code-wrap">
+          <label>6-Digit Recovery Code</label>
+          <div style="display:flex;gap:8px;">
+            <input type="text" inputmode="numeric" id="secret-rec-code-input" maxlength="6" placeholder="6-digit code" style="flex:1;" autocomplete="off" />
+            <button type="button" class="btn-primary" id="secret-rec-verify-btn" style="white-space:nowrap;padding:0 14px;">Verify</button>
+          </div>
+        </div>
+        <div class="hidden" id="secret-rec-newpin-wrap">
+          <div class="input-group">
+            <label>New Secret PIN (4 to 7 digits)</label>
+            <input type="password" inputmode="numeric" id="secret-rec-newpin-1" maxlength="7" placeholder="Enter new 4–7 digit PIN" autocomplete="off" />
+          </div>
+          <div class="input-group">
+            <label>Confirm New PIN</label>
+            <input type="password" inputmode="numeric" id="secret-rec-newpin-2" maxlength="7" placeholder="Re-enter new PIN" autocomplete="off" />
+          </div>
+          <button type="button" class="btn-primary full-width" id="secret-rec-save-btn">
+            <i class="fa-solid fa-key"></i> Replace PIN &amp; Save
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULL-SCREEN SECRET CHATS VIEW (NOT A POPUP — FULL SCREEN STEALTH VAULT!) -->
+  <div id="wavely-secret-chats-screen" class="wavely-secret-fullscreen hidden">
+    <!-- Loading Splash -->
+    <div id="wavely-secret-splash" class="wavely-secret-splash">
+      <div class="wavely-secret-orb">
+        <img src="./assets/wavely-logo.png" alt="Wavely Secrets" />
+      </div>
+      <div class="wavely-secret-splash-title">Loading Your Wavely secrets</div>
+      <div class="wavely-secret-dots"><span></span><span></span><span></span></div>
+    </div>
+    <!-- Main Secret Chats List -->
+    <div id="wavely-secret-main" class="wavely-secret-main hidden">
+      <header class="wavely-secret-header">
+        <button type="button" class="icon-btn" id="wavely-secret-exit-btn" title="Lock & Exit"><i class="fa-solid fa-chevron-left"></i></button>
+        <div class="wavely-secret-title-wrap">
+          <i class="fa-solid fa-shield-halved" style="color:var(--accent);"></i>
+          <span>Secret Chats</span>
+        </div>
+        <button type="button" class="btn-glass" id="wavely-secret-lock-btn" style="padding:6px 12px;font-size:0.78rem;"><i class="fa-solid fa-lock"></i> Lock</button>
+      </header>
+      <div id="wavely-secret-list" class="wavely-secret-list"></div>
+    </div>
+  </div>
+
 </body>
 </html>

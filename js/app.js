@@ -4266,3 +4266,356 @@ document.addEventListener("click", (e) => {
     bindProfilePhotoResets();
   }
 })();
+
+// ============================================================
+// WAVELY v5.6 — LOW DATA MODE & SECRET CHATS VAULT (PIN + EMAIL OTP + RECOVERY)
+// ============================================================
+(function () {
+  const LOW_DATA_KEY = "wavely_low_data_mode_v56";
+  const SECRET_VAULT_KEY = "wavely_secret_vault_v56";
+
+  function isLowDataMode() {
+    try { return localStorage.getItem(LOW_DATA_KEY) === "1"; } catch (_) { return false; }
+  }
+  window.WavelyIsLowDataMode = isLowDataMode;
+
+  function applyLowDataModeUI(enabled) {
+    document.body.classList.toggle("wavely-low-data-mode", !!enabled);
+    const chk = document.getElementById("toggle-low-data-mode");
+    if (chk) chk.checked = !!enabled;
+    const badge = document.getElementById("wset-low-data-badge");
+    if (badge) badge.innerHTML = (enabled ? "Low Data ON" : "Standard") + ' <i class="fa-solid fa-chevron-right"></i>';
+    const ad = document.getElementById("storage-autodl-status");
+    if (ad) ad.textContent = enabled ? "Off (Tap to download media)" : "On (Standard)";
+    const cd = document.getElementById("storage-calldata-status");
+    if (cd) cd.textContent = enabled ? "Low Data Optimized (Crisp Quality)" : "Standard HD";
+    try { localStorage.setItem(LOW_DATA_KEY, enabled ? "1" : "0"); } catch (_) {}
+  }
+
+  async function sha256Hex(str) {
+    const data = new TextEncoder().encode(String(str));
+    const buf = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function getVaultStorageKey() {
+    const uid = window.LuminaFirebase?.profile?.uid || "guest";
+    return `${SECRET_VAULT_KEY}_${uid}`;
+  }
+
+  function readLocalVault() {
+    try { return JSON.parse(localStorage.getItem(getVaultStorageKey()) || "null"); } catch (_) { return null; }
+  }
+
+  function writeLocalVault(v) {
+    try { localStorage.setItem(getVaultStorageKey(), JSON.stringify(v)); } catch (_) {}
+  }
+
+  async function syncVaultFromFirebase() {
+    const uid = window.LuminaFirebase?.profile?.uid;
+    if (!uid || !window.LuminaFirebase?.db) return readLocalVault();
+    try {
+      const snap = await window.LuminaFirebase.db.ref(`users/${uid}/secretVault`).once("value");
+      const val = snap.val();
+      if (val && val.pinHash) {
+        writeLocalVault(val);
+        return val;
+      }
+    } catch (_) {}
+    return readLocalVault();
+  }
+
+  window.WavelyHasSecretPin = function () {
+    const v = readLocalVault();
+    return !!(v && v.pinHash);
+  };
+
+  window.WavelyVerifySecretPin = async function (candidatePin) {
+    const clean = String(candidatePin || "").trim();
+    if (!/^\d{4,7}$/.test(clean)) return false;
+    let v = readLocalVault();
+    if (!v || !v.pinHash) v = await syncVaultFromFirebase();
+    if (!v || !v.pinHash) return false;
+    const h = await sha256Hex(`wavely_secret_v56:${clean}`);
+    return h === v.pinHash;
+  };
+
+  function getApiBase() {
+    return (window.LuminaApp?.getIntegrations?.()?.backendUrl || "https://luminachatnew.onrender.com").replace(/\/+$/, "");
+  }
+
+  function initV56Controls() {
+    // 1. Low Data Mode Modal
+    applyLowDataModeUI(isLowDataMode());
+    document.getElementById("wset-storage-row")?.addEventListener("click", () => {
+      applyLowDataModeUI(isLowDataMode());
+      document.getElementById("wavely-storage-modal")?.classList.remove("hidden");
+    });
+    document.getElementById("close-wavely-storage-modal")?.addEventListener("click", () => {
+      document.getElementById("wavely-storage-modal")?.classList.add("hidden");
+    });
+    document.getElementById("toggle-low-data-mode")?.addEventListener("change", (e) => {
+      const on = !!e.target.checked;
+      applyLowDataModeUI(on);
+      window.LuminaToast?.(on ? "Low Data Mode enabled! Auto-download paused & call data optimized." : "Low Data Mode turned off.");
+    });
+
+    // 2. Secret Chats PIN Setup & Recovery Modal (ONLY inside Privacy & Security!)
+    let setupEmailVerified = false;
+    let verifiedRecoveryEmail = "";
+    let recCodeVerified = false;
+    let recEmailConfirmed = "";
+
+    const refreshSavePinState = () => {
+      const btn = document.getElementById("secret-save-pin-btn");
+      if (btn) btn.disabled = !setupEmailVerified;
+    };
+
+    document.getElementById("nl-open-secret-setup-btn")?.addEventListener("click", async () => {
+      document.getElementById("nl-privacy-modal")?.classList.add("hidden");
+      const v = await syncVaultFromFirebase();
+      const banner = document.getElementById("secret-status-banner");
+      if (banner) {
+        if (v && v.pinHash) {
+          banner.innerHTML = `<i class="fa-solid fa-shield-halved" style="color:var(--accent);"></i> Secret Chats PIN is active &bull; Recovery: <strong>${v.recoveryEmail || "Verified"}</strong>`;
+          banner.classList.remove("hidden");
+        } else {
+          banner.classList.add("hidden");
+        }
+      }
+      setupEmailVerified = !!(v && v.recoveryEmailVerified && v.recoveryEmail);
+      verifiedRecoveryEmail = v?.recoveryEmail || "";
+      const emailIn = document.getElementById("secret-recovery-email");
+      if (emailIn && verifiedRecoveryEmail) emailIn.value = verifiedRecoveryEmail;
+      document.getElementById("secret-email-verified-badge")?.classList.toggle("hidden", !setupEmailVerified);
+      document.getElementById("secret-verify-code-wrap")?.classList.add("hidden");
+      if (document.getElementById("secret-pin-1")) document.getElementById("secret-pin-1").value = "";
+      if (document.getElementById("secret-pin-2")) document.getElementById("secret-pin-2").value = "";
+      refreshSavePinState();
+      document.getElementById("wavely-secret-setup-modal")?.classList.remove("hidden");
+    });
+
+    document.getElementById("close-secret-setup-modal")?.addEventListener("click", () => {
+      document.getElementById("wavely-secret-setup-modal")?.classList.add("hidden");
+    });
+
+    // Sub-tabs: Setup vs Recovery
+    document.getElementById("secret-tab-setup")?.addEventListener("click", () => {
+      document.getElementById("secret-tab-setup")?.classList.add("active");
+      document.getElementById("secret-tab-recovery")?.classList.remove("active");
+      document.getElementById("secret-panel-setup")?.classList.remove("hidden");
+      document.getElementById("secret-panel-recovery")?.classList.add("hidden");
+    });
+    document.getElementById("secret-tab-recovery")?.addEventListener("click", () => {
+      document.getElementById("secret-tab-recovery")?.classList.add("active");
+      document.getElementById("secret-tab-setup")?.classList.remove("active");
+      document.getElementById("secret-panel-recovery")?.classList.remove("hidden");
+      document.getElementById("secret-panel-setup")?.classList.add("hidden");
+    });
+
+    document.getElementById("secret-recovery-email")?.addEventListener("input", (e) => {
+      const val = String(e.target.value || "").trim().toLowerCase();
+      if (val !== verifiedRecoveryEmail) {
+        setupEmailVerified = false;
+        document.getElementById("secret-email-verified-badge")?.classList.add("hidden");
+        refreshSavePinState();
+      }
+    });
+
+    // Send 6-digit verification code to Recovery Email (Setup)
+    document.getElementById("secret-send-verify-btn")?.addEventListener("click", async () => {
+      const email = String(document.getElementById("secret-recovery-email")?.value || "").trim().toLowerCase();
+      if (!email || !email.includes("@")) {
+        window.LuminaToast?.("Please enter a valid recovery email address.");
+        return;
+      }
+      const btn = document.getElementById("secret-send-verify-btn");
+      if (btn) { btn.disabled = true; btn.textContent = "Sending..."; }
+      try {
+        const resp = await fetch(`${getApiBase()}/api/auth/send-otp`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email,
+            name: window.LuminaFirebase?.profile?.name || "Wavely User",
+            purpose: "secret_setup",
+            uid: window.LuminaFirebase?.profile?.uid || "",
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "Could not send code");
+        document.getElementById("secret-verify-code-wrap")?.classList.remove("hidden");
+        window.LuminaToast?.("Verification code sent to your recovery email!");
+      } catch (err) {
+        window.LuminaToast?.(`Failed to send code: ${err?.message || "Please retry"}`);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Send Code"; }
+      }
+    });
+
+    // Confirm 6-digit verification code (Setup)
+    document.getElementById("secret-confirm-verify-btn")?.addEventListener("click", async () => {
+      const email = String(document.getElementById("secret-recovery-email")?.value || "").trim().toLowerCase();
+      const code = String(document.getElementById("secret-verify-code")?.value || "").trim();
+      if (!code || code.length < 6) {
+        window.LuminaToast?.("Enter the 6-digit code sent to your email.");
+        return;
+      }
+      const btn = document.getElementById("secret-confirm-verify-btn");
+      if (btn) { btn.disabled = true; btn.textContent = "Checking..."; }
+      try {
+        const resp = await fetch(`${getApiBase()}/api/auth/verify-otp`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, code, uid: window.LuminaFirebase?.profile?.uid || "" }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "Invalid verification code");
+        setupEmailVerified = true;
+        verifiedRecoveryEmail = email;
+        document.getElementById("secret-verify-code-wrap")?.classList.add("hidden");
+        document.getElementById("secret-email-verified-badge")?.classList.remove("hidden");
+        refreshSavePinState();
+        window.LuminaToast?.("Recovery email verified! Now save your Secret PIN.");
+      } catch (err) {
+        window.LuminaToast?.(err?.message || "Invalid or expired code.");
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Verify"; }
+      }
+    });
+
+    // Save Secret PIN (4 to 7 digits, confirmed twice, ONLY after recovery email verified!)
+    document.getElementById("secret-save-pin-btn")?.addEventListener("click", async () => {
+      if (!setupEmailVerified || !verifiedRecoveryEmail) {
+        window.LuminaToast?.("Please verify your recovery email first.");
+        return;
+      }
+      const p1 = String(document.getElementById("secret-pin-1")?.value || "").trim();
+      const p2 = String(document.getElementById("secret-pin-2")?.value || "").trim();
+      if (!/^\d{4,7}$/.test(p1)) {
+        window.LuminaToast?.("PIN must be between 4 and 7 digits (numbers only).");
+        return;
+      }
+      if (p1 !== p2) {
+        window.LuminaToast?.("PINs do not match. Please enter the same PIN twice.");
+        return;
+      }
+      const pinHash = await sha256Hex(`wavely_secret_v56:${p1}`);
+      const vaultObj = {
+        pinHash,
+        recoveryEmail: verifiedRecoveryEmail,
+        recoveryEmailVerified: true,
+        updatedAt: Date.now(),
+      };
+      writeLocalVault(vaultObj);
+      const uid = window.LuminaFirebase?.profile?.uid;
+      if (uid && window.LuminaFirebase?.db) {
+        await window.LuminaFirebase.db.ref(`users/${uid}/secretVault`).set(vaultObj).catch(() => {});
+      }
+      document.getElementById("wavely-secret-setup-modal")?.classList.add("hidden");
+      window.LuminaToast?.("Secret Chats PIN saved! Type your PIN in Saved Messages anytime to open Secret Chats.");
+    });
+
+    // Recovery Flow: Send Recovery Code
+    document.getElementById("secret-rec-send-btn")?.addEventListener("click", async () => {
+      const email = String(document.getElementById("secret-rec-email-input")?.value || "").trim().toLowerCase();
+      const v = await syncVaultFromFirebase();
+      if (!v || !v.recoveryEmail) {
+        window.LuminaToast?.("No Secret Chats recovery email is registered yet.");
+        return;
+      }
+      if (email !== String(v.recoveryEmail).trim().toLowerCase()) {
+        window.LuminaToast?.("This email does not match your registered recovery email.");
+        return;
+      }
+      const btn = document.getElementById("secret-rec-send-btn");
+      if (btn) { btn.disabled = true; btn.textContent = "Sending..."; }
+      try {
+        const resp = await fetch(`${getApiBase()}/api/auth/send-otp`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email,
+            name: window.LuminaFirebase?.profile?.name || "Wavely User",
+            purpose: "secret_recovery",
+            uid: window.LuminaFirebase?.profile?.uid || "",
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "Could not send recovery code");
+        document.getElementById("secret-rec-code-wrap")?.classList.remove("hidden");
+        window.LuminaToast?.("Recovery code sent to your email!");
+      } catch (err) {
+        window.LuminaToast?.(err?.message || "Failed to send recovery code.");
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Send Code"; }
+      }
+    });
+
+    // Recovery Flow: Verify Code
+    document.getElementById("secret-rec-verify-btn")?.addEventListener("click", async () => {
+      const email = String(document.getElementById("secret-rec-email-input")?.value || "").trim().toLowerCase();
+      const code = String(document.getElementById("secret-rec-code-input")?.value || "").trim();
+      if (!code || code.length < 6) {
+        window.LuminaToast?.("Enter the 6-digit recovery code.");
+        return;
+      }
+      try {
+        const resp = await fetch(`${getApiBase()}/api/auth/verify-otp`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, code, uid: window.LuminaFirebase?.profile?.uid || "" }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || "Invalid code");
+        recCodeVerified = true;
+        recEmailConfirmed = email;
+        document.getElementById("secret-rec-code-wrap")?.classList.add("hidden");
+        document.getElementById("secret-rec-newpin-wrap")?.classList.remove("hidden");
+        window.LuminaToast?.("Verified! Enter your new Secret PIN below.");
+      } catch (err) {
+        window.LuminaToast?.(err?.message || "Invalid or expired code.");
+      }
+    });
+
+    // Recovery Flow: Replace PIN
+    document.getElementById("secret-rec-save-btn")?.addEventListener("click", async () => {
+      if (!recCodeVerified) return;
+      const p1 = String(document.getElementById("secret-rec-newpin-1")?.value || "").trim();
+      const p2 = String(document.getElementById("secret-rec-newpin-2")?.value || "").trim();
+      if (!/^\d{4,7}$/.test(p1)) {
+        window.LuminaToast?.("New PIN must be 4 to 7 digits.");
+        return;
+      }
+      if (p1 !== p2) {
+        window.LuminaToast?.("PINs do not match.");
+        return;
+      }
+      const pinHash = await sha256Hex(`wavely_secret_v56:${p1}`);
+      const vaultObj = {
+        pinHash,
+        recoveryEmail: recEmailConfirmed,
+        recoveryEmailVerified: true,
+        updatedAt: Date.now(),
+      };
+      writeLocalVault(vaultObj);
+      const uid = window.LuminaFirebase?.profile?.uid;
+      if (uid && window.LuminaFirebase?.db) {
+        await window.LuminaFirebase.db.ref(`users/${uid}/secretVault`).set(vaultObj).catch(() => {});
+      }
+      recCodeVerified = false;
+      document.getElementById("secret-rec-newpin-wrap")?.classList.add("hidden");
+      document.getElementById("wavely-secret-setup-modal")?.classList.add("hidden");
+      window.LuminaToast?.("Your Secret Chats PIN has been replaced!");
+    });
+
+    // Sync vault from Firebase once logged in
+    setTimeout(() => { syncVaultFromFirebase().catch(() => {}); }, 1800);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initV56Controls);
+  } else {
+    initV56Controls();
+  }
+})();

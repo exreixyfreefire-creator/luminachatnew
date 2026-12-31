@@ -261,7 +261,7 @@ Rules:
     }
   }
 
-  async function callAiChat(prompt, mode = "fast", history = [], imageObj = null) {
+  async function callAiChat(prompt, mode = "fast", history = [], imageObj = null, extraBody = null) {
     if (!imageObj && CREATOR_RX.test(prompt)) {
       const isSi = /[\u0D80-\u0DFF]/.test(prompt) || SINGLISH_RX.test(prompt);
       return {
@@ -273,7 +273,7 @@ Rules:
       };
     }
 
-    const payload = { prompt, mode, history: history.slice(-10), uid: getActiveUid() };
+    const payload = { prompt, mode, history: history.slice(-10), uid: getActiveUid(), ...(extraBody || {}) };
     if (imageObj?.base64) {
       payload.imageBase64 = imageObj.base64;
       payload.imageMime = imageObj.mime || "image/jpeg";
@@ -1930,7 +1930,7 @@ Rules:
     { id: "sameera", name: "Sameera", desc: "Sinhala Warm (Boy)", gender: "boy" },
   ];
   let selectedLiveVoice = (() => {
-    try { return localStorage.getItem("wavely_live_voice_v54") || "aria"; } catch (_) { return "aria"; }
+    try { return localStorage.getItem("wavely_live_voice_v54") || "thilini"; } catch (_) { return "aria"; }
   })();
   let liveMediaRecorder = null;
   let liveMediaStream = null;
@@ -2132,6 +2132,8 @@ Rules:
         audioEl.onerror = () => speakLiveFallbackBrowser(clean, finish);
         audioEl.src = audioSrc;
         liveSpeakTimer = setTimeout(finish, 30000);
+        audioEl.volume = 1.0;
+        audioEl.muted = false;
         await audioEl.play();
         return;
       }
@@ -2151,7 +2153,7 @@ Rules:
     try {
       const sess = getActiveSession("fast");
       const hist = sess.messages.slice(-8).map((m) => ({ role: m.role, content: m.content || "" }));
-      const res = await callAiChat(spoken, "fast", hist);
+      const res = await callAiChat(spoken, "fast", hist, null, { liveMode: true, language: liveLang.startsWith("si") ? "si" : "en" });
       if (!liveSessionActive) return;
       const reply = res?.reply || "Sorry, could you say that again?";
       sess.messages.push({ role: "user", content: spoken, ts: Date.now() });
@@ -2253,13 +2255,13 @@ Rules:
             }
             const rms = Math.sqrt(sum / buf.length);
             const now = Date.now();
-            if (rms > 0.028) {
+            if (rms > 0.020) {
               speechDetected = true;
               lastSpeechTs = now;
             }
             const silenceMs = now - lastSpeechTs;
             const totalMs = now - startTs;
-            if ((speechDetected && silenceMs > 1250) || (speechDetected && totalMs > 12000)) {
+            if ((speechDetected && silenceMs > 1100) || (speechDetected && totalMs > 11000)) {
               stopLiveMediaRecorder(false);
               return;
             }
@@ -2282,7 +2284,7 @@ Rules:
   function openLiveVoiceMode() {
     liveSessionActive = true;
     liveMuted = false;
-    liveLang = voiceLang || "en-US";
+    liveLang = "si-LK";
     // Unlock HTMLAudioElement & SpeechSynthesis on user gesture (critical for iOS Safari/PWA)
     try {
       const audioEl = overlayEl?.querySelector("#wai-live-audio");

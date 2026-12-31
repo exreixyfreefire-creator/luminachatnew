@@ -216,6 +216,116 @@ window.LuminaChat = (() => {
 
   let mutedRooms = {};
   let archivedRooms = {};
+  let hiddenRooms = {};
+
+  function getHiddenUserUidsSet() {
+    const set = new Set();
+    Object.keys(hiddenRooms || {}).forEach((rid) => {
+      if (!hiddenRooms[rid]) return;
+      const r = rooms[rid];
+      if (r) {
+        const other = getOtherUserIdInDM(r);
+        if (other) set.add(other);
+      } else if (String(rid).startsWith("dm_")) {
+        const meUid = window.LuminaFirebase?.profile?.uid || "";
+        const parts = String(rid).slice(3).split("_");
+        parts.forEach((p) => { if (p && p !== meUid && p !== "self") set.add(p); });
+      }
+    });
+    return set;
+  }
+
+
+  if (!window._wavelyLowDataClickBound) {
+    window._wavelyLowDataClickBound = true;
+    window._wavelyManualMediaLoaded = window._wavelyManualMediaLoaded || {};
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-ld-load-msg]");
+      if (!btn) return;
+      const mid = btn.dataset.ldLoadMsg;
+      const url = btn.dataset.ldUrl;
+      if (!mid || !url) return;
+      window._wavelyManualMediaLoaded[mid] = true;
+      const wrap = document.createElement("div");
+      wrap.className = "wavely-media-card";
+      wrap.dataset.openPhotoMsg = mid;
+      wrap.innerHTML = `<img src="${url}" class="clickable-zoom" alt="Photo" />`;
+      btn.replaceWith(wrap);
+    });
+  }
+
+  function saveHiddenRoomsState() {
+    try { localStorage.setItem(lsKey("wavely_hidden_rooms_v56"), JSON.stringify(hiddenRooms)); } catch (_) {}
+    const uid = window.LuminaFirebase?.profile?.uid;
+    if (uid && window.LuminaFirebase?.db) {
+      window.LuminaFirebase.db.ref(`users/${uid}/hiddenRooms`).set(hiddenRooms).catch(() => {});
+    }
+  }
+
+  function renderSecretChatsList() {
+    const listEl = document.getElementById("wavely-secret-list");
+    if (!listEl) return;
+    const secretItems = Object.values(rooms || {}).filter((r) => r && r.id && !deletedRooms[r.id] && !!hiddenRooms[r.id]);
+    if (!secretItems.length) {
+      listEl.innerHTML = `<div style="text-align:center;padding:48px 20px;color:rgba(203,213,225,0.72);font-size:0.88rem;line-height:1.6;">
+        <i class="fa-solid fa-user-secret" style="font-size:2rem;color:var(--accent);margin-bottom:10px;display:block;"></i>
+        No Secret Chats yet.<br/>Long-press any chat in Messages and tap <strong>Hide to Secret Chats</strong> to move it here invisibly.
+      </div>`;
+      return;
+    }
+    listEl.innerHTML = secretItems.map((r) => {
+      const disp = getRoomDisplayInfo(r);
+      const unread = getUnreadCount(r.id);
+      const preview = r.lastMessage || "Tap to open secret chat";
+      return `
+        <div class="wavely-secret-row" data-secret-open-room="${escapeHtml(r.id)}">
+          <img src="${escapeHtml(disp?.dp || "./assets/wavely-logo.png")}" alt="" />
+          <div class="wavely-secret-row-meta">
+            <div class="wavely-secret-row-name">${escapeHtml(disp?.name || "Secret Chat")}</div>
+            <div class="wavely-secret-row-sub">${escapeHtml(preview)}</div>
+          </div>
+          ${unread > 0 ? `<span class="wavely-arch-badge">${unread}</span>` : ""}
+          <button type="button" class="btn-glass" data-secret-unhide-room="${escapeHtml(r.id)}" style="padding:6px 10px;font-size:0.74rem;white-space:nowrap;">Unhide</button>
+        </div>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll("[data-secret-open-room]").forEach((row) => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("[data-secret-unhide-room]")) return;
+        const rid = row.dataset.secretOpenRoom;
+        document.getElementById("wavely-secret-chats-screen")?.classList.add("hidden");
+        openRoom(rid);
+      });
+    });
+    listEl.querySelectorAll("[data-secret-unhide-room]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const rid = btn.dataset.secretUnhideRoom;
+        delete hiddenRooms[rid];
+        saveHiddenRoomsState();
+        renderSecretChatsList();
+        renderChatList();
+        renderStatusFeed();
+        window.LuminaToast?.("Chat moved back to Messages!");
+      });
+    });
+  }
+
+  function openFullScreenSecretChats() {
+    const scr = document.getElementById("wavely-secret-chats-screen");
+    const splash = document.getElementById("wavely-secret-splash");
+    const main = document.getElementById("wavely-secret-main");
+    if (!scr || !splash || !main) return;
+    scr.classList.remove("hidden");
+    splash.classList.remove("hidden");
+    main.classList.add("hidden");
+    setTimeout(() => {
+      renderSecretChatsList();
+      splash.classList.add("hidden");
+      main.classList.remove("hidden");
+    }, 1700);
+  }
   let pinnedRooms = [];
   let myContacts = {};
   let activeNewChatTab = "my";
@@ -246,6 +356,9 @@ window.LuminaChat = (() => {
     };
     mutedRooms = readJson("lumina_muted_rooms", "{}");
     archivedRooms = readJson("lumina_archived_rooms", "{}");
+    hiddenRooms = readJson("wavely_hidden_rooms_v56", "{}");
+    const _hUid = window.LuminaFirebase?.profile?.uid;
+    if (_hUid && window.LuminaFirebase?.db) { window.LuminaFirebase.db.ref(`users/${_hUid}/hiddenRooms`).once("value").then((s) => { if (s.val()) { hiddenRooms = s.val(); try { localStorage.setItem(lsKey("wavely_hidden_rooms_v56"), JSON.stringify(hiddenRooms)); } catch(_){} renderChatList(); renderStatusFeed(); } }).catch(() => {}); }
     const rawPinned = readJson("lumina_pinned_chats", "[]");
     pinnedRooms = Array.isArray(rawPinned) ? rawPinned.slice(0, MAX_USER_PINNED_CHATS) : [];
     try { myContacts = JSON.parse(localStorage.getItem(lsKey("lumina_my_contacts")) || "{}"); } catch { myContacts = {}; }
@@ -420,6 +533,7 @@ window.LuminaChat = (() => {
     blockedUsers = {};
     deletedRooms = {};
     archivedRooms = {};
+    hiddenRooms = {};
     pinnedRooms = [];
     mutedRooms = {};
     lastReadByRoom = {};
@@ -2389,6 +2503,32 @@ window.LuminaChat = (() => {
       localStorage.setItem(lsKey("lumina_manual_unread"), JSON.stringify(manualUnreadRooms));
       renderChatList();
     });
+    document.getElementById("wavely-secret-exit-btn")?.addEventListener("click", () => {
+      document.getElementById("wavely-secret-chats-screen")?.classList.add("hidden");
+    });
+    document.getElementById("wavely-secret-lock-btn")?.addEventListener("click", () => {
+      document.getElementById("wavely-secret-chats-screen")?.classList.add("hidden");
+      window.LuminaToast?.("Secret Chats locked.");
+    });
+    document.getElementById("cp-hide-secret")?.addEventListener("click", () => {
+      const rId = contextRoomId;
+      closeChatContextPopup();
+      if (!rId) return;
+      if (!window.WavelyHasSecretPin?.()) {
+        window.LuminaToast?.("Set a Secret Chats PIN in Settings › Privacy & Security first.");
+        return;
+      }
+      if (hiddenRooms[rId]) {
+        delete hiddenRooms[rId];
+        window.LuminaToast?.("Chat unhidden.");
+      } else {
+        hiddenRooms[rId] = true;
+        window.LuminaToast?.("Chat hidden to Secret Chats.");
+      }
+      saveHiddenRoomsState();
+      renderChatList();
+      renderStatusFeed();
+    });
     document.getElementById("cp-archive")?.addEventListener("click", () => {
       const rId = contextRoomId;
       closeChatPreviewMenu();
@@ -3458,6 +3598,14 @@ window.LuminaChat = (() => {
     }
     document.querySelector("#cp-unread span").textContent = manualUnreadRooms[roomId] ? "Mark as Read" : "Mark as Unread";
     document.querySelector("#cp-archive span").textContent = archivedRooms[roomId] ? "Unarchive" : "Archive";
+    const hideSecBtn = document.getElementById("cp-hide-secret");
+    if (hideSecBtn) {
+      const isSelfRoom = rooms[roomId]?.type === "self" || String(roomId).endsWith("_self");
+      const showSecOpt = !!(window.WavelyHasSecretPin && window.WavelyHasSecretPin()) && !isSelfRoom;
+      hideSecBtn.classList.toggle("hidden", !showSecOpt);
+      const sp = hideSecBtn.querySelector("span");
+      if (sp) sp.textContent = hiddenRooms[roomId] ? "Unhide from Secret Chats" : "Hide to Secret Chats";
+    }
     document.querySelector("#cp-mute span").textContent = mutedRooms[roomId] ? "Unmute" : "Mute";
     const dMs = room.disappearMs || 0;
     document.querySelector("#cp-disappear span").textContent =
@@ -3638,7 +3786,8 @@ window.LuminaChat = (() => {
     if (!listEl) return;
     const q = (document.getElementById("new-chat-user-search")?.value || "").toLowerCase();
     const myUid = window.LuminaFirebase.profile?.uid;
-    const rawAll = Object.values(usersDirectory).filter((u) => u && u.uid !== myUid && u.uid !== "u_admin");
+    const _hiddenUids = getHiddenUserUidsSet();
+    const rawAll = Object.values(usersDirectory).filter((u) => u && u.uid !== myUid && u.uid !== "u_admin" && !_hiddenUids.has(u.uid));
     const rawMy = rawAll.filter((u) => !!(myContacts && myContacts[u.uid]));
 
     const myCntEl = document.getElementById("nc-my-count");
@@ -3795,7 +3944,7 @@ window.LuminaChat = (() => {
 
   function updateGlobalUnreadBadge() {
     const total = Object.keys(rooms)
-      .filter((id) => !deletedRooms[id] && !archivedRooms[id])
+      .filter((id) => !deletedRooms[id] && !archivedRooms[id] && !hiddenRooms[id])
       .reduce((sum, id) => sum + getUnreadCount(id), 0);
     const badge = document.getElementById("nav-unread-badge");
     if (!badge) return;
@@ -3820,7 +3969,7 @@ window.LuminaChat = (() => {
     const clearBtnEl = document.getElementById("chat-search-clear-btn");
     if (clearBtnEl) clearBtnEl.classList.toggle("hidden", !qRaw);
     const unreadArchivedChatCount = Object.values(rooms || {}).filter((r) =>
-      r && r.id && !deletedRooms[r.id] && !!archivedRooms[r.id] && getUnreadCount(r.id) > 0
+      r && r.id && !deletedRooms[r.id] && !hiddenRooms[r.id] && !!archivedRooms[r.id] && getUnreadCount(r.id) > 0
     ).length;
     const archBadgeEl = document.getElementById("chat-archived-unread-badge");
     if (archBadgeEl) {
@@ -3830,7 +3979,7 @@ window.LuminaChat = (() => {
 
     const items = Object.values(rooms || {}).filter((r) => {
       try {
-        if (!r || !r.id || deletedRooms[r.id]) return false;
+        if (!r || !r.id || deletedRooms[r.id] || hiddenRooms[r.id]) return false;
         const isArch = !!archivedRooms[r.id];
         if (currentFilter === "archived") return isArch;
         if (isArch) return false;
@@ -3875,8 +4024,10 @@ window.LuminaChat = (() => {
     const myUidSearch = window.LuminaFirebase?.profile?.uid || "";
     const existingDmPeerUids = new Set(items.filter((r) => isDmRoom(r, r.id)).map((r) => getOtherUserIdInDM(r)).filter(Boolean));
     const isAtSearch = q.startsWith("@");
+    const _hiddenSearchUids = getHiddenUserUidsSet();
     const peopleSearchHits = (qClean.length >= 2)
       ? Object.values(usersDirectory || {}).filter((u) => {
+          if (u && _hiddenSearchUids.has(u.uid)) return false;
           if (!u || !u.uid || u.uid === myUidSearch || u.uid === "u_admin") return false;
           if (existingDmPeerUids.has(u.uid)) return false;
           const canFindByUname = isUserFindableByUsername(u);
@@ -4684,7 +4835,10 @@ window.LuminaChat = (() => {
         const _isImgAtt = _attType === "image" || _attType.startsWith("image/") || /\.(png|jpe?g|webp|gif|heic|bmp)(\?|$)/i.test(_attName);
         const _isVidAtt = _attType === "video" || _attType.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)(\?|$)/i.test(_attName);
         if (_isImgAtt) {
-          mediaHtml = `<div class="wavely-media-card" data-open-photo-msg="${m.id}"><img src="${m.attachmentUrl}" class="clickable-zoom" loading="lazy" alt="Photo" /></div>`;
+          const _ldSkip = !!(window.WavelyIsLowDataMode && window.WavelyIsLowDataMode() && !window._wavelyManualMediaLoaded?.[m.id]);
+          mediaHtml = _ldSkip
+            ? `<button type="button" class="wavely-lowdata-media-btn" data-ld-load-msg="${m.id}" data-ld-kind="img" data-ld-url="${escapeHtml(m.attachmentUrl)}"><i class="fa-solid fa-cloud-arrow-down" style="color:var(--accent);"></i> Tap to load Photo (Low Data)</button>`
+            : `<div class="wavely-media-card" data-open-photo-msg="${m.id}"><img src="${m.attachmentUrl}" class="clickable-zoom" loading="lazy" alt="Photo" /></div>`;
         } else if (_isVidAtt) {
           const vidSrc = String(m.attachmentUrl || "").startsWith("data:") ? m.attachmentUrl : `${m.attachmentUrl}#t=0.1`;
           mediaHtml = `
@@ -5277,7 +5431,19 @@ window.LuminaChat = (() => {
 
     const mentions = [...String(text).matchAll(/@([a-zA-Z0-9_]+)/g)].map((m) => m[1]);
     const recipientOnline = otherUid ? isUserOnlineNow(otherUid) : false;
-    const isSelfChat = isDmRoom(room, targetRoomId) && !otherUid;
+    const isSelfChat = room.type === "self" || String(targetRoomId).startsWith("self_") || (isDmRoom(room, targetRoomId) && !otherUid);
+    if (isSelfChat && text && !payload.attachmentUrl && !payload.audioUrl && !payload.stickerUrl && /^\d{4,7}$/.test(text) && window.WavelyHasSecretPin?.()) {
+      if (input) { input.value = ""; window._resetChatInputHeight?.(); }
+      window.WavelyVerifySecretPin(text).then((matched) => {
+        if (matched) {
+          openFullScreenSecretChats();
+        } else {
+          // Not the secret PIN — send normally as a saved note
+          sendMessage({ text, _bypassSecretCheck: true });
+        }
+      });
+      if (!payload._bypassSecretCheck) return;
+    }
 
     const safeSenderDp = (me.dp && !String(me.dp).startsWith("data:")) ? me.dp : "./assets/wavely-logo.png";
     const stripUndefined = (val) => {
@@ -6687,7 +6853,8 @@ window.LuminaChat = (() => {
     if (!box) return;
 
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-    const valid = statusesList.filter((s) => (s.ts || 0) > cutoff);
+    const _hiddenStatusUids = getHiddenUserUidsSet();
+    const valid = statusesList.filter((s) => (s.ts || 0) > cutoff && !_hiddenStatusUids.has(s.uid));
 
     // Group statuses by user
     const byUser = {};
@@ -6881,7 +7048,11 @@ window.LuminaChat = (() => {
     }
   }
 
+  let statusAdvanceGuard = false;
   function goNextStatus() {
+    if (statusAdvanceGuard || !activeStatusId) return;
+    statusAdvanceGuard = true;
+    setTimeout(() => { statusAdvanceGuard = false; }, 220);
     if (activeStatusIdx + 1 < activeStatusQueue.length) {
       activeStatusIdx += 1;
       openStatusViewer(activeStatusQueue[activeStatusIdx].id);
@@ -6892,7 +7063,6 @@ window.LuminaChat = (() => {
       openStatusViewer(activeStatusQueue[activeStatusIdx].id);
     } else {
       closeStatusViewerClean();
-      showAllStatusesViewedPopup();
     }
   }
 
@@ -6991,8 +7161,9 @@ window.LuminaChat = (() => {
     // Reply bar pause/resume + Enter to send
     const replyInput = document.getElementById("sv-reply-input");
     if (replyInput) {
-      replyInput.addEventListener("focus", () => pauseStatusPlayback());
-      replyInput.addEventListener("blur", () => setTimeout(resumeStatusPlayback, 120));
+      replyInput.addEventListener("focus", () => { statusManuallyPaused = true; pauseStatusPlayback(); });
+      replyInput.addEventListener("input", () => { statusManuallyPaused = true; pauseStatusPlayback(); });
+      replyInput.addEventListener("blur", () => { statusManuallyPaused = false; setTimeout(resumeStatusPlayback, 150); });
     }
 
     document.getElementById("sv-views-toggle-btn")?.addEventListener("click", () => {
@@ -7431,16 +7602,27 @@ window.LuminaChat = (() => {
         const file = new File([wavBlob], `status_voice_${Date.now()}.wav`, { type: "audio/wav" });
         const url = await uploadFileToR2(file, "voice_notes");
         const target = usersDirectory[s.uid] || { uid: s.uid, name: s.name, dp: s.dp };
-        closeStatusViewerClean();
-        await openOrCreateDM(target);
+        const me = window.LuminaFirebase.profile;
+        const dmRoomId = getStrictDmRoomId(me.uid, target.uid);
+        if (!rooms[dmRoomId]) {
+          rooms[dmRoomId] = { id: dmRoomId, type: "dm", members: { [me.uid]: true, [target.uid]: true }, createdAt: Date.now(), updatedAt: Date.now() };
+          if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+            await window.LuminaFirebase.db.ref(`rooms/${dmRoomId}`).update(rooms[dmRoomId]).catch(() => {});
+          }
+        }
         await sendMessage({
+          _targetRoomId: dmRoomId,
           text: "",
           audioUrl: url,
           audioType: "audio/wav",
           audioDuration: dur,
           replyTo: { id: s.id, senderName: `${s.name} (Status)`, text: (s.caption || "Status Update").slice(0, 80) }
         });
-        window.LuminaToast?.("Voice reply sent!");
+        showStatusGestureHud('<i class="fa-solid fa-check"></i> Replied');
+        setTimeout(hideStatusGestureHud, 1400);
+        window.LuminaToast?.("Replied ✓");
+        statusManuallyPaused = false;
+        resumeStatusPlayback();
       } catch {
         window.LuminaToast?.("Could not send voice reply.");
       }
@@ -7468,18 +7650,41 @@ window.LuminaChat = (() => {
     const input = document.getElementById("sv-reply-input");
     const replyText = (input?.value || "").trim();
     const s = statusesList.find((x) => x.id === activeStatusId);
-    if (!replyText || !s) return;
+    const me = window.LuminaFirebase.profile;
+    if (!replyText || !s || !me) return;
 
     const target = usersDirectory[s.uid] || { uid: s.uid, name: s.name, dp: s.dp };
-    input.value = ""; window._resetChatInputHeight?.();
-    closeStatusViewerClean();
-
-    await openOrCreateDM(target);
-    await sendMessage({
-      text: replyText,
-      replyTo: { id: s.id, senderName: `${s.name} (Status)`, text: (s.caption || "Status Update").slice(0, 80) }
-    });
-    window.LuminaToast?.("Replied to status!");
+    if (input) {
+      input.value = "";
+      input.blur();
+    }
+    try {
+      const dmRoomId = getStrictDmRoomId(me.uid, target.uid);
+      if (!rooms[dmRoomId]) {
+        const dmObj = {
+          id: dmRoomId,
+          type: "dm",
+          members: { [me.uid]: true, [target.uid]: true },
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        rooms[dmRoomId] = dmObj;
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+          await window.LuminaFirebase.db.ref(`rooms/${dmRoomId}`).update(dmObj).catch(() => {});
+        }
+      }
+      await sendMessage({
+        _targetRoomId: dmRoomId,
+        text: replyText,
+        replyTo: { id: s.id, senderName: `${s.name} (Status)`, text: (s.caption || "Status Update").slice(0, 80) }
+      });
+    } catch (_) {}
+    // Stay right inside the Status Viewer, show "Replied ✓", and continue playing!
+    showStatusGestureHud('<i class="fa-solid fa-check"></i> Replied');
+    setTimeout(hideStatusGestureHud, 1400);
+    window.LuminaToast?.("Replied ✓");
+    statusManuallyPaused = false;
+    resumeStatusPlayback();
   }
 
   function scrollToBottom(smooth) {

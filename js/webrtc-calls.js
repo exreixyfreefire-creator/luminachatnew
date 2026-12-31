@@ -14,8 +14,7 @@
       { urls: "stun:stun.l.google.com:19302" },
       { urls: "stun:stun1.l.google.com:19302" },
       { urls: "stun:stun2.l.google.com:19302" },
-      { urls: "stun:stun3.l.google.com:19302" },
-      { urls: "stun:stun4.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" },
       {
         urls: [
           "turn:openrelay.metered.ca:80",
@@ -26,9 +25,22 @@
         username: "openrelayproject",
         credential: "openrelayproject",
       },
+      {
+        urls: [
+          "turn:standard.relay.metered.ca:80",
+          "turn:standard.relay.metered.ca:443",
+          "turn:standard.relay.metered.ca:443?transport=tcp",
+          "turns:standard.relay.metered.ca:443?transport=tcp",
+        ],
+        username: "e8dd65c92b07d79d2c598e4c",
+        credential: "2f2J6+w+4E2D0d2+",
+      },
     ],
-    iceCandidatePoolSize: 10,
+    bundlePolicy: "max-bundle",
+    rtcpMuxPolicy: "require",
+    iceCandidatePoolSize: 12,
   };
+  let peerOfferBusy = {};
 
   let activeCallId = null;
   let activeCallType = "voice"; // "voice" | "video"
@@ -127,8 +139,25 @@
     }
   }
 
-  // ---- Audio Voice-Isolation Pipeline (100% Noise Cancellation + Low-Data HD Video) ----
+  // ---- Zero-Delay Native Hardware Audio & Low-Data HD Video Pipeline ----
+  function unlockCallRemoteAudio() {
+    try {
+      let a = document.getElementById("wavely-call-audio-unlocker");
+      if (!a) {
+        a = document.createElement("audio");
+        a.id = "wavely-call-audio-unlocker";
+        a.playsInline = true;
+        a.setAttribute("playsinline", "");
+        a.style.display = "none";
+        document.body.appendChild(a);
+      }
+      a.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+      a.play().catch(() => {});
+    } catch (_) {}
+  }
+
   async function buildLocalStream(type, useNoiseCancel) {
+    const lowData = !!(window.WavelyIsLowDataMode && window.WavelyIsLowDataMode());
     const constraints = {
       audio: {
         noiseSuppression: !!useNoiseCancel,
@@ -140,57 +169,18 @@
       video: type === "video"
         ? {
             facingMode: { ideal: currentFacingMode },
-            width: { ideal: 960, max: 1280 },
-            height: { ideal: 540, max: 720 },
-            frameRate: { ideal: 24, max: 30 },
+            width: { ideal: lowData ? 640 : 960, max: lowData ? 854 : 1280 },
+            height: { ideal: lowData ? 360 : 540, max: lowData ? 480 : 720 },
+            frameRate: { ideal: lowData ? 20 : 24, max: lowData ? 24 : 30 },
           }
         : false,
     };
     const raw = await navigator.mediaDevices.getUserMedia(constraints);
     localRawStream = raw;
-
-    if (!useNoiseCancel) {
-      localProcessedStream = raw;
-      return raw;
-    }
-
-    // Apply Web Audio API human-voice bandpass isolation (220Hz - 3800Hz) + dynamic compressor
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (audioCtx) { try { audioCtx.close(); } catch (_) {} }
-      audioCtx = new AC();
-      if (audioCtx.state === "suspended") {
-        await audioCtx.resume().catch(() => {});
-      }
-      const src = audioCtx.createMediaStreamSource(raw);
-      const highpass = audioCtx.createBiquadFilter();
-      highpass.type = "highpass";
-      highpass.frequency.value = 220; // Cuts fans, AC hum, wind rumble cleanly
-
-      const lowpass = audioCtx.createBiquadFilter();
-      lowpass.type = "lowpass";
-      lowpass.frequency.value = 3800; // Preserves crisp human voice while removing hiss
-
-      const comp = audioCtx.createDynamicsCompressor();
-      comp.threshold.value = -24;
-      comp.knee.value = 18;
-      comp.ratio.value = 5;
-      comp.attack.value = 0.004;
-      comp.release.value = 0.14;
-
-      const dest = audioCtx.createMediaStreamDestination();
-      src.connect(highpass);
-      highpass.connect(lowpass);
-      lowpass.connect(comp);
-      comp.connect(dest);
-
-      const tracks = [...dest.stream.getAudioTracks(), ...raw.getVideoTracks()];
-      localProcessedStream = new MediaStream(tracks);
-      return localProcessedStream;
-    } catch (_) {
-      localProcessedStream = raw;
-      return raw;
-    }
+    // IMPORTANT: Never route through AudioContext.createMediaStreamDestination on iOS/WebKit —
+    // native getUserMedia hardware AEC/NS gives ZERO latency and reliable two-way audio on iPhone & Android!
+    localProcessedStream = raw;
+    return raw;
   }
 
   // ---- Adaptive Data-Saving High-Quality Bitrate Tuning ----
@@ -201,12 +191,13 @@
         if (!sender.track || !sender.getParameters || !sender.setParameters) return;
         const params = sender.getParameters();
         if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+        const lowData = !!(window.WavelyIsLowDataMode && window.WavelyIsLowDataMode());
         if (sender.track.kind === "video") {
-          params.encodings[0].maxBitrate = 650000; // Crisp HD with minimal mobile data usage
-          params.encodings[0].maxFramerate = 24;
+          params.encodings[0].maxBitrate = lowData ? 320000 : 650000;
+          params.encodings[0].maxFramerate = lowData ? 20 : 24;
           params.degradationPreference = "maintain-framerate";
         } else if (sender.track.kind === "audio") {
-          params.encodings[0].maxBitrate = 36000; // Crystal-clear low-latency Opus voice
+          params.encodings[0].maxBitrate = lowData ? 24000 : 36000;
         }
         sender.setParameters(params).catch(() => {});
       } catch (_) {}
@@ -293,18 +284,42 @@
 
     if (!window._wavelyRemoteStreams) window._wavelyRemoteStreams = {};
     pc.ontrack = (ev) => {
-      let remoteStream = ev.streams && ev.streams[0];
-      if (!remoteStream) {
-        if (!window._wavelyRemoteStreams[peerUid]) window._wavelyRemoteStreams[peerUid] = new MediaStream();
-        remoteStream = window._wavelyRemoteStreams[peerUid];
-        if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
-          remoteStream.addTrack(ev.track);
-        }
-      } else {
-        window._wavelyRemoteStreams[peerUid] = remoteStream;
+      if (!window._wavelyRemoteStreams[peerUid]) {
+        window._wavelyRemoteStreams[peerUid] = new MediaStream();
       }
+      const remoteStream = window._wavelyRemoteStreams[peerUid];
+      const incomingTracks = (ev.streams && ev.streams[0]) ? ev.streams[0].getTracks() : (ev.track ? [ev.track] : []);
+      incomingTracks.forEach((tr) => {
+        if (tr && !remoteStream.getTracks().some((t) => t.id === tr.id)) {
+          remoteStream.addTrack(tr);
+        }
+      });
+      if (ev.track && !remoteStream.getTracks().some((t) => t.id === ev.track.id)) {
+        remoteStream.addTrack(ev.track);
+      }
+
       stopRingtone();
       startCallTimer();
+
+      // Always keep a dedicated unlocked <audio> element for remote audio tracks so voice is 100% audible on iOS/Android
+      if (remoteStream.getAudioTracks().length > 0) {
+        let audEl = document.getElementById(`remote-audio-${peerUid}`);
+        if (!audEl) {
+          audEl = document.createElement("audio");
+          audEl.id = `remote-audio-${peerUid}`;
+          audEl.autoplay = true;
+          audEl.playsInline = true;
+          audEl.muted = false;
+          audEl.volume = 1.0;
+          audEl.setAttribute("autoplay", "");
+          audEl.setAttribute("playsinline", "");
+          audEl.style.display = "none";
+          document.body.appendChild(audEl);
+        }
+        const audioOnlyStream = new MediaStream(remoteStream.getAudioTracks());
+        audEl.srcObject = audioOnlyStream;
+        audEl.play().catch(() => {});
+      }
 
       const hasVideo = activeCallType === "video" || ev.track?.kind === "video" || remoteStream.getVideoTracks().length > 0;
       if (hasVideo && activeCallType !== "video") {
@@ -313,49 +328,48 @@
         $("nl-video-filters-bar")?.classList.remove("hidden");
         $("nl-call-flip-btn")?.classList.remove("hidden");
         $("nl-call-cam-btn")?.classList.remove("hidden");
+        $("nl-call-center-info")?.classList.add("hidden");
       }
 
-      let el = document.getElementById(`remote-media-${peerUid}`);
-      // If an <audio> element was created earlier and remote video just turned ON, upgrade it to <video>!
-      if (el && hasVideo && el.tagName !== "VIDEO") {
-        try { el.srcObject = null; el.remove(); } catch (_) {}
-        el = null;
-      }
-      if (!el) {
-        if (hasVideo) {
-          el = document.createElement("video");
-          el.autoplay = true;
-          el.playsInline = true;
-          el.setAttribute("autoplay", "");
-          el.setAttribute("playsinline", "");
-          el.setAttribute("webkit-playsinline", "");
-          el.style.width = "100%";
-          el.style.height = "100%";
-          el.style.objectFit = "cover";
-          $("nl-call-remote-grid")?.appendChild(el);
-        } else {
-          el = document.createElement("audio");
-          el.autoplay = true;
-          el.setAttribute("autoplay", "");
-          document.body.appendChild(el);
-        }
-        el.id = `remote-media-${peerUid}`;
-      }
-      if (el.srcObject !== remoteStream) el.srcObject = remoteStream;
-      const tryPlay = () => { if (el && el.play) el.play().catch(() => {}); };
-      tryPlay();
-      if (ev.track) {
-        ev.track.onunmute = () => {
-          if (ev.track.kind === "video") {
-            $("nl-call-video-stage")?.classList.remove("hidden");
-          }
-          tryPlay();
-        };
-      }
       if (hasVideo) {
+        let vidEl = document.getElementById(`remote-media-${peerUid}`);
+        if (vidEl && vidEl.tagName !== "VIDEO") {
+          try { vidEl.srcObject = null; vidEl.remove(); } catch (_) {}
+          vidEl = null;
+        }
+        if (!vidEl) {
+          vidEl = document.createElement("video");
+          vidEl.id = `remote-media-${peerUid}`;
+          vidEl.autoplay = true;
+          vidEl.playsInline = true;
+          // Mute <video> since dedicated <audio> plays the voice cleanly -> guarantees iOS autoplay NEVER blocks video!
+          vidEl.muted = true;
+          vidEl.setAttribute("autoplay", "");
+          vidEl.setAttribute("playsinline", "");
+          vidEl.setAttribute("webkit-playsinline", "");
+          vidEl.setAttribute("muted", "");
+          vidEl.style.width = "100%";
+          vidEl.style.height = "100%";
+          vidEl.style.objectFit = "cover";
+          $("nl-call-remote-grid")?.appendChild(vidEl);
+        }
+        const videoOnlyStream = new MediaStream(remoteStream.getVideoTracks());
+        vidEl.srcObject = videoOnlyStream.getVideoTracks().length ? videoOnlyStream : remoteStream;
+        const tryPlayVid = () => { if (vidEl && vidEl.play) vidEl.play().catch(() => {}); };
+        tryPlayVid();
+        if (ev.track) {
+          ev.track.onunmute = () => {
+            if (ev.track.kind === "video") {
+              $("nl-call-video-stage")?.classList.remove("hidden");
+              vidEl.srcObject = new MediaStream(remoteStream.getVideoTracks());
+            }
+            tryPlayVid();
+          };
+        }
         const pip = $("nl-pip-video");
         if (pip) {
-          pip.srcObject = remoteStream;
+          pip.muted = true;
+          pip.srcObject = vidEl.srcObject;
           if (pip.play) pip.play().catch(() => {});
         }
       }
@@ -553,6 +567,7 @@
       isTargetOnline = !!(uSnap.val() === true || pVal === true || (pVal && (pVal.online === true || pVal.state === "online")));
     } catch (_) {}
 
+    unlockCallRemoteAudio();
     showCallOverlay(type, targetUser, isTargetOnline ? "Ringing..." : "Calling...");
     playRingtone(true);
 
@@ -720,9 +735,14 @@
       const peerUid = snap.key;
       const offer = snap.val();
       if (!offer?.sdp || !peerUid || peerUid === myUid) return;
+      if (peerOfferBusy[peerUid]) return;
+      peerOfferBusy[peerUid] = true;
       try {
         const pc = peers[peerUid] || createPeerConnection(peerUid);
         if (pc.remoteDescription && pc.remoteDescription.sdp === offer.sdp) return;
+        if (pc.signalingState !== "stable") {
+          try { await pc.setLocalDescription({ type: "rollback" }); } catch (_) {}
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
         await flushPendingCandidates(peerUid, pc);
         const answer = await pc.createAnswer();
@@ -732,7 +752,9 @@
           sdp: answer.sdp,
           ts: Date.now(),
         });
-      } catch (_) {}
+      } catch (_) {} finally {
+        peerOfferBusy[peerUid] = false;
+      }
     };
     const offerCbAdd = offerRef.on("child_added", handleIncomingOffer);
     const offerCbChg = offerRef.on("child_changed", handleIncomingOffer);
@@ -796,21 +818,9 @@
         applyVideoFilter(currentFilter);
       }
 
+      unlockCallRemoteAudio();
+      // Single serialized offer listener handles both initial offer and mid-call renegotiation without race!
       attachCallSignalingListeners(activeCallId);
-
-      const offerSnap = await db.ref(`calls/${activeCallId}/offers/${myUid}/${data.callerId}`).once("value");
-      const offer = offerSnap.val();
-      if (offer?.sdp && (!peers[data.callerId] || !peers[data.callerId].remoteDescription)) {
-        const pc = peers[data.callerId] || createPeerConnection(data.callerId);
-        await pc.setRemoteDescription(new RTCSessionDescription(offer));
-        await flushPendingCandidates(data.callerId, pc);
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        await db.ref(`calls/${activeCallId}/answers/${data.callerId}/${myUid}`).set({
-          type: answer.type,
-          sdp: answer.sdp,
-        });
-      }
 
       await db.ref(`calls/${activeCallId}/participants/${myUid}`).set("connected");
       await db.ref(`calls/${activeCallId}/status`).set("active");

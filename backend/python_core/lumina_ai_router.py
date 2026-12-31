@@ -527,6 +527,8 @@ class ChatRequest(BaseModel):
     uid: str = ""
     imageBase64: Optional[str] = None
     imageMime: str = "image/jpeg"
+    liveMode: Optional[bool] = False
+    language: Optional[str] = "si"
 
 
 class ImageRequest(BaseModel):
@@ -581,9 +583,25 @@ async def ai_chat(req: ChatRequest):
     if not msgs or (msgs[-1].get("content") or "").strip() != prompt:
         msgs.append({"role": "user", "content": prompt})
 
+    sys_prompt = WAVELY_SYSTEM_PROMPT
+    if req.liveMode:
+        if str(req.language or "si").lower().startswith("si"):
+            sys_prompt = (
+                "You are Wavely AI in Live Voice conversation mode. "
+                "Respond in warm, natural, fluent spoken Sri Lankan Sinhala (සිංහල). "
+                "Keep your reply concise (1 to 3 short spoken sentences), friendly, and direct — "
+                "NO markdown, NO bullet points, NO asterisks, NO emojis, so it reads aloud smoothly like a real human voice."
+            )
+        else:
+            sys_prompt = (
+                "You are Wavely AI in Live Voice conversation mode. "
+                "Respond in warm, natural, fluent spoken English. "
+                "Keep your reply concise (1 to 3 short spoken sentences), friendly, and direct — "
+                "NO markdown, NO bullet points, NO asterisks, NO emojis."
+            )
     try:
         reply, provider = await asyncio.to_thread(
-            run_free_llm_chain, msgs, req.mode, WAVELY_SYSTEM_PROMPT, False, req.imageBase64, req.imageMime
+            run_free_llm_chain, msgs, "fast" if req.liveMode else req.mode, sys_prompt, False, req.imageBase64, req.imageMime
         )
         return {"reply": reply, "provider": provider, "showCreatorCard": False}
     except Exception as exc:
@@ -1566,12 +1584,32 @@ async def ai_tts(req: TtsRequest):
     if SINHALA_UNICODE_RX.search(raw_text) and not neural_voice.startswith("si-LK"):
         neural_voice = "si-LK-ThiliniNeural" if gender == "female" else "si-LK-SameeraNeural"
 
+    def _google_tts_fallback_sync(text_str: str, is_si: bool) -> bytes:
+        tl = "si" if is_si else "en"
+        words = text_str.split()
+        chunks_txt = []
+        cur = ""
+        for w in words:
+            if len(cur) + len(w) + 1 > 175:
+                if cur:
+                    chunks_txt.append(cur.strip())
+                cur = w
+            else:
+                cur = (cur + " " + w).strip()
+        if cur:
+            chunks_txt.append(cur.strip())
+        out = bytearray()
+        for ch in chunks_txt[:5]:
+            q = urllib.parse.quote(ch)
+            url = f"https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl={tl}&q={q}"
+            r = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"})
+            with urllib.request.urlopen(r, timeout=10) as resp:
+                out.extend(resp.read())
+        return bytes(out)
+
+    # 1. Try Microsoft Edge Neural TTS (10 studio voices)
     try:
         import edge_tts
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"edge-tts unavailable: {exc}")
-
-    try:
         rate = str(req.rate or "+0%").strip()
         if not re.match(r"^[+-]\d{1,2}%$", rate):
             rate = "+0%"
@@ -1580,13 +1618,27 @@ async def ai_tts(req: TtsRequest):
         async for chunk in communicate.stream():
             if chunk.get("type") == "audio" and chunk.get("data"):
                 audio_chunks.extend(chunk["data"])
-        if not audio_chunks:
-            raise RuntimeError("Empty TTS stream")
-        b64 = base64.b64encode(bytes(audio_chunks)).decode("ascii")
-        return {
-            "audioBase64": f"data:audio/mpeg;base64,{b64}",
-            "voice": voice_key,
-            "neuralVoice": neural_voice,
-        }
+        if audio_chunks:
+            b64 = base64.b64encode(bytes(audio_chunks)).decode("ascii")
+            return {
+                "audioBase64": f"data:audio/mpeg;base64,{b64}",
+                "voice": voice_key,
+                "neuralVoice": neural_voice,
+            }
+    except Exception:
+        pass
+
+    # 2. Bulletproof Google TTS MP3 fallback (works even if edge-tts is unavailable!)
+    try:
+        is_si = bool(SINHALA_UNICODE_RX.search(raw_text)) or neural_voice.startswith("si-LK")
+        mp3_bytes = await asyncio.to_thread(_google_tts_fallback_sync, raw_text, is_si)
+        if mp3_bytes:
+            b64 = base64.b64encode(mp3_bytes).decode("ascii")
+            return {
+                "audioBase64": f"data:audio/mpeg;base64,{b64}",
+                "voice": voice_key,
+                "neuralVoice": "google-tts-" + ("si" if is_si else "en"),
+            }
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"TTS failed: {exc}")
+    raise HTTPException(status_code=502, detail="TTS unavailable")
