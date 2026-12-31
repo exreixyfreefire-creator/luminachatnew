@@ -2824,60 +2824,150 @@ body.wavely-reduce-animations #cursor-glow {
 }
 
 /* ============================================================
-   WAVELY v5.4 — IPHONE FULLSCREEN NAV, TOP HEADER, ARCHIVED PULL-DOWN,
-   STICKERS SUB-TABS & PHOTO RESET CONTROLS
+   WAVELY v5.5 — IPHONE STANDALONE FULLSCREEN CHAT FIX &
+   WHATSAPP iOS 26 FLOATING LIQUID GLASS BOTTOM NAV
    ============================================================ */
 html, body {
+  height: 100%;
   min-height: 100dvh;
   background-color: #081020 !important;
+  overscroll-behavior-y: none;
 }
 #app-shell {
-  min-height: 100dvh;
+  height: 100dvh !important;
+  min-height: 100dvh !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
   background: transparent;
 }
+#main-viewport {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: auto !important;
+  position: relative;
+  overflow: hidden;
+}
 
-/* Generous top safe-area for Wavely logo header above Messages */
+/* Top bar with clean iPhone safe-area padding above Messages */
 .top-bar {
+  flex-shrink: 0 !important;
   padding-top: max(12px, env(safe-area-inset-top, 12px)) !important;
-  min-height: calc(54px + env(safe-area-inset-top, 0px)) !important;
+  min-height: calc(52px + env(safe-area-inset-top, 0px)) !important;
   height: auto !important;
   padding-bottom: 8px !important;
   z-index: 40;
 }
+html.ios-standalone .top-bar {
+  padding-top: max(calc(env(safe-area-inset-top, 0px) + 10px), 54px) !important;
+}
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .top-bar {
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 10px), 54px) !important;
+  }
+}
+
+/* Messages list fills remaining height cleanly (no hardcoded height mismatch!) */
 body.in-messages-view .main-stage,
 body.in-messages-view #main-content {
   padding-top: 0 !important;
 }
 body.in-messages-view #view-messages.active {
   padding-top: 0 !important;
-  height: calc(100dvh - 54px - env(safe-area-inset-top, 0px)) !important;
+  height: 100% !important;
+  max-height: 100% !important;
 }
+body.in-messages-view .chat-layout {
+  height: 100% !important;
+  max-height: 100% !important;
+}
+#chat-list-container {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 16px)) !important;
+}
+
+/* ============================================================
+   INSIDE ACTIVE CHAT ROOM (body.in-chat-room) — 100% FULLSCREEN FIX
+   ============================================================ */
 body.in-chat-room .top-bar {
   display: none !important;
 }
+body.in-chat-room #main-viewport,
+body.in-chat-room #view-messages,
+body.in-chat-room #view-messages.active,
+body.in-chat-room .chat-layout,
+body.in-chat-room .chat-layout.room-open,
+body.in-chat-room .chat-room-pane {
+  padding-top: 0 !important;
+  margin-top: 0 !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  min-height: 0 !important;
+}
+body.in-chat-room .chat-room-pane {
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+body.in-chat-room .chat-room-header.nl-tg-header {
+  flex-shrink: 0 !important;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 10px 12px !important;
+  z-index: 25 !important;
+}
+html.ios-standalone body.in-chat-room .chat-room-header.nl-tg-header {
+  padding-top: max(calc(env(safe-area-inset-top, 0px) + 10px), 56px) !important;
+}
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  body.in-chat-room .chat-room-header.nl-tg-header {
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 10px), 56px) !important;
+  }
+}
+body.in-chat-room .chat-messages {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+}
+body.in-chat-room .chat-composer.nl-composer {
+  flex-shrink: 0 !important;
+  position: relative !important;
+  bottom: auto !important;
+  margin-bottom: 0 !important;
+  padding: 8px 10px max(12px, env(safe-area-inset-bottom, 12px)) 10px !important;
+}
+html.ios-standalone body.in-chat-room .chat-composer.nl-composer {
+  padding-bottom: max(22px, env(safe-area-inset-bottom, 22px)) !important;
+}
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  body.in-chat-room .chat-composer.nl-composer {
+    padding-bottom: max(22px, env(safe-area-inset-bottom, 22px)) !important;
+  }
+}
 
-/* Eliminate iPhone fullscreen black strip under Bottom Navigation Bar */
+/* ============================================================
+   WHATSAPP iOS 26 STYLE FLOATING LIQUID GLASS BOTTOM NAV DOCK
+   ============================================================ */
 .liquid-glass-nav {
   position: fixed !important;
-  left: 0 !important;
-  right: 0 !important;
-  bottom: 0 !important;
+  left: 14px !important;
+  right: 14px !important;
+  bottom: max(12px, env(safe-area-inset-bottom, 12px)) !important;
   margin: 0 auto !important;
   transform: none !important;
-  width: 100% !important;
-  max-width: 560px !important;
-  min-height: 78px !important;
-  padding: 10px 10px max(22px, env(safe-area-inset-bottom, 22px)) !important;
-  border-radius: 26px 26px 0 0 !important;
-  border-bottom: none !important;
-  background: rgba(12, 20, 38, 0.88) !important;
-  backdrop-filter: blur(28px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
-  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+  width: auto !important;
+  max-width: 480px !important;
+  min-height: 64px !important;
+  height: 64px !important;
+  padding: 5px 6px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  background: rgba(16, 24, 42, 0.56) !important;
+  backdrop-filter: blur(28px) saturate(210%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(210%) !important;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
 }
 .liquid-glass-nav .nav-glass-slider {
-  top: 8px !important;
-  bottom: max(20px, env(safe-area-inset-bottom, 20px)) !important;
+  top: 5px !important;
+  bottom: 5px !important;
+  border-radius: 999px !important;
 }
 
 /* Double Pull-Down Liquid Glass Archived Button */
